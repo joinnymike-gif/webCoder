@@ -98,6 +98,10 @@ try {
   // Page, CSP & security/robots headers
   const page = await f('/');
   assert.equal(page.status, 200, 'serves index.html');
+  const pageHtml = await page.text();
+  assert.match(pageHtml, /<script src="\/app\.js\?v=[0-9a-f]{12}"><\/script>/, 'index.html pins app.js by content version (no stale-bundle mismatch)');
+  assert.match(pageHtml, /href="\/app\.css\?v=[0-9a-f]{12}"/, 'index.html pins app.css by content version');
+  assert.equal((await f(pageHtml.match(/src="(\/app\.js\?v=[0-9a-f]+)"/)[1])).status, 200, 'versioned /app.js URL is served');
   const csp = page.headers.get('content-security-policy') || '';
   assert.ok(csp.includes('script-src') && csp.includes('blob:') && !csp.includes("'unsafe-eval'"), 'CSP allows blob scripts without unsafe-eval');
   const scriptSrc = (csp.match(/script-src[^;]*/) || [''])[0];

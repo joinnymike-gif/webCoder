@@ -62,10 +62,16 @@ function getPagePayload(file, origin) {
   const abs = path.join(ROOT, file);
   const key = `${file}|${origin}`;
   const st = fs.statSync(abs);
+  // The app shell pins its own bundles by version (?v=<etag>): a new index.html can never pair with a stale
+  // app.js/app.css held by a browser or CDN cache (that mismatch left new buttons without handlers).
+  const assets = file === 'web/index.html' ? ['app.js', 'app.css'].map(a => [a, assetVersion(a)]) : [];
+  const stamp = st.mtimeMs + assets.map(([, v]) => '|' + v).join('');
   let c = pageCache.get(key);
-  if (!c || c.mtimeMs !== st.mtimeMs) {
-    const raw = Buffer.from(fs.readFileSync(abs, 'utf8').replaceAll('%ORIGIN%', origin));
-    c = { mtimeMs: st.mtimeMs, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
+  if (!c || c.stamp !== stamp) {
+    let text = fs.readFileSync(abs, 'utf8').replaceAll('%ORIGIN%', origin);
+    for (const [a, v] of assets) text = text.replaceAll(`"/${a}"`, `"/${a}?v=${v}"`);
+    const raw = Buffer.from(text);
+    c = { stamp, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
     if (pageCache.size > 64) pageCache.clear(); // ponytail: bounded by allowlisted hosts; LRU if `*` hosts get busy
     pageCache.set(key, c);
   }
@@ -155,6 +161,13 @@ function staticPayload(abs) {
     staticCache.set(abs, c);
   }
   return c;
+}
+function assetVersion(name) {
+  try {
+    const c = staticPayload(path.join(ROOT, 'web', name));
+    return (c.ver ||= crypto.createHash('sha256').update(c.raw).digest('hex').slice(0, 12));
+  }
+  catch { return '0'; }
 }
 function isStaticPath(p) {
   return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html' || p.startsWith('/vendor/');
