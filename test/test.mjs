@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 // Self-check: node test/test.mjs
 // Verifies stateless server security, zero server-side storage, CORS/CSRF guards,
 // public host allowlisting, anti-crawler rules, token UA/IP binding, IP rate limits,
@@ -116,6 +117,12 @@ try {
   assert.ok(appEtag, '/app.js has an etag');
   assert.equal((await f('/app.js', { headers: { 'if-none-match': appEtag } })).status, 304, '/app.js honours If-None-Match');
   assert.equal((await f('/app.css')).status, 200, 'serves /app.css');
+  // Served shell pins bundles by content hash, so caches can't pair a new index.html with a stale app.js
+  const shellHtml = await (await f("/")).text();
+  const vJs = (shellHtml.match(/src="\/app\.js\?v=([0-9a-f]{12})"/) || [])[1];
+  assert.ok(vJs && /href="\/app\.css\?v=[0-9a-f]{12}"/.test(shellHtml), 'index.html references content-hashed /app.js and /app.css');
+  assert.equal(vJs, crypto.createHash('sha256').update(fs.readFileSync(path.join(rootDir, 'web', 'app.js'))).digest('hex').slice(0, 12), '/app.js version is its content hash');
+  assert.equal((await f('/app.js?v=' + vJs)).status, 200, 'serves versioned /app.js');
   const extHostRes = await f('/ext-host.html');
   assert.equal(extHostRes.status, 200, 'serves /ext-host.html');
   assert.ok((extHostRes.headers.get('content-security-policy') || '').includes("frame-ancestors 'self'"), 'ext-host page is frameable only by the app');

@@ -68,14 +68,27 @@ function isLocalPageRequest(req, hostName) {
   return /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || ''));
 }
 const pageCache = new Map(); // `${file}|${origin}` -> { mtimeMs, raw, gz }
+// The app shell references its bundles with a content-hash query (/app.js?v=…), so a CDN or browser can never pair
+// a fresh index.html with a stale cached app.js / app.css after a deploy.
+const VERSIONED_ASSETS = ['/app.js', '/app.css'];
+function assetStamp(file) {
+  if (file !== 'web/index.html') return '';
+  return VERSIONED_ASSETS.map(a => { try { return staticPayload(path.join(ROOT, 'web', a)).hash; } catch { return '-'; } }).join('.');
+}
 function getPagePayload(file, origin) {
   const abs = path.join(ROOT, file);
   const key = `${file}|${origin}`;
   const st = fs.statSync(abs);
+  const stamp = assetStamp(file);
   let c = pageCache.get(key);
-  if (!c || c.mtimeMs !== st.mtimeMs) {
-    const raw = Buffer.from(fs.readFileSync(abs, 'utf8').replaceAll('%ORIGIN%', origin));
-    c = { mtimeMs: st.mtimeMs, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
+  if (!c || c.mtimeMs !== st.mtimeMs || c.stamp !== stamp) {
+    let html = fs.readFileSync(abs, 'utf8').replaceAll('%ORIGIN%', origin);
+    if (stamp) {
+      const hashes = stamp.split('.');
+      VERSIONED_ASSETS.forEach((a, i) => { html = html.replaceAll(`"${a}"`, `"${a}?v=${hashes[i]}"`); });
+    }
+    const raw = Buffer.from(html);
+    c = { mtimeMs: st.mtimeMs, stamp, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
     if (pageCache.size > 64) pageCache.clear(); // ponytail: bounded by allowlisted hosts; LRU if `*` hosts get busy
     pageCache.set(key, c);
   }
@@ -160,7 +173,8 @@ function staticPayload(abs) {
   if (!c || c.mtimeMs !== st.mtimeMs) {
     const raw = fs.readFileSync(abs);
     const gz = /\.(js|css|html|json|txt|svg)$/.test(abs) && raw.length > 1024 ? zlib.gzipSync(raw, { level: 6 }) : null;
-    c = { mtimeMs: st.mtimeMs, raw, gz, etag: `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"` };
+    const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 12);
+    c = { mtimeMs: st.mtimeMs, raw, gz, hash, etag: `"${hash}"` };
     if (staticCache.size > 256) staticCache.clear();
     staticCache.set(abs, c);
   }
