@@ -164,7 +164,7 @@ const ZH_RE = [
   [/^GitLab refused the request \(403\): (.*)$/, (_, m) => `GitLab 拒绝了请求（403）：${m === 'the token needs the read_api scope' ? '令牌需要 read_api 权限范围' : m}`],
   [/^GitLab API error (\d+)(.*)$/, 'GitLab API 错误 $1$2'],
   [/^The project URL is not on (.+)\.$/, '项目地址不在 $1 上。'],
-  [/^(.+) uses plain HTTP\. WebIDE only connects to GitLab over HTTPS \(plain HTTP is allowed only for localhost\)\. Use the server's HTTPS address\.$/, '$1 使用明文 HTTP。WebIDE 只通过 HTTPS 连接 GitLab（仅 localhost 允许 HTTP），请使用服务器的 HTTPS 地址。'],
+  [/^(.+) uses plain HTTP, which is only allowed when WebIDE runs on this computer\. Use the server's HTTPS address, or start WebIDE locally \(npx webcoder\) and open it at (\S+)\.$/, '$1 使用明文 HTTP，只有在本机运行 WebIDE 时才允许连接。请使用服务器的 HTTPS 地址，或在本机启动 WebIDE（npx webcoder）并通过 $2 打开。'],
   [/^Could not reach (.+) from this browser\. Check the address, that this device can reach the server \(intranet \/ VPN\), that it uses HTTPS with a trusted certificate, and that its API allows cross-origin requests\.$/, '无法从此浏览器访问 $1。请检查地址是否正确、此设备能否访问该服务器（内网 / VPN）、服务器是否使用受信任证书的 HTTPS，以及其 API 是否允许跨域请求。'],
   [/^Repository archive exceeds 80 MB\.$/, '仓库压缩包超过 80 MB。'],
   [/^File: Toggle Auto Save \(now (on|off)\)$/, (_, v) => `文件：切换自动保存（当前${v === 'on' ? '已开启' : '已关闭'}）`],
@@ -3473,8 +3473,12 @@ function parseGitlabInput(serverRaw, projectRaw) {
   return { provider: 'gitlab', origin: base, path: p, slug: p, url: `${base}/${p}.git`, webUrl: `${base}/${p}` };
 }
 async function glFetch(base, path) {
-  // The app CSP allows plain HTTP only to loopback (local companion), so intranet servers must use HTTPS
-  if (/^http:/i.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(base)) throw new Error(`${base} uses plain HTTP. WebIDE only connects to GitLab over HTTPS (plain HTTP is allowed only for localhost). Use the server's HTTPS address.`);
+  // Plain-HTTP servers are reachable only when WebIDE itself runs on this computer (http://127.0.0.1 / localhost):
+  // then the server sends a CSP that allows http:. Hosted over HTTPS, browsers block http: as mixed content.
+  if (/^http:/i.test(base) && !/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(base)
+    && !(location.protocol === 'http:' && /^(127\.0\.0\.1|localhost|\[::1\])$/i.test(location.hostname))) {
+    throw new Error(`${base} uses plain HTTP, which is only allowed when WebIDE runs on this computer. Use the server's HTTPS address, or start WebIDE locally (npx webcoder) and open it at http://127.0.0.1.`);
+  }
   const tok = glTokenFor(base);
   let r;
   try {

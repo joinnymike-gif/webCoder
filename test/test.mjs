@@ -102,6 +102,11 @@ try {
   assert.ok(csp.includes('script-src') && csp.includes('blob:') && !csp.includes("'unsafe-eval'"), 'CSP allows blob scripts without unsafe-eval');
   const scriptSrc = (csp.match(/script-src[^;]*/) || [''])[0];
   assert.ok(scriptSrc.includes("'self'") && !scriptSrc.includes("'unsafe-inline'") && !/jsdelivr|cdnjs/.test(scriptSrc), 'CSP script-src is same-origin only, no unsafe-inline, no CDN');
+  // Plain http: (e.g. an intranet GitLab without HTTPS) only for a page opened locally, never behind a proxy
+  const connectSrc = csp => (csp.match(/connect-src[^;]*/) || [''])[0].split(/\s+/);
+  if (/\/\/(127\.0\.0\.1|localhost)[:/]/.test(B)) assert.ok(connectSrc(csp).includes('http:'), 'local page CSP allows plain http: (intranet GitLab)');
+  const proxied = await f('/', { headers: { 'x-forwarded-for': '203.0.113.7', 'x-forwarded-proto': 'https' } });
+  assert.ok(!connectSrc(proxied.headers.get('content-security-policy') || '').includes('http:'), 'proxied / public page CSP keeps http: blocked');
 
   // Split static assets: app bundles, sandbox host page, self-hosted vendor tree
   const appJsRes = await f('/app.js');

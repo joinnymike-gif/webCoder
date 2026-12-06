@@ -57,6 +57,16 @@ const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'sel
 // can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
 // stay on the user's own machine; this server still executes nothing.
 const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; frame-ancestors 'none'";
+// Local mode only (WebIDE opened on this computer at http://127.0.0.1 / localhost, no reverse proxy in front):
+// connect-src also allows plain http: so the browser can reach intranet services such as a self-hosted GitLab
+// that has no HTTPS. Public deployments keep APP_CSP (and HTTPS pages would block http: as mixed content anyway).
+const APP_CSP_LOCAL = APP_CSP.replace("connect-src 'self' https: ", "connect-src 'self' https: http: ");
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])$/i;
+function isLocalPageRequest(req, hostName) {
+  if (!LOOPBACK_HOST.test(hostName)) return false;
+  if (req.headers['x-forwarded-for'] || req.headers['x-forwarded-host'] || req.headers['x-forwarded-proto'] || req.headers['x-real-ip'] || req.headers.forwarded) return false;
+  return /^(127\.|::1$|::ffff:127\.)/.test(String(req.socket?.remoteAddress || ''));
+}
 const pageCache = new Map(); // `${file}|${origin}` -> { mtimeMs, raw, gz }
 function getPagePayload(file, origin) {
   const abs = path.join(ROOT, file);
@@ -427,6 +437,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/health' && req.method === 'GET') return reply(res, 200, 'ok');
 
     const origin0 = requestOrigin(req, hostName);
+    const appCsp = isLocalPageRequest(req, hostName) ? APP_CSP_LOCAL : APP_CSP;
     const indexHdr = { 'x-robots-tag': NOINDEX ? 'noindex, nofollow, noarchive' : 'index, follow, max-image-preview:large, max-snippet:-1' };
 
     if (p === '/robots.txt' && req.method === 'GET') {
@@ -459,7 +470,7 @@ const server = http.createServer(async (req, res) => {
       const useGz = req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
       return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? payload.gz : payload.raw, STATIC_MIME[path.extname(abs).toLowerCase()], {
         'cache-control': cacheCtl, etag: payload.etag,
-        'content-security-policy': p === '/ext-host.html' ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'" : APP_CSP,
+        'content-security-policy': p === '/ext-host.html' ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'" : appCsp,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }
@@ -477,7 +488,7 @@ const server = http.createServer(async (req, res) => {
       return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? gz : raw, type, {
         ...indexHdr,
         'cache-control': p === '/' ? 'no-cache' : 'public, max-age=3600',
-        'content-security-policy': p === '/' ? APP_CSP : LANDING_CSP,
+        'content-security-policy': p === '/' ? appCsp : LANDING_CSP,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }
