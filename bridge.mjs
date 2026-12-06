@@ -49,7 +49,14 @@ const PAGES = {
   '/favicon.svg': ['site/favicon.svg', 'image/svg+xml'],
 };
 const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
-const APP_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src https://cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self' https: http:; worker-src blob:; frame-ancestors 'none'";
+// App CSP: all executable code is same-origin (app.js, ext-host.js, self-hosted vendor/)
+// or blob: workers/extension shims — no CDN script sources, no 'unsafe-inline', no 'unsafe-eval'.
+// style-src keeps 'unsafe-inline' (the UI sets many inline style properties); frame-src 'self'
+// covers the sandboxed extension host (/ext-host.html) and the srcdoc Markdown preview.
+// connect-src additionally allows loopback only (127.0.0.1 / localhost, any port) so the page
+// can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
+// stay on the user's own machine; this server still executes nothing.
+const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; frame-ancestors 'none'";
 const pageCache = new Map(); // `${file}|${origin}` -> { mtimeMs, raw, gz }
 function getPagePayload(file, origin) {
   const abs = path.join(ROOT, file);
@@ -87,8 +94,9 @@ function normIp(raw) {
 
 function getClientIp(req) {
   if (TRUST_PROXY) {
-    const cf = req.headers['cf-connecting-ip'];
-    if (cf) return normIp(cf);
+    // Only headers our own proxy overwrites. Never CF-Connecting-IP: Caddy passes it through
+    // untouched, so any client could spoof it to dodge rate limits and token IP binding.
+    // Behind Cloudflare, have the proxy set X-Real-IP from CF-Connecting-IP instead.
     const xr = req.headers['x-real-ip'];
     if (xr) return normIp(xr);
     const xff = String(req.headers['x-forwarded-for'] || '');
@@ -122,6 +130,34 @@ function sitemapXml(origin) {
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
     + SITEMAP_PATHS.map(p => `<url><loc>${origin}${p}</loc>${p === '/' ? '' : alt}</url>`).join('\n')
     + '\n</urlset>\n';
+}
+
+// ---------- static app assets (split frontend + self-hosted vendor tree) ----------
+// web/index.html is now a thin shell; the app ships as /app.css + /app.js, the extension
+// sandbox host as /ext-host.html + /ext-host.js, and every third-party dependency is
+// vendored under /vendor/ (pinned, see web/vendor/VERSIONS.txt) instead of CDN-loaded.
+const STATIC_MIME = {
+  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8', '.svg': 'image/svg+xml',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.gif': 'image/gif', '.wasm': 'application/wasm',
+};
+const staticCache = new Map(); // abs path -> { mtimeMs, raw, gz, etag }
+function staticPayload(abs) {
+  const st = fs.statSync(abs);
+  let c = staticCache.get(abs);
+  if (!c || c.mtimeMs !== st.mtimeMs) {
+    const raw = fs.readFileSync(abs);
+    const gz = /\.(js|css|html|json|txt|svg)$/.test(abs) && raw.length > 1024 ? zlib.gzipSync(raw, { level: 6 }) : null;
+    c = { mtimeMs: st.mtimeMs, raw, gz, etag: `"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"` };
+    if (staticCache.size > 256) staticCache.clear();
+    staticCache.set(abs, c);
+  }
+  return c;
+}
+function isStaticPath(p) {
+  return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html' || p.startsWith('/vendor/');
 }
 
 const rlBuckets = new Map();
@@ -175,6 +211,7 @@ function validToken(tok, ip, ua) {
 
 function isAllowedHost(hostName) {
   const h = String(hostName || '').toLowerCase();
+  if (!/^[a-z0-9.-]+$/.test(h)) return false; // Host is echoed into HTML/XML; `*` must not let markup through
   if (h === '127.0.0.1' || h === 'localhost') return true;
   if (PUBLIC_HOSTS.has('*')) return true;
   return PUBLIC_HOSTS.has(h);
@@ -205,13 +242,14 @@ function allowedOrigins(reqHost) {
   return set;
 }
 
-function allowedVsixUrl(raw) {
-  let u;
-  try { u = new URL(raw); } catch { return false; }
-  if (u.protocol !== 'https:') return false;
-  const h = u.hostname.toLowerCase();
-  return h.endsWith('.vsassets.io') || h.endsWith('.visualstudio.com') || h === 'open-vsx.org' || h === 'github.com' || h.endsWith('.githubusercontent.com');
+function httpsHost(raw) {
+  try { const u = new URL(raw); return u.protocol === 'https:' && !u.username && !u.password ? u.hostname.toLowerCase() : ''; } catch { return ''; }
 }
+function allowedVsixUrl(raw) {
+  const h = httpsHost(raw);
+  return !!h && (h.endsWith('.vsassets.io') || h.endsWith('.visualstudio.com') || h === 'open-vsx.org' || h === 'github.com' || h.endsWith('.githubusercontent.com'));
+}
+const allowedArchiveUrl = raw => httpsHost(raw) === 'codeload.github.com';
 
 function parseRepoParam(raw) {
   const s = String(raw || '').trim();
@@ -300,14 +338,39 @@ async function searchMarketplace(query = '') {
   }));
 }
 
-async function fetchBoundedBytes(url, maxBytes, headers = {}) {
-  const r = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(60000) });
-  if (!r.ok) throw new HttpErr(r.status === 404 ? 404 : 502, `Upstream returned ${r.status}`); // 404: e.g. a private or missing GitHub repo
-  const cl = Number(r.headers.get('content-length') || 0);
-  if (cl > maxBytes) throw new HttpErr(413, `Payload exceeds ${Math.round(maxBytes / 1048576)} MB limit`);
-  const buf = Buffer.from(await r.arrayBuffer());
-  if (buf.length > maxBytes) throw new HttpErr(413, `Payload exceeds ${Math.round(maxBytes / 1048576)} MB limit`);
-  return { buf, type: r.headers.get('content-type') || 'application/octet-stream' };
+// ponytail: global cap so a handful of IPs can't OOM the 512 MB container with 80 MB buffers; raise with mem_limit
+const MAX_DL_INFLIGHT = 4;
+let dlInflight = 0;
+// Every redirect hop is re-checked against `allow` (redirect: 'follow' would let an allowlisted
+// host bounce the server to internal addresses), and the body is capped while streaming.
+async function fetchBoundedBytes(url, maxBytes, allow, headers = {}) {
+  if (dlInflight >= MAX_DL_INFLIGHT) throw new HttpErr(503, 'Server busy, retry in a few seconds');
+  dlInflight++;
+  try {
+    const signal = AbortSignal.timeout(60000);
+    let r;
+    for (let hop = 0; ; hop++) {
+      if (!allow(url)) throw new HttpErr(400, 'Disallowed download URL');
+      r = await fetch(url, { headers, redirect: 'manual', signal });
+      const loc = r.status >= 300 && r.status < 400 && r.headers.get('location');
+      if (!loc) break;
+      await r.body?.cancel();
+      if (hop >= 5) throw new HttpErr(502, 'Too many upstream redirects');
+      url = new URL(loc, url).href;
+    }
+    if (!r.ok) throw new HttpErr(r.status === 404 ? 404 : 502, `Upstream returned ${r.status}`); // 404: e.g. a private or missing GitHub repo
+    const tooBig = () => new HttpErr(413, `Payload exceeds ${Math.round(maxBytes / 1048576)} MB limit`);
+    if (Number(r.headers.get('content-length') || 0) > maxBytes) { await r.body?.cancel(); throw tooBig(); }
+    const chunks = [];
+    let n = 0;
+    for await (const c of r.body || []) {
+      if ((n += c.length) > maxBytes) throw tooBig(); // leaving the loop cancels the stream
+      chunks.push(c);
+    }
+    return { buf: Buffer.concat(chunks, n), type: r.headers.get('content-type') || 'application/octet-stream' };
+  } finally {
+    dlInflight--;
+  }
 }
 
 function reply(res, code, body, type = 'text/plain; charset=utf-8', extraHeaders = {}) {
@@ -381,6 +444,26 @@ const server = http.createServer(async (req, res) => {
       return reply(res, 403, 'forbidden (automated client)');
     }
 
+    if ((req.method === 'GET' || req.method === 'HEAD') && isStaticPath(p)) {
+      // Generous separate bucket: Monaco alone loads dozens of same-origin modules.
+      if (!enforceRate(res, `static:${ip}`, envPosInt('WEBIDE_RL_STATIC', 3000), 60_000)) return;
+      const abs = path.normalize(path.join(ROOT, 'web', '.' + p));
+      if (!abs.startsWith(path.join(ROOT, 'web') + path.sep) || !STATIC_MIME[path.extname(abs).toLowerCase()]) return reply(res, 404, 'not found');
+      let payload;
+      try { payload = staticPayload(abs); } catch { return reply(res, 404, 'not found'); }
+      const immutable = p.startsWith('/vendor/');
+      const cacheCtl = immutable ? 'public, max-age=31536000, immutable' : 'no-cache';
+      if (req.headers['if-none-match'] === payload.etag) {
+        res.writeHead(304, { etag: payload.etag, 'cache-control': cacheCtl }); return res.end();
+      }
+      const useGz = req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? payload.gz : payload.raw, STATIC_MIME[path.extname(abs).toLowerCase()], {
+        'cache-control': cacheCtl, etag: payload.etag,
+        'content-security-policy': p === '/ext-host.html' ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'" : APP_CSP,
+        ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
+      });
+    }
+
     if (p === '/sitemap.xml' && req.method === 'GET' && !NOINDEX) {
       if (!enforceRate(res, `page:${ip}`, RL.pageMax, 60_000)) return;
       return reply(res, 200, sitemapXml(origin0), 'application/xml; charset=utf-8', { ...indexHdr, 'cache-control': 'public, max-age=3600' });
@@ -427,7 +510,7 @@ const server = http.createServer(async (req, res) => {
       if (!enforceRate(res, `dl:${ip}`, RL.dlMax, 60_000)) return;
       const vsixUrl = String(u.searchParams.get('url') || '');
       if (!allowedVsixUrl(vsixUrl)) throw new HttpErr(400, 'Disallowed VSIX download URL');
-      const { buf } = await fetchBoundedBytes(vsixUrl, 60 * 1024 * 1024, { 'user-agent': 'WebIDE-Stateless-Proxy/1.0' });
+      const { buf } = await fetchBoundedBytes(vsixUrl, 60 * 1024 * 1024, allowedVsixUrl, { 'user-agent': 'WebIDE-Stateless-Proxy/1.0' });
       if (!enforceRate(res, `dlb:${ip}`, RL.dlBytesMax, 10 * 60_000, buf.length)) return;
       return reply(res, 200, buf, 'application/octet-stream');
     }
@@ -458,7 +541,7 @@ const server = http.createServer(async (req, res) => {
       const repo = parseRepoParam(u.searchParams.get('repo'));
       const branch = parseBranchParam(u.searchParams.get('branch'));
       const ref = branch ? `refs/heads/${branch.split('/').map(encodeURIComponent).join('/')}` : 'HEAD';
-      const { buf } = await fetchBoundedBytes(`https://codeload.github.com/${repo}/zip/${ref}`, 80 * 1024 * 1024, {
+      const { buf } = await fetchBoundedBytes(`https://codeload.github.com/${repo}/zip/${ref}`, 80 * 1024 * 1024, allowedArchiveUrl, {
         'user-agent': 'WebIDE-Stateless-Proxy/1.0',
       });
       if (!enforceRate(res, `dlb:${ip}`, RL.dlBytesMax, 10 * 60_000, buf.length)) return;
@@ -467,8 +550,9 @@ const server = http.createServer(async (req, res) => {
 
     return reply(res, 404, 'not found');
   } catch (e) {
-    const code = e instanceof HttpErr ? e.code : 500;
-    return reply(res, code, e?.message || 'internal error');
+    if (e instanceof HttpErr) return reply(res, e.code, e.message);
+    console.error(e); // keep internals (upstream hosts, stack details) out of client responses
+    return reply(res, 500, 'internal error');
   }
 });
 

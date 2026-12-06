@@ -3,7 +3,7 @@
 // public host allowlisting, anti-crawler rules, token UA/IP binding, IP rate limits,
 // and removal of cross-client server filesystem/extension/shell endpoints.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -14,11 +14,54 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.join(dir, '..');
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'webide-stateless-')));
 
-// Syntax check web/index.html inline scripts as part of self-check
+// Syntax check the split frontend bundles (web/app.js + web/ext-host.js) as part of self-check.
+// web/index.html is a thin shell: it must reference the external bundles, contain no inline
+// executable script, and load no code from CDN hosts (all dependencies are self-hosted).
 const html = fs.readFileSync(path.join(rootDir, 'web', 'index.html'), 'utf8');
-const scripts = html.match(/<script>([\s\S]*?)<\/script>/g) || [];
-assert.ok(scripts.length >= 1, 'web/index.html has inline script');
-for (const s of scripts) new Function(s.replace(/^<script>|<\/script>$/g, ''));
+const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
+const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
+new Function(appJs);
+new Function(extHostJs);
+assert.ok(html.includes('<script src="/app.js"></script>'), 'index.html loads /app.js');
+assert.ok(html.includes('<link rel="stylesheet" href="/app.css">'), 'index.html loads /app.css');
+assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '')), 'index.html has no inline executable script');
+assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(html + appJs), 'no CDN script/style hosts remain in the app');
+// GitHub token: sessionStorage only, legacy localStorage copy deleted, never persisted.
+assert.ok(appJs.includes('sessionStorage.webideGhToken'), 'gh token stored in sessionStorage');
+assert.ok(appJs.includes("localStorage.removeItem('webideGhToken')"), 'legacy localStorage gh token is deleted');
+assert.ok(!/localStorage\.webideGhToken\s*=/.test(appJs) && !appJs.includes('localStorage.webideGhToken ||'), 'gh token is never written to/read from localStorage');
+// Extension sandbox: code runs in the opaque-origin host, not in the page.
+assert.ok(appJs.includes("setAttribute('sandbox', 'allow-scripts')"), 'extension host iframe is sandboxed without allow-same-origin');
+assert.ok(!appJs.includes('__webideExtDefine'), 'page no longer defines the in-page extension factory hook');
+assert.ok(extHostJs.includes('__webideExtDefine'), 'extension factory hook lives in the sandbox host');
+// Step 3 (companion): the execution layer is a separate user-run program, never part of
+// the server. It must parse, bind loopback in the page's CSP only, and the pairing token
+// is sessionStorage-only in the page.
+const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
+const companionFile = path.join(rootDir, 'companion', 'companion.mjs');
+assert.equal(spawnSync(process.execPath, ['--check', companionFile]).status, 0, 'companion parses');
+assert.ok(bridgeSrc.includes('ws://127.0.0.1:*') && bridgeSrc.includes('http://localhost:*'), 'app CSP connect-src allows loopback companion only');
+assert.ok(!/connect-src[^;]*https:\/\/\*/.test(bridgeSrc), 'connect-src has no wildcard hosts');
+assert.ok(appJs.includes('webideCompToken') && appJs.includes("sessionStorage.getItem('webideCompToken')"), 'companion token kept in sessionStorage');
+assert.ok(!appJs.includes('localStorage.webideComp'), 'companion token never touches localStorage');
+assert.ok(appJs.includes("'/term?token='"), 'companion terminal connects over authenticated WebSocket');
+// Step 4 (incremental snapshots): content-addressed blobs (SHA-256), manifest snapshot
+// records (no inline content in new writers), OPFS backend with IndexedDB fallback.
+assert.ok(appJs.includes("createObjectStore('blobs'") && appJs.includes('IDB_VER = 2'), 'blobs object store exists (IDB v2)');
+assert.ok(appJs.includes("crypto.subtle.digest('SHA-256'"), 'blob ids are SHA-256 content hashes');
+assert.ok(appJs.includes("getDirectoryHandle('webide-blobs'") && appJs.includes('navigator.storage?.getDirectory'), 'OPFS blob backend is feature-detected');
+assert.ok(appJs.includes('async function snapshotPut') && appJs.includes('async function snapshotBytes'), 'snapshot manifest helpers exist');
+assert.ok(!/dbPut\('snapshots', \{[^}]*\bcontent:/.test(appJs) && !appJs.includes('snapRecs'), 'no snapshot writer inlines file content anymore');
+// Option (a) distribution: npm package + one-command CLI launcher.
+const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+const cliFile = path.join(rootDir, 'bin', 'webcoder.mjs');
+assert.equal(pkg.name, 'webcoder', 'npm package name is webcoder');
+assert.equal(pkg.bin?.webcoder, 'bin/webcoder.mjs', 'package exposes the webcoder bin');
+assert.ok(pkg.files?.includes('bridge.mjs') && pkg.files?.includes('web/'), 'published files cover server + frontend');
+assert.equal(spawnSync(process.execPath, ['--check', cliFile]).status, 0, 'CLI parses');
+const cliSrc = fs.readFileSync(cliFile, 'utf8');
+assert.ok(cliSrc.includes("'.webcoder'") && cliSrc.includes('run.json'), 'CLI keeps run state under ~/.webcoder');
+assert.ok(cliSrc.includes('47321'), 'CLI has a base port to scan from');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitReady(baseUrl) {
@@ -47,7 +90,7 @@ const bridge = spawn(process.execPath, [path.join(rootDir, 'bridge.mjs')], {
   stdio: 'inherit',
 });
 
-let prodBridge = null;
+let prodBridge = null, companionProc = null;
 try {
   await waitReady(B);
   const f = (p, o = {}) => fetch(B + p, o);
@@ -57,6 +100,27 @@ try {
   assert.equal(page.status, 200, 'serves index.html');
   const csp = page.headers.get('content-security-policy') || '';
   assert.ok(csp.includes('script-src') && csp.includes('blob:') && !csp.includes("'unsafe-eval'"), 'CSP allows blob scripts without unsafe-eval');
+  const scriptSrc = (csp.match(/script-src[^;]*/) || [''])[0];
+  assert.ok(scriptSrc.includes("'self'") && !scriptSrc.includes("'unsafe-inline'") && !/jsdelivr|cdnjs/.test(scriptSrc), 'CSP script-src is same-origin only, no unsafe-inline, no CDN');
+
+  // Split static assets: app bundles, sandbox host page, self-hosted vendor tree
+  const appJsRes = await f('/app.js');
+  assert.equal(appJsRes.status, 200, 'serves /app.js');
+  assert.ok((appJsRes.headers.get('content-type') || '').includes('javascript'), '/app.js is javascript');
+  const appEtag = appJsRes.headers.get('etag');
+  assert.ok(appEtag, '/app.js has an etag');
+  assert.equal((await f('/app.js', { headers: { 'if-none-match': appEtag } })).status, 304, '/app.js honours If-None-Match');
+  assert.equal((await f('/app.css')).status, 200, 'serves /app.css');
+  const extHostRes = await f('/ext-host.html');
+  assert.equal(extHostRes.status, 200, 'serves /ext-host.html');
+  assert.ok((extHostRes.headers.get('content-security-policy') || '').includes("frame-ancestors 'self'"), 'ext-host page is frameable only by the app');
+  assert.equal((await f('/ext-host.js')).status, 200, 'serves /ext-host.js');
+  const loaderRes = await f('/vendor/monaco/min/vs/loader.js');
+  assert.equal(loaderRes.status, 200, 'serves self-hosted Monaco loader');
+  assert.ok((loaderRes.headers.get('cache-control') || '').includes('immutable'), 'vendor assets are immutable-cached');
+  assert.equal((await f('/vendor/xterm/xterm.js')).status, 200, 'serves self-hosted xterm');
+  assert.notEqual((await f('/vendor/../bridge.mjs')).status, 200, 'static traversal outside web/ is never served');
+  assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
   assert.ok((page.headers.get('x-robots-tag') || '').startsWith('index'), 'app page is indexable');
   const pageHtml = await page.text();
@@ -123,6 +187,9 @@ try {
   assert.equal((await f('/proxy/ext/vsix?url=' + encodeURIComponent('http://open-vsx.org/x.vsix'), { headers: H })).status, 400, 'rejects non-HTTPS vsix');
   assert.equal((await f('/proxy/github/meta?repo=' + encodeURIComponent('../../etc/passwd'), { headers: H })).status, 400, 'rejects invalid repo slug');
   assert.equal((await f('/proxy/github/archive?repo=octocat/Hello-World&branch=..', { headers: H })).status, 400, 'rejects traversal branch');
+  assert.equal((await f('/proxy/ext/vsix?url=' + encodeURIComponent('https://user:pw@open-vsx.org/x.vsix'), { headers: H })).status, 400, 'rejects credentials in vsix URL');
+  const errRes = await f('/proxy/github/meta?repo=a/b', { headers: H }); // no network in CI => 500 must stay generic
+  if (errRes.status === 500) assert.equal(await errRes.text(), 'internal error', 'hides internal error details');
 
   // Verify public host allowlist, reverse-proxy client IP resolution, & 429 rate limiting
   const PROD_PORT = 47400;
@@ -153,6 +220,8 @@ try {
   assert.equal(rlHit.status, 429, 'enforces per-IP rate limit');
   assert.ok(Number(rlHit.headers['retry-after']) >= 1, 'includes Retry-After header on 429');
   assert.equal(otherIp.status, 200, 'isolates rate limit bucket by client IP');
+  const cfSpoof = await rawHttp(PROD_PORT, '/', 'GET', { host: 'ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.10', 'cf-connecting-ip': '198.51.100.99' });
+  assert.equal(cfSpoof.status, 429, 'spoofed CF-Connecting-IP does not reset the rate limit');
 
   // Behind a TLS proxy the origin is https; WEBIDE_NOINDEX restores Disallow-all + noindex
   const prodEn = await rawHttp(PROD_PORT, '/en', 'GET', { host: 'ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.12', 'x-forwarded-proto': 'https' });
@@ -165,6 +234,85 @@ try {
   const evilPort = await rawHttp(PROD_PORT, '/en', 'GET', { host: 'ide.example.com:"><x', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.14' });
   assert.ok(!evilPort.body.includes('"><x'), 'Host port is not echoed into HTML');
 
+  // Step 3 integration: the companion is a separate user-run process (the bridge above
+  // still executes nothing). Verify pairing-token auth, root-confined fs, exec, git and
+  // the WebSocket terminal end to end.
+  const compRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'webide-comp-')));
+  const COMP_PORT = 47431, CB = `http://127.0.0.1:${COMP_PORT}`, CT = 'test-pairing-token';
+  companionProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_PORT), '--token', CT], { stdio: 'inherit' });
+  try {
+    await waitReady(CB);
+    const ch = { authorization: 'Bearer ' + CT, 'content-type': 'application/json' };
+    assert.equal((await fetch(CB + '/fs/list?path=')).status, 401, 'companion rejects missing pairing token');
+    const wr = await fetch(CB + '/fs/write', { method: 'POST', headers: ch, body: JSON.stringify({ path: 'a/b.txt', content: Buffer.from('hello blob').toString('base64') }) });
+    assert.equal(wr.status, 200, 'companion fs/write inside root');
+    assert.equal(await (await fetch(CB + '/fs/read?path=a/b.txt', { headers: ch })).text(), 'hello blob', 'companion fs/read round-trips');
+    const lst = await (await fetch(CB + '/fs/list?path=a', { headers: ch })).json();
+    assert.ok(lst.entries.some(e => e.name === 'b.txt'), 'companion fs/list sees the file');
+    assert.equal((await fetch(CB + '/fs/read?path=' + encodeURIComponent('../outside.txt'), { headers: ch })).status, 403, 'companion blocks path escape from its root');
+    const ex = await (await fetch(CB + '/exec', { method: 'POST', headers: ch, body: JSON.stringify({ cmd: 'echo', args: ['comp-exec-ok'] }) })).json();
+    assert.equal(ex.code, 0); assert.ok(ex.stdout.includes('comp-exec-ok'), 'companion exec runs a real command');
+    const gi = await (await fetch(CB + '/git', { method: 'POST', headers: ch, body: JSON.stringify({ args: ['init'] }) })).json();
+    assert.equal(gi.code, 0, 'companion git init works');
+    const gs = await (await fetch(CB + '/git', { method: 'POST', headers: ch, body: JSON.stringify({ args: ['status', '--porcelain'] }) })).json();
+    assert.ok(gs.stdout.includes('a/'), 'companion git status sees untracked files');
+    // WebSocket terminal: minimal RFC 6455 client (masked text frames out, plain frames in).
+    const wsOut = await new Promise((resolve, reject) => {
+      const key = Buffer.from('0123456789abcdef').toString('base64');
+      const rq = http.request({ host: '127.0.0.1', port: COMP_PORT, path: '/term?token=' + CT, headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': key, 'sec-websocket-version': '13' } });
+      const timer = setTimeout(() => reject(new Error('companion terminal timed out')), 8000);
+      rq.on('upgrade', (res, socket) => {
+        let buf = Buffer.alloc(0), text = '';
+        const mask = Buffer.from([1, 2, 3, 4]);
+        const payload = Buffer.from(JSON.stringify({ t: 'i', d: 'echo comp-ws-ok\n' }));
+        const head = Buffer.from([0x81, 0x80 | payload.length]);
+        socket.write(Buffer.concat([head, mask, Buffer.from(payload.map((b, i) => b ^ mask[i % 4]))]));
+        socket.on('data', chunk => {
+          buf = Buffer.concat([buf, chunk]);
+          for (;;) {
+            if (buf.length < 2) return;
+            let len = buf[1] & 0x7f, off = 2;
+            if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+            else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+            if (buf.length < off + len) return;
+            const frame = buf.subarray(off, off + len); buf = buf.subarray(off + len);
+            try { const m = JSON.parse(frame.toString('utf8')); if (m.t === 'o') text += m.d; } catch {}
+            if (text.includes('comp-ws-ok')) { clearTimeout(timer); socket.destroy(); resolve(text); return; }
+          }
+        });
+        socket.on('error', reject);
+      });
+      rq.on('error', reject);
+      rq.end();
+    });
+    assert.ok(wsOut.includes('comp-ws-ok'), 'companion WebSocket terminal echoes a real shell');
+  } finally {
+    companionProc.kill(); companionProc = null;
+    fs.rmSync(compRoot, { recursive: true, force: true });
+  }
+
+  // Option (a) integration: the CLI starts the IDE on a free port, reports status,
+  // and stops it — with its state kept in an isolated HOME.
+  const cliHome = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'webide-cli-')));
+  const runCli = args => spawnSync(process.execPath, [cliFile, ...args], { env: { ...process.env, HOME: cliHome }, encoding: 'utf8', timeout: 30000 });
+  try {
+    const started = runCli(['start', '--no-open']);
+    assert.equal(started.status, 0, 'CLI start exits 0: ' + started.stderr);
+    assert.ok(/running: http:\/\/127\.0\.0\.1:\d+\//.test(started.stdout), 'CLI start prints the URL');
+    const st = JSON.parse(fs.readFileSync(path.join(cliHome, '.webcoder', 'run.json'), 'utf8'));
+    assert.ok(st.port >= 47321 && st.pid > 0, 'CLI state records pid + auto-picked port');
+    assert.ok((await fetch(`http://127.0.0.1:${st.port}/health`)).ok, 'CLI-started IDE answers /health');
+    const again = runCli(['start', '--no-open']);
+    assert.ok(again.stdout.includes('already running'), 'CLI start is idempotent while running');
+    assert.ok(runCli(['status']).stdout.includes('running'), 'CLI status reports running');
+    assert.ok(runCli(['stop']).stdout.includes('stopped'), 'CLI stop stops the instance');
+    assert.ok(runCli(['status']).stdout.includes('not running'), 'CLI status reports stopped');
+    assert.ok(!(await fetch(`http://127.0.0.1:${st.port}/health`).catch(() => null))?.ok, 'IDE is down after CLI stop');
+  } finally {
+    runCli(['stop']);
+    fs.rmSync(cliHome, { recursive: true, force: true });
+  }
+
   // Verify ZERO files/folders were created on the server (stateless host)
   assert.deepEqual(fs.readdirSync(home), [], 'server never writes user files or state to disk');
 
@@ -172,5 +320,6 @@ try {
 } finally {
   bridge.kill();
   prodBridge?.kill();
+  companionProc?.kill();
   fs.rmSync(home, { recursive: true, force: true });
 }
