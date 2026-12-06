@@ -127,7 +127,6 @@ try {
   assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
   assert.ok((page.headers.get('x-robots-tag') || '').startsWith('index'), 'app page is indexable');
-  const pageHtml = await page.text();
   assert.ok(pageHtml.includes(`<link rel="canonical" href="${B}/">`) && !pageHtml.includes('%ORIGIN%'), 'absolute canonical filled from request origin');
 
   const robots = await f('/robots.txt');
