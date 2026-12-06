@@ -238,6 +238,13 @@
   .gd-note { display: flex; gap: 6px; align-items: flex-start; margin: 0; font-size: 11.5px; color: var(--dim); line-height: 1.45; }
   .gd-note .codicon { color: var(--ok); font-size: 14px; flex: none; margin-top: 1px; }
   #gd-forget { justify-self: start; height: 24px; }
+  .gd-prov { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+  .gd-prov button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; border: 0; background: transparent; color: var(--dim); font-size: 12px; cursor: pointer; }
+  .gd-prov button + button { border-left: 1px solid var(--border); }
+  .gd-prov button:hover { color: var(--fg); background: #ffffff0a; }
+  .gd-prov button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--fg); }
+  #gitdlg a[aria-disabled] { opacity: .6; }
+  .git-host { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 
   /* extensions (VS Code Marketplace) */
   .ext-box { padding: 4px 10px 8px; flex: none; display: grid; gap: 6px; }
@@ -618,7 +625,7 @@
    <div id="view-git" class="view" hidden>
     <div class="ptitle"><span>Source Control</span><span class="sp"></span>
       <button class="ibtn" id="git-clone-btn" title="Clone from GitHub (Browser IndexedDB)…"><span class="codicon codicon-repo-clone"></span></button>
-      <button class="ibtn" id="git-pull-btn" title="Pull Updates from GitHub"><span class="codicon codicon-repo-pull"></span></button>
+      <button class="ibtn" id="git-pull-btn" title="Pull Updates from Remote"><span class="codicon codicon-repo-pull"></span></button>
       <button class="ibtn" id="git-export-btn" title="Export Workspace as ZIP"><span class="codicon codicon-desktop-download"></span></button>
       <button class="ibtn" id="git-refresh-btn" title="Refresh"><span class="codicon codicon-refresh"></span></button>
     </div>
@@ -672,6 +679,7 @@
           <div class="home-actions">
             <button class="home-btn primary" id="home-open-local"><span class="codicon codicon-folder-opened"></span><span>Open Local Repository</span></button>
             <button class="home-btn" id="home-open-github"><span class="codicon codicon-github"></span><span>Open from GitHub</span></button>
+            <button class="home-btn" id="home-open-gitlab"><span class="codicon codicon-server"></span><span>Open from GitLab</span></button>
           </div>
           <div class="home-keys" id="home-keys"></div>
           <p class="home-links"><a href="/en">About</a> · <a href="/zh" hreflang="zh-Hans">中文介绍</a> · <a href="/en#faq">FAQ</a> · <a href="https://github.com/joinnymike-gif/webCoder" target="_blank" rel="noopener">GitHub</a></p>
@@ -710,6 +718,7 @@
     <div id="ws-bar-acts">
       <button class="ws-add" id="ws-add-local" title="Open Local Repository"><span class="codicon codicon-folder-opened"></span><span>Local</span></button>
       <button class="ws-add" id="ws-add-gh" title="Clone Repository from GitHub"><span class="codicon codicon-github"></span><span>GitHub</span></button>
+      <button class="ws-add" id="ws-add-gl" title="Clone Repository from self-hosted GitLab"><span class="codicon codicon-server"></span><span>GitLab</span></button>
     </div>
   </footer>
 
@@ -743,9 +752,16 @@
 </dialog>
 <dialog id="gitdlg" class="quick" aria-labelledby="gd-title">
   <form class="qp-in" id="gd-form">
-    <div class="qp-title"><span class="codicon codicon-github"></span><span id="gd-title">Clone from GitHub</span></div>
+    <div class="qp-title"><span id="gd-icon" class="codicon codicon-github"></span><span id="gd-title">Clone from GitHub</span></div>
+    <div id="gd-prov" class="gd-prov" role="group" aria-label="Git host">
+      <button type="button" data-prov="github" aria-pressed="true"><span class="codicon codicon-github"></span><span>GitHub</span></button>
+      <button type="button" data-prov="gitlab" aria-pressed="false"><span class="codicon codicon-server"></span><span>GitLab (self-hosted)</span></button>
+    </div>
+    <label id="gd-server-wrap" hidden><span>GitLab server address</span>
+      <input id="gd-server" type="text" inputmode="url" placeholder="e.g. https://gitlab.example.com" spellcheck="false" autocomplete="url" autocapitalize="off">
+    </label>
     <label><span id="gd-url-lbl">Repository (owner/repo, HTTPS, or git@github.com:...)</span>
-      <input id="gd-url" placeholder="e.g. owner/repo or https://github.com/owner/repo.git" spellcheck="false" autocomplete="off" required>
+      <input id="gd-url" autocapitalize="off" placeholder="e.g. owner/repo or https://github.com/owner/repo.git" spellcheck="false" autocomplete="off" required>
     </label>
     <label id="gd-dir-wrap"><span>Branch (optional — saved locally in browser IndexedDB)</span>
       <input id="gd-dir" placeholder="e.g. main (leave blank for default HEAD)" spellcheck="false" autocomplete="off">
@@ -753,11 +769,11 @@
     <details id="gd-auth">
       <summary><span class="codicon codicon-lock"></span><span>Private repository access</span><span id="gd-tok-st" class="gd-tok-st"></span></summary>
       <div class="gd-auth-in">
-        <label><span>GitHub access token — read-only is enough. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token</a> with <b>Contents: Read</b> + <b>Metadata: Read</b> for the repos you want.</span>
+        <label><span id="gd-tok-help-gh">GitHub access token — read-only is enough. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">Create a fine-grained token</a> with <b>Contents: Read</b> + <b>Metadata: Read</b> for the repos you want.</span><span id="gd-tok-help-gl" hidden>GitLab personal access token with the <b>read_api</b> scope. <a id="gd-gl-link" href="#" target="_blank" rel="noopener noreferrer">Create one on your GitLab</a> (Preferences → Access Tokens).</span>
           <input id="gd-tok" type="password" placeholder="github_pat_… / ghp_…" spellcheck="false" autocomplete="off" autocapitalize="off">
         </label>
         <label class="gd-chk"><input type="checkbox" id="gd-remember" checked><span>Remember on this device</span></label>
-        <p class="gd-note"><span class="codicon codicon-shield"></span><span>The token stays in this browser and is sent only to api.github.com. The WebIDE server never receives it.</span></p>
+        <p class="gd-note"><span class="codicon codicon-shield"></span><span id="gd-note-txt">The token stays in this browser and is sent only to api.github.com. The WebIDE server never receives it.</span></p>
         <button type="button" class="btn sec" id="gd-forget" hidden>Forget saved token</button>
       </div>
     </details>
@@ -912,6 +928,26 @@ const ZH = {
   'Private repository: add a GitHub access token to see its branches and commits.': '私有仓库：添加 GitHub 访问令牌后即可查看分支和提交。',
   'GitHub API rate limit reached (60 requests/hour without a token). Add an access token to raise it.': '已达到 GitHub API 调用上限（无令牌时每小时 60 次），添加访问令牌可提高上限。',
   "Switching branches would overwrite files in your local folder. Use git in that folder instead; you can still browse this branch's commits here.": '切换分支会覆盖本地文件夹中的文件，请在该文件夹中使用 git 切换；这里仍可浏览该分支的提交。', 'Target already exists': '目标已存在',
+  // self-hosted GitLab
+  'Open from GitLab': '从 GitLab 打开', 'Clone Repository from self-hosted GitLab': '从自建 GitLab 克隆仓库', 'Git host': 'Git 托管平台',
+  'GitLab (self-hosted)': 'GitLab（自建）', 'GitLab server address': 'GitLab 服务器地址', 'e.g. https://gitlab.example.com': '例如 https://gitlab.example.com',
+  'Project (group/project, HTTPS or SSH clone URL)': '项目（group/project，或 HTTPS / SSH 克隆地址）',
+  'e.g. team/backend/api or https://gitlab.example.com/team/api.git': '例如 team/backend/api 或 https://gitlab.example.com/team/api.git',
+  'GitLab personal access token with the': 'GitLab 个人访问令牌，需要', 'scope.': '权限范围。', 'Create one on your GitLab': '在你的 GitLab 上创建',
+  '(Preferences → Access Tokens).': '（偏好设置 → 访问令牌）。', 'Needed for private projects': '私有项目需要令牌',
+  'Clone from GitLab (Browser-Local)': '从 GitLab 克隆（浏览器本地）', 'Connect GitLab Remote': '连接 GitLab 远程仓库', 'Connecting to GitLab…': '正在连接 GitLab…',
+  'GitLab token removed from this browser.': '已从此浏览器删除 GitLab 令牌。', 'Connected GitLab remote.': '已连接 GitLab 远程仓库。',
+  'That does not look like a GitLab access token (expected glpat-…).': '这看起来不像 GitLab 访问令牌（应以 glpat-… 开头）。',
+  'Enter your GitLab server address, e.g. https://gitlab.example.com': '请输入 GitLab 服务器地址，例如 https://gitlab.example.com',
+  'Enter only the GitLab server address (no credentials, query or #).': '只需填写 GitLab 服务器地址（不要包含账号密码、查询参数或 #）。',
+  'Enter the GitLab project as group/project (subgroups allowed), or paste its URL.': '请以 group/project 形式填写 GitLab 项目（支持子群组），或直接粘贴项目地址。',
+  'GitLab rejected the access token (401: invalid, expired or revoked).': 'GitLab 拒绝了访问令牌（401：无效、已过期或已撤销）。',
+  'Project or branch not found on GitLab (404). Check the project path, and that the token can read it (scope: read_api).': 'GitLab 上未找到该项目或分支（404）。请检查项目路径，并确认令牌有读取权限（权限范围：read_api）。',
+  'GitLab rate limit reached. Try again in a minute.': '已达到 GitLab 请求频率上限，请一分钟后再试。',
+  'Open on GitLab': '在 GitLab 上打开', 'Change GitLab Remote…': '更改 GitLab 远程…', 'Connect Remote…': '连接远程仓库…',
+  'Pull Updates from Remote': '从远程拉取更新', 'Git: Pull Updates from Remote': 'Git：从远程拉取更新',
+  'Git: Clone from GitLab (Self-Hosted)…': 'Git：从自建 GitLab 克隆…', 'Git: Connect GitLab Remote (Self-Hosted)…': 'Git：连接自建 GitLab 远程…',
+  'Connect a GitHub or GitLab remote first.': '请先连接 GitHub 或 GitLab 远程仓库。', 'GitLab · IndexedDB': 'GitLab · IndexedDB',
   'Local folder handle': '本地目录句柄', 'Browser IndexedDB': '浏览器 IndexedDB', '— hibernated, click to wake': '— 休眠中，点击唤醒', '— running': '— 当前运行',
 };
 const ZH_RE = [
@@ -923,7 +959,16 @@ const ZH_RE = [
   [/^Uninstalled (.+)\.$/, '已卸载 $1。'],
   [/^Switched local branch label to (.+)\.$/, '已将本地分支标签切换为 $1。'],
   [/^(.+) was not found as a public repository\. If it is private, add a GitHub access token in this dialog\.$/, '未找到公开仓库 $1。如果它是私有仓库，请在此对话框中添加 GitHub 访问令牌。'],
-  [/^(.+) is private: add a GitHub access token to pull\.$/, '$1 是私有仓库：请添加 GitHub 访问令牌后再拉取。'],
+  [/^(.+) is private: add a (GitHub|GitLab) access token to pull\.$/, '$1 是私有仓库：请添加 $2 访问令牌后再拉取。'],
+  [/^Private repository: add a GitLab access token to see its branches and commits\.$/, '私有仓库：添加 GitLab 访问令牌后即可查看分支和提交。'],
+  [/^Downloading ([\d.]+) MB…$/, '正在下载 $1 MB…'],
+  [/^The token stays in this browser and is sent only to (.+)\. The WebIDE server never receives it\.$/, (_, h) => `令牌只保存在本浏览器中，且只发送给 ${h === 'your GitLab server' ? '你的 GitLab 服务器' : h}，WebIDE 服务器永远不会收到。`],
+  [/^GitLab refused the request \(403\): (.*)$/, (_, m) => `GitLab 拒绝了请求（403）：${m === 'the token needs the read_api scope' ? '令牌需要 read_api 权限范围' : m}`],
+  [/^GitLab API error (\d+)(.*)$/, 'GitLab API 错误 $1$2'],
+  [/^The project URL is not on (.+)\.$/, '项目地址不在 $1 上。'],
+  [/^(.+) uses plain HTTP, which browsers block on an HTTPS page\. Use the server's HTTPS address, or run WebIDE locally \((.+)\)\.$/, '$1 使用明文 HTTP，浏览器会在 HTTPS 页面上拦截此类请求。请使用服务器的 HTTPS 地址，或在本地运行 WebIDE（$2）。'],
+  [/^Could not reach (.+) from this browser\. Check the address, that this device can reach the server \(intranet \/ VPN\), that it uses HTTPS with a trusted certificate, and that its API allows cross-origin requests\.$/, '无法从此浏览器访问 $1。请检查地址是否正确、此设备能否访问该服务器（内网 / VPN）、服务器是否使用受信任证书的 HTTPS，以及其 API 是否允许跨域请求。'],
+  [/^Repository archive exceeds 80 MB\.$/, '仓库压缩包超过 80 MB。'],
   [/^File: Toggle Auto Save \(now (on|off)\)$/, (_, v) => `文件：切换自动保存（当前${v === 'on' ? '已开启' : '已关闭'}）`],
   [/^Saved token (\S+) in use — paste a new one to replace$/, '正在使用已保存的令牌 $1，粘贴新令牌可替换'],
   [/^Token (\S+)$/, '令牌 $1'],
@@ -1228,7 +1273,8 @@ function showHome(on) {
 $('#mob-backdrop').onclick = () => { if (mobDrawer) { mobDrawer = false; layout(); } };
 $('#act-home').onclick = () => showHome(root ? !homeOn : true);
 $('#home-open-local').onclick = () => openFolder().catch(fail);
-$('#home-open-github').onclick = () => openGitDialog('clone');
+$('#home-open-github').onclick = () => openGitDialog('clone', 'github');
+$('#home-open-gitlab').onclick = () => openGitDialog('clone', 'gitlab');
 $('#act-files').onclick = activityClick('explorer');
 $('#act-search').onclick = () => (!homeOn && shown.side && prefs.view === 'search' ? toggle('side') : openSearch());
 $('#act-git').onclick = () => (!homeOn && shown.side && prefs.view === 'git' ? toggle('side') : openGitView());
@@ -1892,7 +1938,7 @@ function renderProjectBar() {
     const item = el('div', 'ws-task' + (on ? ' on' : ''));
     item.setAttribute('role', 'tab');
     item.setAttribute('aria-selected', String(on));
-    item.title = `${p.name} (${p.kind === 'gh' ? 'GitHub · IndexedDB' : t(p.kind === 'fsa' ? 'Local folder handle' : 'Browser IndexedDB')})${t(p.root !== root ? ' — hibernated, click to wake' : ' — running')}`;
+    item.title = `${p.name} (${p.kind === 'gh' ? 'GitHub · IndexedDB' : p.kind === 'gl' ? 'GitLab · IndexedDB' : t(p.kind === 'fsa' ? 'Local folder handle' : 'Browser IndexedDB')})${t(p.root !== root ? ' — hibernated, click to wake' : ' — running')}`;
     const dot = el('span', 'ws-dot');
     const name = el('span', 'ws-name', p.name);
     const nodes = [dot, name];
@@ -1910,7 +1956,8 @@ function renderProjectBar() {
 }
 $('#ws-bar')?.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $('#ws-tasks').scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 $('#ws-add-local').onclick = () => openFolder().catch(fail);
-$('#ws-add-gh').onclick = () => openGitDialog('clone');
+$('#ws-add-gh').onclick = () => openGitDialog('clone', 'github');
+$('#ws-add-gl').onclick = () => openGitDialog('clone', 'gitlab');
 
 function fileIcon(name) {
   const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
@@ -3217,13 +3264,15 @@ const COMMANDS = () => [
     { label: 'Preferences: Color Theme', run: () => quickOpen('', 'theme') },
     ...getExtCommands(),
   ]),
-  { label: 'Git: Clone from GitHub…', run: () => openGitDialog('clone') },
-  { label: 'Git: Connect GitHub Remote…', run: () => openGitDialog('remote') },
+  { label: 'Git: Clone from GitHub…', run: () => openGitDialog('clone', 'github') },
+  { label: 'Git: Connect GitHub Remote…', run: () => openGitDialog('remote', 'github') },
+  { label: 'Git: Clone from GitLab (Self-Hosted)…', run: () => openGitDialog('clone', 'gitlab') },
+  { label: 'Git: Connect GitLab Remote (Self-Hosted)…', run: () => openGitDialog('remote', 'gitlab') },
   { label: 'View: Switch Language (中文 / English)', run: () => setLang(LANG === 'zh' ? 'en' : 'zh') },
-  { label: 'GitHub: Set Access Token (Private Repositories)…', run: () => { openGitDialog('clone'); $('#gd-auth').open = true; } },
+  { label: 'GitHub: Set Access Token (Private Repositories)…', run: () => { openGitDialog('clone', 'github'); $('#gd-auth').open = true; } },
   ...(ghToken ? [{ label: 'GitHub: Forget Access Token', run: () => { setGhToken(''); toast('GitHub token removed from this browser.'); } }] : []),
   { label: 'Git: Checkout / Create Branch…', run: gitBranchPicker },
-  { label: 'Git: Pull Updates from GitHub', run: () => gitPullFromGithub().catch(fail) },
+  { label: 'Git: Pull Updates from Remote', run: () => gitPullFromGithub().catch(fail) },
   { label: 'Workspace: Export Project as ZIP…', run: () => exportProjectZip().catch(fail) },
   { label: 'Git: Initialize Local Snapshot Repository', run: () => gitInitRepo().catch(fail) },
   { label: 'View: Toggle Word Wrap', key: K.wrap, run: toggleWrap },
@@ -3261,7 +3310,7 @@ function qoRender() {
   let rows = [], msg = '';
   if (qo.mode === 'branch') {
     const q = v.trim(), ql = q.toLowerCase();
-    const remote = !!(gitState?.remote?.slug && ghHist.slug === gitState.remote.slug && ghHist.branches);
+    const remote = !!(gitState?.remote?.slug && ghHist.key === remoteKey(gitState.remote) && ghHist.branches);
     const list = remote ? ghHist.branches.map(b => b.name) : gitState?.branches || [];
     rows = list.filter(b => b.toLowerCase().includes(ql)).map(b => ({
       label: b === gitState.branch ? t(`${b} (current)`) : b,
@@ -3456,14 +3505,16 @@ function renderGit() {
 
   const rem = $('#git-remote');
   if (st.remote) {
-    const label = st.remote.slug || st.remote.url;
-    const link = st.remote.githubUrl ? el('a', '', label) : el('span', '', label);
-    if (st.remote.githubUrl) { link.href = st.remote.githubUrl; link.target = '_blank'; link.rel = 'noopener'; link.title = 'Open on GitHub'; }
-    const edBtn = el('button', 'ibtn'); edBtn.title = 'Change GitHub Remote…'; edBtn.append(icon('edit'));
+    const gl = isGitlab(st.remote), label = st.remote.slug || st.remote.url, href = gl ? st.remote.webUrl : st.remote.githubUrl;
+    const link = href ? el('a', 'gh-user', label) : el('span', 'gh-user', label);
+    if (href) { link.href = href; link.target = '_blank'; link.rel = 'noopener'; link.title = gl ? 'Open on GitLab' : 'Open on GitHub'; }
+    const edBtn = el('button', 'ibtn'); edBtn.title = gl ? 'Change GitLab Remote…' : 'Change GitHub Remote…'; edBtn.append(icon('edit'));
     edBtn.onclick = () => openGitDialog('remote');
-    rem.replaceChildren(icon(st.remote.githubUrl ? 'github' : 'cloud'), link, el('span', 'sp'), edBtn);
+    const extra = [];
+    if (gl) { let host = ''; try { host = new URL(st.remote.origin).host; } catch { /* bad origin */ } const chip = el('span', 'gh-tag gh-user git-host', host); chip.title = st.remote.origin; extra.push(chip); }
+    rem.replaceChildren(icon(gl ? 'server' : st.remote.githubUrl ? 'github' : 'cloud'), link, ...extra, el('span', 'sp'), edBtn);
   } else {
-    const conn = el('button', 'btn sec'); conn.style.height = '22px'; conn.style.fontSize = '12px'; conn.textContent = 'Connect GitHub Remote…';
+    const conn = el('button', 'btn sec'); conn.style.height = '22px'; conn.style.fontSize = '12px'; conn.textContent = 'Connect Remote…';
     conn.onclick = () => openGitDialog('remote');
     rem.replaceChildren(icon('github'), el('span', 'sp'), conn);
   }
@@ -3527,14 +3578,17 @@ function renderGit() {
     })));
   }
   list.replaceChildren(...nodes);
-  // Branches/commits come from the GitHub API: fetch once the Source Control view is actually on screen
-  if (st.remote?.slug && ghHist.slug !== st.remote.slug && !$('#view-git').hidden) ghLoadBranches().catch(() => {});
+  // Branches/commits come from the GitHub / GitLab API: fetch once the Source Control view is actually on screen
+  if (st.remote?.slug && ghHist.key !== remoteKey(st.remote) && !$('#view-git').hidden) ghLoadBranches().catch(() => {});
 }
 
-// ---------- GitHub branches & commit history (read-only, straight from api.github.com) ----------
-// Public repos work without a token (60 requests/hour per IP); private ones use the browser-held token.
-const ghHist = { slug: '', defaultBranch: '', branches: null, branchErr: '', needsToken: false, loadingB: false, viewBranch: '', commits: [], page: 0, more: false, loadingC: false, commitErr: '', cseq: 0 };
+// ---------- Remote branches & commit history (read-only, browser → GitHub / GitLab API directly) ----------
+// Public repos work without a token (GitHub: 60 requests/hour per IP); private ones use the browser-held token.
+const ghHist = { key: '', remote: null, defaultBranch: '', branches: null, branchErr: '', needsToken: false, loadingB: false, viewBranch: '', commits: [], page: 0, more: false, loadingC: false, commitErr: '', cseq: 0 };
 const ghRepoPath = slug => { const [o, n] = slug.split('/'); return `/repos/${enc(o)}/${enc(n)}`; };
+const isGitlab = r => r?.provider === 'gitlab';
+const remoteKey = r => !r?.slug ? '' : isGitlab(r) ? `gl:${r.origin}/${r.path}` : `gh:${r.slug}`;
+const splitMsg = m => { const [subject = '', ...rest] = String(m || '').split('\n'); return { subject, body: rest.join('\n').trim() }; };
 function relTime(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return '';
@@ -3548,43 +3602,92 @@ function relTime(iso) {
   } catch { /* old browser */ }
   return d.toLocaleString();
 }
+// Provider adapters: each returns the same normalized shapes, so the Source Control UI below is shared.
+const HIST = {
+  github: {
+    label: 'GitHub',
+    hasToken: () => !!ghToken,
+    info: async r => ({ defaultBranch: (await (await ghFetch(ghRepoPath(r.slug))).json()).default_branch || '' }),
+    branches: async (r, page) => (await (await ghFetch(`${ghRepoPath(r.slug)}/branches?per_page=100&page=${page}`)).json())
+      .map(b => ({ name: b.name, sha: b.commit?.sha || '', protected: !!b.protected })),
+    commits: async (r, ref, page) => (await (await ghFetch(`${ghRepoPath(r.slug)}/commits?sha=${enc(ref)}&per_page=30&page=${page}`)).json())
+      .map(c => ({ sha: c.sha, subject: splitMsg(c.commit?.message).subject, author: c.author?.login || c.commit?.author?.name || '', date: c.commit?.author?.date || c.commit?.committer?.date })),
+    async commit(r, sha) {
+      const c = await (await ghFetch(`${ghRepoPath(r.slug)}/commits/${enc(sha)}`)).json();
+      const ST = { added: 'A', removed: 'D', modified: 'M', renamed: 'R', copied: 'C', changed: 'M', unchanged: 'U' };
+      return {
+        sha: c.sha, ...splitMsg(c.commit?.message), authorName: c.commit?.author?.name || c.author?.login || '', authorLogin: c.author?.login || '',
+        avatar: c.author?.avatar_url ? c.author.avatar_url + '&s=48' : '', date: c.commit?.author?.date || c.commit?.committer?.date,
+        parents: (c.parents || []).map(p => p.sha), additions: c.stats?.additions ?? 0, deletions: c.stats?.deletions ?? 0,
+        files: (c.files || []).map(f => ({ filename: f.filename, previous: f.previous_filename || '', status: ST[f.status] || 'M', additions: f.additions, deletions: f.deletions, patch: f.patch || '' })),
+      };
+    },
+    commitUrl: (r, sha) => `https://github.com/${r.slug}/commit/${sha}`,
+  },
+  gitlab: {
+    label: 'GitLab',
+    hasToken: r => !!glTokenFor(r.origin),
+    info: async r => ({ defaultBranch: (await (await glFetch(r.origin, `/projects/${enc(r.path)}`)).json()).default_branch || '' }),
+    branches: async (r, page) => (await (await glFetch(r.origin, `/projects/${enc(r.path)}/repository/branches?per_page=100&page=${page}`)).json())
+      .map(b => ({ name: b.name, sha: b.commit?.id || '', protected: !!b.protected })),
+    commits: async (r, ref, page) => (await (await glFetch(r.origin, `/projects/${enc(r.path)}/repository/commits?ref_name=${enc(ref)}&per_page=30&page=${page}`)).json())
+      .map(c => ({ sha: c.id, subject: c.title || splitMsg(c.message).subject, author: c.author_name || '', date: c.authored_date || c.committed_date })),
+    async commit(r, sha) {
+      const path = `/projects/${enc(r.path)}/repository/commits/${enc(sha)}`;
+      const [c, diffs] = await Promise.all([glFetch(r.origin, path).then(x => x.json()), glAllPages(r.origin, `${path}/diff`, 10)]);
+      const files = diffs.map(d => {
+        const text = String(d.diff || '').replace(/\n$/, ''), binary = /^Binary files /.test(text);
+        let additions = 0, deletions = 0;
+        if (!binary) for (const l of text.split('\n')) { if (l[0] === '+' && !l.startsWith('+++')) additions++; else if (l[0] === '-' && !l.startsWith('---')) deletions++; }
+        return { filename: d.new_path || d.old_path, previous: d.renamed_file ? d.old_path : '', status: d.new_file ? 'A' : d.deleted_file ? 'D' : d.renamed_file ? 'R' : 'M',
+          additions, deletions, patch: binary || d.too_large || d.collapsed ? '' : text };
+      });
+      return {
+        sha: c.id, ...splitMsg(c.message), authorName: c.author_name || '', authorLogin: '', avatar: '', date: c.authored_date || c.committed_date, parents: c.parent_ids || [],
+        additions: c.stats?.additions ?? files.reduce((n, f) => n + f.additions, 0), deletions: c.stats?.deletions ?? files.reduce((n, f) => n + f.deletions, 0), files,
+      };
+    },
+    commitUrl: (r, sha) => `${r.origin}/${r.path}/-/commit/${sha}`,
+  },
+};
+const histOf = r => HIST[isGitlab(r) ? 'gitlab' : 'github'];
 async function ghLoadBranches(force = false) {
-  const slug = gitState?.remote?.slug;
-  if (!slug || (ghHist.loadingB && ghHist.slug === slug)) return;
-  if (ghHist.slug !== slug) Object.assign(ghHist, { slug, defaultBranch: '', branches: null, branchErr: '', needsToken: false, viewBranch: '', commits: [], page: 0, more: false, commitErr: '' });
+  const remote = gitState?.remote, key = remoteKey(remote);
+  if (!key || (ghHist.loadingB && ghHist.key === key)) return;
+  if (ghHist.key !== key) Object.assign(ghHist, { key, remote, defaultBranch: '', branches: null, branchErr: '', needsToken: false, viewBranch: '', commits: [], page: 0, more: false, commitErr: '' });
   else if (ghHist.branches && !force) return;
+  const api = histOf(remote);
   ghHist.loadingB = true; ghHist.branchErr = ''; renderGit();
   try {
-    const repo = await (await ghFetch(ghRepoPath(slug))).json();
-    const list = [];
+    const info = await api.info(remote), list = [];
     for (let page = 1; page <= 5; page++) {
-      const arr = await (await ghFetch(`${ghRepoPath(slug)}/branches?per_page=100&page=${page}`)).json();
-      list.push(...arr.map(b => ({ name: b.name, sha: b.commit?.sha || '', protected: !!b.protected })));
+      const arr = await api.branches(remote, page);
+      list.push(...arr);
       if (arr.length < 100) break;
     }
-    if (ghHist.slug !== slug) return;
-    ghHist.defaultBranch = repo.default_branch || '';
+    if (ghHist.key !== key) return;
+    ghHist.defaultBranch = info.defaultBranch;
     const cur = gitState?.branch, rank = b => b.name === ghHist.defaultBranch ? 0 : b.name === cur ? 1 : 2;
     ghHist.branches = list.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
     if (!ghHist.viewBranch || !list.some(b => b.name === ghHist.viewBranch)) ghHist.viewBranch = list.some(b => b.name === cur) ? cur : ghHist.defaultBranch || list[0]?.name || '';
   } catch (e) {
-    if (ghHist.slug !== slug) return;
-    ghHist.needsToken = !ghToken && (e.status === 404 || e.status === 401);
-    ghHist.branchErr = ghHist.needsToken ? 'Private repository: add a GitHub access token to see its branches and commits.' : e.message;
+    if (ghHist.key !== key) return;
+    ghHist.needsToken = !api.hasToken(remote) && (e.status === 404 || e.status === 401);
+    ghHist.branchErr = ghHist.needsToken ? `Private repository: add a ${api.label} access token to see its branches and commits.` : e.message;
   } finally {
-    if (ghHist.slug === slug) ghHist.loadingB = false;
+    if (ghHist.key === key) ghHist.loadingB = false;
   }
   renderGit();
   if (ghHist.viewBranch) await ghLoadCommits(true);
 }
 async function ghLoadCommits(reset = false) {
-  const { slug, viewBranch } = ghHist;
-  if (!slug || !viewBranch) return;
+  const { key, remote, viewBranch } = ghHist;
+  if (!key || !viewBranch) return;
   if (reset) Object.assign(ghHist, { commits: [], page: 0, more: false });
   const seq = ++ghHist.cseq;
   ghHist.loadingC = true; ghHist.commitErr = ''; renderGit();
   try {
-    const arr = await (await ghFetch(`${ghRepoPath(slug)}/commits?sha=${enc(viewBranch)}&per_page=30&page=${ghHist.page + 1}`)).json();
+    const arr = await histOf(remote).commits(remote, viewBranch, ghHist.page + 1);
     if (seq !== ghHist.cseq) return;
     ghHist.commits.push(...arr); ghHist.page++; ghHist.more = arr.length === 30;
   } catch (e) {
@@ -3629,14 +3732,12 @@ function ghHistorySections(st, sec) {
   const title = el('span', 'gh-ctitle'); title.append(el('span', '', 'Commits'), el('span', 'gh-tag cur gh-user', h.viewBranch));
   const cBody = h.commits.map(c => {
     const r = el('div', 'row git-commit gh-commit');
-    const [subject] = (c.commit?.message || '').split('\n');
-    const who = c.author?.login || c.commit?.author?.name || '';
     r.title = 'View commit details';
     const info = el('div', 'git-cinfo'), meta = el('div', 'git-cmeta gh-user');
-    meta.textContent = `${who} · ${relTime(c.commit?.author?.date || c.commit?.committer?.date)}`;
-    info.append(el('div', 'git-cmsg gh-user', subject), meta);
+    meta.textContent = `${c.author} · ${relTime(c.date)}`;
+    info.append(el('div', 'git-cmsg gh-user', c.subject), meta);
     r.append(el('span', 'git-hash', c.sha.slice(0, 7)), info, icon('chevron-right', 'gh-go'));
-    r.onclick = () => openCommitView(h.slug, c.sha).catch(fail);
+    r.onclick = () => openCommitView(h.remote, c.sha).catch(fail);
     return r;
   });
   if (h.commitErr) cBody.push(...errBody(h.commitErr));
@@ -3646,53 +3747,50 @@ function ghHistorySections(st, sec) {
   return [...out, ...sec('gh-commits', title, null, [], cBody)];
 }
 // Full-screen commit details in the editor area: message, author, parents, stats and a colored diff per file.
-async function openCommitView(slug, sha) {
+async function openCommitView(remote, sha) {
   showHome(false);
   if (isMobileUI() && mobDrawer) { mobDrawer = false; layout(); }
   closeCompare();
+  const api = histOf(remote);
   const box = el('div', 'commit-view'); box.id = 'diff';
   const x = el('button', 'ibtn'); x.title = 'Close'; x.append(icon('close')); x.onclick = () => closeCompare();
-  const gh = el('a', 'btn sec cv-gh'); gh.href = `https://github.com/${slug}/commit/${sha}`; gh.target = '_blank'; gh.rel = 'noopener'; gh.append(icon('github'), el('span', '', 'Open on GitHub'));
+  const web = el('a', 'btn sec cv-gh'); web.href = api.commitUrl(remote, sha); web.target = '_blank'; web.rel = 'noopener';
+  web.append(icon(isGitlab(remote) ? 'link-external' : 'github'), el('span', '', `Open on ${api.label}`));
   const bar = el('div', 'dbar');
-  bar.append(icon('git-commit'), el('span', 'dt', `Commit ${sha.slice(0, 7)}`), el('span', 'sp'), gh, x);
+  bar.append(icon('git-commit'), el('span', 'dt', `Commit ${sha.slice(0, 7)}`), el('span', 'sp'), web, x);
   const body = el('div', 'cv-body');
   body.append(el('div', 'sr-msg', 'Loading commit…'));
   box.append(bar, body); $('#edwrap').append(box);
   diff = { kind: 'commit', rel: null, de: { dispose() {} }, box };
   try {
-    const c = await (await ghFetch(`${ghRepoPath(slug)}/commits/${enc(sha)}`)).json();
-    if (diff?.box === box) renderCommitDetail(body, c, slug);
+    const c = await api.commit(remote, sha);
+    if (diff?.box === box) renderCommitDetail(body, c, remote);
   } catch (e) {
     if (diff?.box === box) body.replaceChildren(el('div', 'sr-msg err', e.message));
   }
 }
-function renderCommitDetail(body, c, slug) {
-  const [subject, ...rest] = (c.commit?.message || '').split('\n');
-  const msgRest = rest.join('\n').trim();
+function renderCommitDetail(body, c, remote) {
   const head = el('div', 'cv-head');
-  head.append(el('h2', 'cv-subj gh-user', subject));
-  if (msgRest) head.append(el('pre', 'cv-msg', msgRest));
+  head.append(el('h2', 'cv-subj gh-user', c.subject));
+  if (c.body) head.append(el('pre', 'cv-msg', c.body));
   const who = el('div', 'cv-who gh-user');
-  if (c.author?.avatar_url) { const img = el('img', 'cv-av'); img.src = c.author.avatar_url + '&s=48'; img.alt = ''; img.referrerPolicy = 'no-referrer'; who.append(img); }
-  const date = c.commit?.author?.date || c.commit?.committer?.date;
-  const when = el('span', 'cv-when', relTime(date)); when.title = new Date(date).toLocaleString();
-  who.append(el('b', '', c.commit?.author?.name || c.author?.login || ''), ...(c.author?.login && c.author.login !== c.commit?.author?.name ? [el('span', 'cv-dim', '@' + c.author.login)] : []), when);
+  if (c.avatar) { const img = el('img', 'cv-av'); img.src = c.avatar; img.alt = ''; img.referrerPolicy = 'no-referrer'; who.append(img); }
+  const when = el('span', 'cv-when', relTime(c.date)); when.title = new Date(c.date).toLocaleString();
+  who.append(el('b', '', c.authorName), ...(c.authorLogin && c.authorLogin !== c.authorName ? [el('span', 'cv-dim', '@' + c.authorLogin)] : []), when);
   head.append(who);
   const shaRow = el('div', 'cv-sha');
   const cp = el('button', 'ibtn'); cp.title = 'Copy SHA'; cp.append(icon('copy')); cp.onclick = () => copy(c.sha);
   shaRow.append(el('code', '', c.sha), cp);
-  if (c.parents?.length) {
+  if (c.parents.length) {
     const par = el('span', 'cv-parents'); par.append(el('span', 'cv-dim', 'Parents'));
-    for (const p of c.parents) { const a = el('button', 'cv-link', p.sha.slice(0, 7)); a.onclick = () => openCommitView(slug, p.sha).catch(fail); par.append(a); }
+    for (const p of c.parents) { const a = el('button', 'cv-link', p.slice(0, 7)); a.onclick = () => openCommitView(remote, p).catch(fail); par.append(a); }
     shaRow.append(par);
   }
   head.append(shaRow);
-  const files = c.files || [];
   const stats = el('div', 'cv-stats');
-  stats.append(el('span', '', `${files.length} ${files.length === 1 ? 'file' : 'files'} changed`), el('span', 'cv-add', '+' + (c.stats?.additions ?? 0)), el('span', 'cv-del', '−' + (c.stats?.deletions ?? 0)));
+  stats.append(el('span', '', `${c.files.length} ${c.files.length === 1 ? 'file' : 'files'} changed`), el('span', 'cv-add', '+' + c.additions), el('span', 'cv-del', '−' + c.deletions));
   head.append(stats);
-  const ST = { added: 'A', removed: 'D', modified: 'M', renamed: 'R', copied: 'C', changed: 'M', unchanged: 'U' };
-  const fileNodes = files.map((f, i) => {
+  const fileNodes = c.files.map((f, i) => {
     const d = el('details', 'cv-file');
     const lines = f.patch ? f.patch.split('\n') : [];
     d.open = i < 8 && lines.length < 400;
@@ -3700,10 +3798,9 @@ function renderCommitDetail(body, c, slug) {
     const name = el('span', 'cv-fname gh-user'), slash = f.filename.lastIndexOf('/');
     if (slash > 0) name.append(el('span', 'cv-dim', f.filename.slice(0, slash + 1)));
     name.append(f.filename.slice(slash + 1));
-    const st = ST[f.status] || 'M';
-    sum.append(icon('chevron-right', 'cv-tw'), el('span', `git-st ${st}`, st), name, el('span', 'cv-add', '+' + f.additions), el('span', 'cv-del', '−' + f.deletions));
+    sum.append(icon('chevron-right', 'cv-tw'), el('span', `git-st ${f.status}`, f.status), name, el('span', 'cv-add', '+' + f.additions), el('span', 'cv-del', '−' + f.deletions));
     d.append(sum);
-    if (f.previous_filename) d.append(el('div', 'cv-ren cv-dim gh-user', `${f.previous_filename} → ${f.filename}`));
+    if (f.previous) d.append(el('div', 'cv-ren cv-dim gh-user', `${f.previous} → ${f.filename}`));
     if (!f.patch) { d.append(el('div', 'sr-msg', 'Binary file or diff too large to display.')); return d; }
     const pre = el('div', 'cv-patch'), MAX = 3000;
     // Render lazily on first open so commits touching hundreds of files stay fast
@@ -3723,7 +3820,7 @@ function renderCommitDetail(body, c, slug) {
 }
 async function gitSwitchBranch(branch) {
   const proj = activeProj();
-  if (!proj?.remote?.slug) return toast('Connect a GitHub remote first.', 'warn');
+  if (!proj?.remote?.slug) return toast('Connect a GitHub or GitLab remote first.', 'warn');
   if (proj.kind === 'fsa') return toast("Switching branches would overwrite files in your local folder. Use git in that folder instead; you can still browse this branch's commits here.", 'warn');
   const dirty = (gitState?.staged.length || 0) + (gitState?.unstaged.length || 0) + [...tabs.values()].filter(isDirty).length;
   if (dirty) {
@@ -3958,6 +4055,125 @@ async function ghApiSnapshot(slug, branch, progress = () => {}) {
     branch: ref, entries: files.map(f => [f.path, content.get(f.sha)]), skipped: skipped + (tree.truncated ? 1 : 0), truncated: !!tree.truncated,
   };
 }
+// ---------- self-hosted GitLab: browser → your GitLab API directly ----------
+// GitLab's /api/v4 answers cross-origin requests (CORS without cookies), so this browser talks to a self-hosted
+// instance on its own, including intranet servers reachable only from this device (VPN), with a personal access
+// token (scope read_api) in the PRIVATE-TOKEN header. Tokens are kept per server in this browser only and are never
+// sent to the WebIDE server. SSH keys can't be used from a web page, so HTTPS + token is the way in.
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } };
+let glTokens = {};
+try { glTokens = { ...JSON.parse(sessionStorage.webideGlTokens || '{}'), ...JSON.parse(localStorage.webideGlTokens || '{}') }; } catch { /* storage unavailable */ }
+const glTokenFor = base => (base && glTokens[base]) || '';
+function setGlToken(base, tok, remember = true) {
+  tok = String(tok || '').trim();
+  for (const [store, keep] of [[localStorage, remember], [sessionStorage, !remember]]) {
+    try {
+      const m = JSON.parse(store.webideGlTokens || '{}');
+      if (keep && tok) m[base] = tok; else delete m[base];
+      store.webideGlTokens = JSON.stringify(m);
+    } catch { /* storage unavailable: token lives in memory for this page only */ }
+  }
+  if (tok) glTokens[base] = tok; else delete glTokens[base];
+}
+// Server address → canonical base URL (scheme + host + optional sub-path, no trailing slash)
+function normGitlabBase(raw) {
+  let s = String(raw || '').trim().replace(/\/+$/, '');
+  if (!s) throw new Error('Enter your GitLab server address, e.g. https://gitlab.example.com');
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  let u;
+  try { u = new URL(s); } catch { throw new Error('Enter your GitLab server address, e.g. https://gitlab.example.com'); }
+  if (u.username || u.password || u.search || u.hash) throw new Error('Enter only the GitLab server address (no credentials, query or #).');
+  return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+// Accepts group/sub/project, https://host[/prefix]/group/project(.git), git@host:group/project.git or ssh://git@host:port/...
+function parseGitlabInput(serverRaw, projectRaw) {
+  let p = String(projectRaw || '').trim(), base;
+  const server = String(serverRaw || '').trim();
+  const ssh = p.match(/^(?:ssh:\/\/)?git@([^:/\s]+)(?::\d+)?[:/](.+)$/i);
+  if (ssh) { base = server ? normGitlabBase(server) : 'https://' + ssh[1]; p = ssh[2]; }
+  else if (/^https?:\/\//i.test(p)) {
+    let u;
+    try { u = new URL(p); } catch { throw new Error('Enter the GitLab project as group/project (subgroups allowed), or paste its URL.'); }
+    if (server) {
+      base = normGitlabBase(server);
+      const full = u.origin + u.pathname;
+      if (!full.toLowerCase().startsWith(base.toLowerCase() + '/')) throw new Error(`The project URL is not on ${base}.`);
+      p = full.slice(base.length);
+    } else { base = u.origin; p = u.pathname; }
+  } else base = normGitlabBase(server);
+  p = p.replace(/^\/+|\/+$/g, '').replace(/\/-\/.*$/, '').replace(/\.git$/i, '');
+  if (!/^[\w.-]+(?:\/[\w.-]+)+$/.test(p) || p.split('/').some(s => s === '..' || s === '.')) throw new Error('Enter the GitLab project as group/project (subgroups allowed), or paste its URL.');
+  return { provider: 'gitlab', origin: base, path: p, slug: p, url: `${base}/${p}.git`, webUrl: `${base}/${p}` };
+}
+async function glFetch(base, path) {
+  if (location.protocol === 'https:' && /^http:/i.test(base)) throw new Error(`${base} uses plain HTTP, which browsers block on an HTTPS page. Use the server's HTTPS address, or run WebIDE locally (http://127.0.0.1:47321).`);
+  const tok = glTokenFor(base);
+  let r;
+  try {
+    r = await fetch(base + '/api/v4' + path, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer', headers: tok ? { 'PRIVATE-TOKEN': tok } : {} });
+  } catch { throw new Error(`Could not reach ${base} from this browser. Check the address, that this device can reach the server (intranet / VPN), that it uses HTTPS with a trusted certificate, and that its API allows cross-origin requests.`); }
+  if (r.ok) return r;
+  let msg = '';
+  try { const j = await r.json(); msg = j.message || j.error_description || j.error || ''; if (typeof msg !== 'string') msg = JSON.stringify(msg); } catch { /* non-JSON error body */ }
+  throw Object.assign(new Error(
+    r.status === 401 ? 'GitLab rejected the access token (401: invalid, expired or revoked).'
+    : r.status === 404 ? 'Project or branch not found on GitLab (404). Check the project path, and that the token can read it (scope: read_api).'
+    : r.status === 429 ? 'GitLab rate limit reached. Try again in a minute.'
+    : r.status === 403 ? `GitLab refused the request (403): ${msg || 'the token needs the read_api scope'}`
+    : `GitLab API error ${r.status}${msg ? ': ' + msg : ''}`), { status: r.status });
+}
+async function glAllPages(base, path, maxPages = 10) {
+  const out = [], sep = path.includes('?') ? '&' : '?';
+  for (let page = 1; page <= maxPages; page++) {
+    const arr = await (await glFetch(base, `${path}${sep}per_page=100&page=${page}`)).json();
+    out.push(...arr);
+    if (arr.length < 100) break;
+  }
+  return out;
+}
+// Whole branch in one request: GitLab serves the repository archive from the API itself (CORS-enabled).
+async function glSnapshot(remote, branch = '', progress = () => {}) {
+  const pid = enc(remote.path);
+  const info = await (await glFetch(remote.origin, `/projects/${pid}`)).json();
+  const ref = branch || info.default_branch || 'main';
+  const r = await glFetch(remote.origin, `/projects/${pid}/repository/archive.zip?sha=${enc(ref)}`);
+  const MAX = 80 * 1024 * 1024;
+  if (+r.headers.get('content-length') > MAX) throw new Error('Repository archive exceeds 80 MB.');
+  let u8;
+  const reader = r.body?.getReader?.();
+  if (reader) {
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      got += value.length;
+      if (got > MAX) { reader.cancel().catch(() => {}); throw new Error('Repository archive exceeds 80 MB.'); }
+      chunks.push(value);
+      progress((got / 1048576).toFixed(1), 0, 'MB');
+    }
+    u8 = new Uint8Array(got);
+    let off = 0;
+    for (const c of chunks) { u8.set(c, off); off += c.length; }
+  } else u8 = new Uint8Array(await r.arrayBuffer());
+  const zipEntries = await unzipBytes(u8, {
+    filter: name => {
+      const slash = name.indexOf('/'), rel = slash >= 0 ? name.slice(slash + 1) : name;
+      return !!rel && !rel.split('/').some(s => HIDDEN.has(s));
+    },
+  });
+  const entries = [];
+  for (const [rawPath, bytes] of zipEntries) {
+    const slash = rawPath.indexOf('/'), rel = slash >= 0 ? rawPath.slice(slash + 1) : rawPath;
+    if (rel) entries.push([rel, bytes]);
+  }
+  return {
+    meta: { defaultBranch: info.default_branch || ref, webUrl: info.web_url || remote.webUrl, private: info.visibility ? info.visibility !== 'public' : !!glTokenFor(remote.origin) },
+    branch: ref, entries, skipped: 0,
+  };
+}
+const fetchRemoteSnapshot = (remote, branch = '', progress) => isGitlab(remote) ? glSnapshot(remote, branch, progress) : fetchGithubSnapshot(remote.slug, branch, progress);
 // Public repos without a token keep using the server's stateless ZIP pass-through; with a token everything goes
 // browser → api.github.com directly.
 async function fetchGithubSnapshot(slug, branch = '', progress) {
@@ -3982,9 +4198,12 @@ async function fetchGithubSnapshot(slug, branch = '', progress) {
   }
   return { meta, branch: branch || meta.defaultBranch || 'main', entries, skipped: 0 };
 }
-async function cloneGithubIntoBrowser(slug, branch = '', progress) {
-  const { meta, branch: ref, entries, skipped } = await fetchGithubSnapshot(slug, branch, progress);
-  const id = 'gh:' + slug + ':' + safeUid(6);
+async function cloneRemoteIntoBrowser(remote, branch = '', progress) {
+  const gl = isGitlab(remote);
+  if (!gl) remote = { slug: remote.slug };
+  const { meta, branch: ref, entries, skipped } = await fetchRemoteSnapshot(remote, branch, progress);
+  const slug = remote.slug;
+  const id = (gl ? 'gl:' : 'gh:') + slug + ':' + safeUid(6);
   const repoName = slug.split('/').pop();
   const fileRecs = [], snapRecs = [], fileMeta = {}, snapMeta = {}, now = Date.now();
   for (const [rel, bytes] of entries) {
@@ -3994,8 +4213,9 @@ async function cloneGithubIntoBrowser(slug, branch = '', progress) {
     snapRecs.push({ key: fKey(id, rel), projectId: id, path: rel, content: bytes, etag });
   }
   const proj = emptyProj(id, {
-    name: repoName, kind: 'gh', isRepo: true, branch: ref,
-    remote: { slug, url: `https://github.com/${slug}.git`, githubUrl: meta.htmlUrl || `https://github.com/${slug}`, private: !!meta.private },
+    name: repoName, kind: gl ? 'gl' : 'gh', isRepo: true, branch: ref,
+    remote: gl ? { ...remote, webUrl: meta.webUrl || remote.webUrl, private: !!meta.private }
+      : { slug, url: `https://github.com/${slug}.git`, githubUrl: meta.htmlUrl || `https://github.com/${slug}`, private: !!meta.private },
     fileMeta, snapMeta,
   });
   await Promise.all([dbPutMany('files', fileRecs), dbPutMany('snapshots', snapRecs), dbPut('projects', serializeProjMeta(proj))]);
@@ -4006,12 +4226,13 @@ async function cloneGithubIntoBrowser(slug, branch = '', progress) {
   showView('explorer');
   toast(`Cloned ${meta.private ? 'private repo ' : ''}${slug} (${fileRecs.length} files) strictly into browser IndexedDB.${skipped ? ` ${skipped} oversized file(s) skipped.` : ''}`);
 }
+const cloneGithubIntoBrowser = (slug, branch = '', progress) => cloneRemoteIntoBrowser({ slug }, branch, progress);
 async function gitPullFromGithub({ quiet = false } = {}) {
   const proj = activeProj();
-  if (!proj?.remote?.slug) return toast('Connect a GitHub remote first.', 'warn');
-  const slug = proj.remote.slug;
-  if (proj.remote.private && !ghToken) { openGitDialog('remote'); throw new Error(`${slug} is private: add a GitHub access token to pull.`); }
-  const { entries } = await fetchGithubSnapshot(slug, proj.branch || '');
+  if (!proj?.remote?.slug) return toast('Connect a GitHub or GitLab remote first.', 'warn');
+  const remote = proj.remote, slug = remote.slug, gl = isGitlab(remote);
+  if (remote.private && !(gl ? glTokenFor(remote.origin) : ghToken)) { openGitDialog('remote'); throw new Error(`${slug} is private: add a ${gl ? 'GitLab' : 'GitHub'} access token to pull.`); }
+  const { entries } = await fetchRemoteSnapshot(remote, proj.branch || '');
   const fileRecs = [], snapRecs = [], fileMeta = {}, snapMeta = {}, now = Date.now();
   for (const [rel, bytes] of entries) {
     const etag = bytesEtag(bytes);
@@ -4039,62 +4260,120 @@ async function gitPullFromGithub({ quiet = false } = {}) {
 }
 async function gitBranchPicker() {
   if (!gitState?.isRepo) return toast('Initialize a repository snapshot first.', 'warn');
-  if (gitState.remote?.slug && (ghHist.slug !== gitState.remote.slug || !ghHist.branches)) await ghLoadBranches().catch(() => {});
+  if (gitState.remote?.slug && (ghHist.key !== remoteKey(gitState.remote) || !ghHist.branches)) await ghLoadBranches().catch(() => {});
   quickOpen('', 'branch');
 }
-let gdMode = 'clone';
-function openGitDialog(mode = 'clone') {
+// Clone / connect dialog: one form for GitHub and self-hosted GitLab (server address + project + token)
+let gdMode = 'clone', gdProv = lsGet('webideGitProv') === 'gitlab' ? 'gitlab' : 'github';
+function openGitDialog(mode = 'clone', prov) {
   gdMode = mode;
-  const d = $('#gitdlg');
+  const r = gitState?.remote;
+  gdProv = prov || (mode === 'remote' && r?.slug ? (isGitlab(r) ? 'gitlab' : 'github') : gdProv);
   $('#gd-err').hidden = true; $('#gd-err').textContent = '';
-  $('#gd-title').textContent = mode === 'clone' ? 'Clone from GitHub (Browser-Local)' : 'Connect GitHub Remote';
   $('#gd-ok').textContent = mode === 'clone' ? 'Clone' : 'Save Remote';
   $('#gd-dir-wrap').hidden = mode !== 'clone';
-  $('#gd-url').value = mode === 'remote' ? (gitState?.remote?.url || '') : '';
+  const sameProv = mode === 'remote' && r?.slug && isGitlab(r) === (gdProv === 'gitlab');
+  $('#gd-url').value = sameProv ? (isGitlab(r) ? r.path : r.url || '') : '';
+  $('#gd-server').value = sameProv && isGitlab(r) ? r.origin : lsGet('webideGlServer');
   if (mode === 'clone') $('#gd-dir').value = '';
+  syncGitDialog();
+  $('#gd-auth').open = mode === 'remote' && !!r?.private && !histOf(r).hasToken(r);
+  $('#gitdlg').showModal();
+  (gdProv === 'gitlab' && !$('#gd-server').value ? $('#gd-server') : $('#gd-url')).focus();
+}
+let gdGlBase = '';
+const gdServerBase = () => { try { return normGitlabBase($('#gd-server').value); } catch { return ''; } };
+function syncGitDialog() {
+  const gl = gdProv === 'gitlab';
+  for (const b of $$('#gd-prov button')) b.setAttribute('aria-pressed', String(b.dataset.prov === gdProv));
+  $('#gd-title').textContent = gdMode === 'clone' ? (gl ? 'Clone from GitLab (Browser-Local)' : 'Clone from GitHub (Browser-Local)') : (gl ? 'Connect GitLab Remote' : 'Connect GitHub Remote');
+  $('#gd-icon').className = 'codicon codicon-' + (gl ? 'server' : 'github');
+  $('#gd-server-wrap').hidden = !gl;
+  $('#gd-server').required = gl;
+  $('#gd-url-lbl').textContent = gl ? 'Project (group/project, HTTPS or SSH clone URL)' : 'Repository (owner/repo, HTTPS, or git@github.com:...)';
+  $('#gd-url').placeholder = gl ? 'e.g. team/backend/api or https://gitlab.example.com/team/api.git' : 'e.g. owner/repo or https://github.com/owner/repo.git';
+  $('#gd-tok-help-gh').hidden = gl; $('#gd-tok-help-gl').hidden = !gl;
   syncGhTokenUi();
-  $('#gd-auth').open = mode === 'remote' && !!gitState?.remote?.private && !ghToken;
-  d.showModal();
-  $('#gd-url').focus();
 }
 function syncGhTokenUi() {
+  const gl = gdProv === 'gitlab', base = gl ? gdServerBase() : '';
+  gdGlBase = base;
+  const tok = gl ? glTokenFor(base) : ghToken, hint = tok ? '••••' + tok.slice(-4) : '';
   $('#gd-tok').value = '';
-  $('#gd-tok').placeholder = ghToken ? `Saved token ${ghTokenHint()} in use — paste a new one to replace` : 'github_pat_… / ghp_…';
-  $('#gd-tok-st').textContent = ghToken ? `Token ${ghTokenHint()}` : 'Public repos need no token';
-  $('#gd-tok-st').classList.toggle('on', !!ghToken);
-  $('#gd-forget').hidden = !ghToken;
+  $('#gd-tok').placeholder = tok ? `Saved token ${hint} in use — paste a new one to replace` : gl ? 'glpat-…' : 'github_pat_… / ghp_…';
+  $('#gd-tok-st').textContent = tok ? `Token ${hint}` : gl ? 'Needed for private projects' : 'Public repos need no token';
+  $('#gd-tok-st').classList.toggle('on', !!tok);
+  $('#gd-forget').hidden = !tok;
+  const host = gl ? (base ? new URL(base).host : 'your GitLab server') : 'api.github.com';
+  $('#gd-note-txt').textContent = `The token stays in this browser and is sent only to ${host}. The WebIDE server never receives it.`;
+  if (gl) $('#gd-gl-link').href = base ? `${base}/-/user_settings/personal_access_tokens?name=WebIDE&scopes=read_api` : '#';
+  $('#gd-gl-link').toggleAttribute('aria-disabled', gl && !base);
 }
-$('#gd-forget').onclick = () => { setGhToken(''); syncGhTokenUi(); toast('GitHub token removed from this browser.'); };
+for (const b of $$('#gd-prov button')) b.onclick = () => {
+  if (gdProv === b.dataset.prov) return;
+  gdProv = b.dataset.prov; lsSet('webideGitProv', gdProv);
+  $('#gd-url').value = ''; $('#gd-err').hidden = true;
+  syncGitDialog();
+  (gdProv === 'gitlab' && !$('#gd-server').value ? $('#gd-server') : $('#gd-url')).focus();
+};
+$('#gd-server').oninput = () => { if (gdServerBase() !== gdGlBase) syncGhTokenUi(); };
+$('#gd-gl-link').onclick = e => { if (!gdServerBase()) { e.preventDefault(); $('#gd-server').focus(); } };
+$('#gd-forget').onclick = () => {
+  if (gdProv === 'gitlab') { setGlToken(gdServerBase(), ''); toast('GitLab token removed from this browser.'); }
+  else { setGhToken(''); toast('GitHub token removed from this browser.'); }
+  syncGhTokenUi();
+  if (ghHist.key) { ghHist.key = ''; renderGit(); }
+};
 $('#gd-cancel').onclick = () => $('#gitdlg').close();
 lightDismiss($('#gitdlg'), () => $('#gitdlg').close());
 $('#gd-form').onsubmit = async e => {
   e.preventDefault();
-  const rawUrl = $('#gd-url').value.trim(), branch = $('#gd-dir').value.trim();
+  const rawUrl = $('#gd-url').value.trim(), branch = $('#gd-dir').value.trim(), gl = gdProv === 'gitlab';
   if (!rawUrl) return;
   $('#gd-err').hidden = true; $('#gd-ok').disabled = true;
-  $('#gd-ok').textContent = gdMode === 'clone' ? (ghToken || $('#gd-tok').value.trim() ? 'Connecting to GitHub…' : 'Downloading ZIP…') : 'Saving…';
+  $('#gd-ok').textContent = gdMode !== 'clone' ? 'Saving…' : gl ? 'Connecting to GitLab…' : ghToken || $('#gd-tok').value.trim() ? 'Connecting to GitHub…' : 'Downloading ZIP…';
   try {
-    const slug = parseGithubInput(rawUrl), newTok = $('#gd-tok').value.trim();
-    if (newTok) {
-      if (!/^[A-Za-z0-9_]{20,255}$/.test(newTok)) throw new Error('That does not look like a GitHub token (expected github_pat_… or ghp_…).');
-      setGhToken(newTok, $('#gd-remember').checked);
-      syncGhTokenUi();
+    const newTok = $('#gd-tok').value.trim();
+    let remote;
+    if (gl) {
+      remote = parseGitlabInput($('#gd-server').value, rawUrl);
+      lsSet('webideGlServer', remote.origin);
+      $('#gd-server').value = remote.origin;
+      if (newTok) {
+        if (!/^[A-Za-z0-9_.\-]{16,255}$/.test(newTok)) throw new Error('That does not look like a GitLab access token (expected glpat-…).');
+        setGlToken(remote.origin, newTok, $('#gd-remember').checked);
+      }
+    } else {
+      const slug = parseGithubInput(rawUrl);
+      remote = { slug, url: `https://github.com/${slug}.git`, githubUrl: `https://github.com/${slug}` };
+      if (newTok) {
+        if (!/^[A-Za-z0-9_]{20,255}$/.test(newTok)) throw new Error('That does not look like a GitHub token (expected github_pat_… or ghp_…).');
+        setGhToken(newTok, $('#gd-remember').checked);
+      }
     }
+    if (newTok) syncGhTokenUi();
     if (gdMode === 'clone') {
-      await cloneGithubIntoBrowser(slug, branch, (n, total) => { $('#gd-ok').textContent = `Downloading ${n}/${total}…`; });
+      await cloneRemoteIntoBrowser(remote, branch, (n, total, unit) => {
+        $('#gd-ok').textContent = unit === 'MB' ? `Downloading ${n} MB…` : `Downloading ${n}/${total}…`;
+      });
       $('#gitdlg').close();
     } else {
       const proj = activeProj();
       if (!proj) throw new Error('Open a project first.');
-      proj.remote = { slug, url: `https://github.com/${slug}.git`, githubUrl: `https://github.com/${slug}` };
+      if (gl) {
+        // Check the address, project and token right away so mistakes show up here, not later in Source Control
+        const info = await (await glFetch(remote.origin, `/projects/${enc(remote.path)}`)).json();
+        remote = { ...remote, webUrl: info.web_url || remote.webUrl, private: info.visibility ? info.visibility !== 'public' : !!glTokenFor(remote.origin) };
+      }
+      proj.remote = remote;
       await dbPut('projects', serializeProjMeta(proj));
       $('#gitdlg').close();
       await refreshGit();
-      toast('Connected GitHub remote.');
+      toast(gl ? 'Connected GitLab remote.' : 'Connected GitHub remote.');
     }
   } catch (err) {
     $('#gd-err').textContent = err.message; $('#gd-err').hidden = false;
-    if (err.needsToken || err.status === 401) { $('#gd-auth').open = true; $('#gd-tok').focus(); }
+    if (err.needsToken || err.status === 401 || err.status === 403 || (gl && err.status === 404 && !glTokenFor(gdServerBase()))) { $('#gd-auth').open = true; $('#gd-tok').focus(); }
   } finally {
     $('#gd-ok').disabled = false;
     $('#gd-ok').textContent = gdMode === 'clone' ? 'Clone' : 'Save Remote';

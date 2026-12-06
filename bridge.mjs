@@ -49,7 +49,7 @@ const PAGES = {
   '/favicon.svg': ['site/favicon.svg', 'image/svg+xml'],
 };
 const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
-const APP_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src https://cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self' https:; worker-src blob:; frame-ancestors 'none'";
+const APP_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; font-src https://cdnjs.cloudflare.com data:; img-src 'self' data: https:; connect-src 'self' https: http:; worker-src blob:; frame-ancestors 'none'";
 const pageCache = new Map(); // `${file}|${origin}` -> { mtimeMs, raw, gz }
 function getPagePayload(file, origin) {
   const abs = path.join(ROOT, file);
