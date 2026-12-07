@@ -40,6 +40,9 @@
     <button class="act mob-only" id="act-quick" title="Quick Open File"><span class="codicon codicon-go-to-file"></span></button>
     <button class="act" id="act-ext" title="Extensions (VS Code Marketplace)"><span class="codicon codicon-extensions"></span></button>
     <button class="act" id="act-chat" title="Chat"><span class="codicon codicon-comment-discussion"></span></button>
+    <button class="act" id="act-tools" title="Developer Toolbox" aria-label="Developer Toolbox">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+    </button>
   </nav>
 
   <div id="mob-backdrop" hidden></div>
@@ -143,6 +146,7 @@
           </div>
           <div class="home-keys" id="home-keys"></div>
           <p class="home-links"><a href="/en">About</a> · <a href="/zh" hreflang="zh-Hans">中文介绍</a> · <a href="/en#faq">FAQ</a> · <a href="https://github.com/joinnymike-gif/webCoder" target="_blank" rel="noopener">GitHub</a></p>
+          <section id="home-toolbox" class="home-tb" aria-label="Developer Toolbox" data-i18n-skip></section>
         </div>
       </div>
       <div id="loading">Loading editor…</div>
@@ -194,6 +198,8 @@
     <span class="si" id="st-enc" title="File encoding" hidden></span>
     <button class="si" id="st-eol" title="Select End of Line Sequence" hidden></button>
     <span class="si" id="st-lang" hidden></span>
+    <button class="si" id="st-timer" title="Focus Timer" hidden></button>
+    <button class="si" id="st-awake" title="Keep Awake" hidden></button>
     <button class="si" id="st-agent" title="Browser Privacy Status"></button>
   </footer>
 </div>
@@ -257,10 +263,12 @@
     <div class="gd-foot" id="edlg-acts"></div>
   </div>
 </dialog>
+<dialog id="tbdlg" class="tb-dlg" closedby="any" aria-labelledby="tbdlg-title" data-i18n-skip></dialog>
 <div id="toasts"></div>
 
 <!-- xterm.js loads lazily when Terminal is opened so initial IDE boot never blocks on it -->
 <script src="/vendor/monaco/min/vs/loader.js" defer></script>
 <script src="/app.js"></script>
+<script src="/tools/manifest.js" defer></script>
 </body>
 </html>

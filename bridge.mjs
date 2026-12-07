@@ -64,7 +64,7 @@ function getPagePayload(file, origin) {
   const st = fs.statSync(abs);
   // The app shell pins its own bundles by version (?v=<etag>): a new index.html can never pair with a stale
   // app.js/app.css held by a browser or CDN cache (that mismatch left new buttons without handlers).
-  const assets = file === 'web/index.html' ? ['app.js', 'app.css'].map(a => [a, assetVersion(a)]) : [];
+  const assets = file === 'web/index.html' ? ['app.js', 'app.css', 'tools/manifest.js'].map(a => [a, assetVersion(a)]) : [];
   const stamp = st.mtimeMs + assets.map(([, v]) => '|' + v).join('');
   let c = pageCache.get(key);
   if (!c || c.stamp !== stamp) {
@@ -170,7 +170,8 @@ function assetVersion(name) {
   catch { return '0'; }
 }
 function isStaticPath(p) {
-  return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html' || p.startsWith('/vendor/');
+  return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html'
+    || p.startsWith('/vendor/') || p.startsWith('/tools/');
 }
 
 const rlBuckets = new Map();

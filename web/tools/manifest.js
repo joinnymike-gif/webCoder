@@ -1,0 +1,464 @@
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (41 OmniKit Tier A + B tools) */
+(function () {
+  'use strict';
+
+  const USAGE_KEY = 'webide.toolbox.usage.v1';
+  const DEFAULT_TOP5 = ['json', 'encoder', 'regex', 'timestamp', 'jwt'];
+
+  const CATEGORIES = [
+    { id: 'all', zh: '全部', en: 'All' },
+    { id: 'dev', zh: '开发微工具', en: 'Dev Micro-Tools' },
+    { id: 'extra', zh: '效率与 AI', en: 'Productivity & AI' },
+    { id: 'media', zh: '文件与媒体', en: 'Files & Media' },
+    { id: 'sys', zh: '本机 Companion', en: 'Local Companion' },
+  ];
+
+  const TOOLS = [
+    // --- Tier A: 20 Dev Micro-Tools ---
+    { id: 'json', cat: 'dev', tier: 'A', icon: '{}', color: '#00c7be', textIO: true,
+      zh: 'JSON 工具 & 模型', en: 'JSON & Models',
+      descZh: '格式化、校验、排序与多语言模型生成', descEn: 'Format, validate, sort & generate models',
+      kw: 'json format validate pretty minify swift typescript go python rust java' },
+    { id: 'encoder', cat: 'dev', tier: 'A', icon: '⇄', color: '#38bdf8', textIO: true,
+      zh: '编码转换', en: 'Text Encoder',
+      descZh: 'Base64 / URL / Unicode / HTML / Hex', descEn: 'Base64, URL, Unicode, HTML & Hex',
+      kw: 'base64 url unicode html hex decode encode' },
+    { id: 'jwt', cat: 'dev', tier: 'A', icon: '🔑', color: '#a855f7', textIO: true,
+      zh: 'JWT 解码验签', en: 'JWT Inspector',
+      descZh: '解析 Header/Payload、过期时间与 HMAC 验签', descEn: 'Decode header/payload, expiry & HS256 verify',
+      kw: 'jwt token header payload exp verify hs256' },
+    { id: 'timestamp', cat: 'dev', tier: 'A', icon: '⏱', color: '#34d399', textIO: true,
+      zh: '时间戳转换', en: 'Timestamp',
+      descZh: '实时 Unix 秒/毫秒、ISO8601 与多时区对照', descEn: 'Live Unix s/ms, ISO8601 & timezones',
+      kw: 'unix timestamp epoch date timezone utc iso' },
+    { id: 'generator', cat: 'dev', tier: 'A', icon: '✦', color: '#f59e0b',
+      zh: 'UUID & 强密码', en: 'UUID & Passwords',
+      descZh: '批量 UUID v4、NanoID 与高熵密码生成', descEn: 'Batch UUID v4, NanoID & strong passwords',
+      kw: 'uuid guid nanoid password random secret' },
+    { id: 'hash', cat: 'dev', tier: 'A', icon: '#', color: '#6366f1', textIO: true,
+      zh: 'Hash / 文件校验', en: 'Hash & Checksum',
+      descZh: 'MD5 / CRC32 / SHA-1/256/512 与文件摘要比对', descEn: 'MD5, CRC32, SHA-256/512, HMAC & file hash',
+      kw: 'md5 sha1 sha256 sha512 crc32 hmac checksum' },
+    { id: 'regex', cat: 'dev', tier: 'A', icon: '.*', color: '#ec4899', textIO: true,
+      zh: '正则测试器', en: 'Regex Tester',
+      descZh: '实时高亮匹配、捕获组详情与替换预览', descEn: 'Live match highlight, groups & replace preview',
+      kw: 'regex regexp pattern match group replace' },
+    { id: 'diff', cat: 'dev', tier: 'A', icon: '±', color: '#3b82f6', textIO: true,
+      zh: '文本对比 Diff', en: 'Text Diff',
+      descZh: '逐行差异对比（支持切换 Monaco Diff 视图）', descEn: 'Line-by-line diff & Monaco Diff view',
+      kw: 'diff compare merge patch' },
+    { id: 'cron', cat: 'dev', tier: 'A', icon: '⏲', color: '#10b981',
+      zh: 'Cron 表达式', en: 'Cron Parser',
+      descZh: '语义解读与未来 10 次触发时间推演', descEn: 'Human-readable explain & next 10 runs',
+      kw: 'cron schedule crontab trigger' },
+    { id: 'numbase', cat: 'dev', tier: 'A', icon: '0x', color: '#06b6d4',
+      zh: '进制转换 & 位运算', en: 'Number Base',
+      descZh: '二/八/十/十六/36 进制 BigInt 与位运算', descEn: 'Bin/Oct/Dec/Hex/Base36 BigInt & bitwise',
+      kw: 'binary octal decimal hex base36 bitwise xor' },
+    { id: 'formatconv', cat: 'dev', tier: 'A', icon: '⇄', color: '#8b5cf6', textIO: true,
+      zh: 'JSON↔YAML↔Props', en: 'Config Converter',
+      descZh: 'JSON / YAML / Properties 双向格式互转', descEn: 'Convert JSON, YAML & Java Properties',
+      kw: 'yaml yml json properties config convert' },
+    { id: 'qrcode', cat: 'dev', tier: 'A', icon: '▦', color: '#22d3ee', textIO: true,
+      zh: '二维码生成与解码', en: 'QR Code Lab',
+      descZh: '离线生成 PNG/SVG 二维码与图像识别解码', descEn: 'Generate PNG/SVG QR codes & decode images',
+      kw: 'qr qrcode barcode svg png decode' },
+    { id: 'colorlab', cat: 'dev', tier: 'A', icon: '🎨', color: '#c084fc',
+      zh: '取色 & 色阶对比度', en: 'Color & WCAG Lab',
+      descZh: '屏幕吸管、Tailwind 色阶与 WCAG 对比度', descEn: 'EyeDropper, Tailwind shades & WCAG contrast',
+      kw: 'color picker hex rgb hsl tailwind wcag contrast' },
+    { id: 'textstat', cat: 'dev', tier: 'A', icon: 'Aa', color: '#fbbf24', textIO: true,
+      zh: '文本统计 & 命名转换', en: 'Text & Case Lab',
+      descZh: '字数字节统计、去重排序与驼峰/蛇形转换', descEn: 'Stats, dedupe/sort & camelCase/snake_case',
+      kw: 'text count camelcase snakecase kebab sort dedupe' },
+    { id: 'cidr', cat: 'dev', tier: 'A', icon: '🌐', color: '#60a5fa',
+      zh: 'CIDR 子网计算', en: 'CIDR Subnet',
+      descZh: 'IPv4 网段、掩码、广播与可用主机范围', descEn: 'IPv4 network, mask, broadcast & host range',
+      kw: 'cidr subnet ip ipv4 netmask gateway' },
+    { id: 'chmod', cat: 'dev', tier: 'A', icon: '🛡', color: '#34d399',
+      zh: 'Unix 权限计算', en: 'Chmod Calc',
+      descZh: '755 / rwxr-xr-x / setuid 交互式双向换算', descEn: 'Interactive octal 755 & symbolic rwxr-xr-x',
+      kw: 'chmod unix permissions octal rwx' },
+    { id: 'sql', cat: 'dev', tier: 'A', icon: 'DB', color: '#38bdf8', textIO: true,
+      zh: 'SQL 格式化', en: 'SQL Formatter',
+      descZh: '关键词大小写规范、缩进美化与语句压缩', descEn: 'Format, indent, uppercase & minify SQL',
+      kw: 'sql format beautify minify select query' },
+    { id: 'mockdata', cat: 'dev', tier: 'A', icon: '⚗', color: '#f472b6',
+      zh: '测试假数据生成', en: 'Mock Data',
+      descZh: '姓名/邮箱/手机号/合规身份证与 Luhn 卡号', descEn: 'Names, emails, valid CN ID & Luhn cards JSON/CSV',
+      kw: 'mock fake data json csv luhn id' },
+    { id: 'jsonpath', cat: 'dev', tier: 'A', icon: '$.', color: '#2dd4bf', textIO: true,
+      zh: 'JSONPath 查询', en: 'JSONPath Query',
+      descZh: '交互式 $.store..price 路径提取与过滤', descEn: 'Interactive JSONPath extraction & filtering',
+      kw: 'jsonpath query filter extract' },
+    { id: 'cert', cat: 'dev', tier: 'A', icon: '📜', color: '#fb923c', textIO: true,
+      zh: 'SSL / PEM 证书解析', en: 'X.509 Cert Inspector',
+      descZh: '本地解析 PEM 公钥、SAN 域名、有效期与指纹', descEn: 'Inspect PEM subject, SAN, expiry & SHA-256',
+      kw: 'ssl tls x509 pem certificate san expiry' },
+
+    // --- Tier A: 7 Productivity & AI Tools ---
+    { id: 'snippets', cat: 'extra', tier: 'A', icon: '✂', color: '#facc15',
+      zh: '常用代码片段', en: 'Snippets',
+      descZh: 'Git / Docker / Shell 速查模板与自定义片段', descEn: 'Git, Docker, Shell templates & custom snippets',
+      kw: 'snippets git docker shell curl template' },
+    { id: 'scratchpad', cat: 'extra', tier: 'A', icon: '📝', color: '#f59e0b', textIO: true,
+      zh: '灵感便签', en: 'Scratchpad',
+      descZh: '7 色标签页、Markdown 预览、待办与行内算式', descEn: '7-tab notes, Markdown, todos & inline math',
+      kw: 'notes scratchpad markdown todo math' },
+    { id: 'focus', cat: 'extra', tier: 'A', icon: '🍅', color: '#f43f5e',
+      zh: '番茄专注 & 计时', en: 'Focus Timer',
+      descZh: '番茄钟 / 深度工作 / 正计时计圈与状态栏倒计时', descEn: 'Pomodoro, deep work, stopwatch & status timer',
+      kw: 'pomodoro focus timer stopwatch' },
+    { id: 'calendar', cat: 'extra', tier: 'A', icon: '📅', color: '#fb7185',
+      zh: '极简农历日历', en: 'Mini Calendar',
+      descZh: '6×7 周数月历、农历节日与本地日程会议直连', descEn: '6x7 weeks, Chinese lunar calendar & meetings',
+      kw: 'calendar lunar schedule meeting zoom' },
+    { id: 'ai', cat: 'extra', tier: 'A', icon: '✨', color: '#a855f7', textIO: true,
+      zh: 'AI 智能助手', en: 'AI Workbench',
+      descZh: '本机 Ollama / LM Studio 或 BYOK SSE 流式对话', descEn: 'Local Ollama / LM Studio or BYOK SSE chat',
+      kw: 'ai llm ollama deepseek openai chat code' },
+    { id: 'translator', cat: 'extra', tier: 'A', icon: '文', color: '#6366f1', textIO: true,
+      zh: '多语种翻译', en: 'Translator',
+      descZh: '12 语种互译（优先全局 AI，自动回退免费引擎）', descEn: '12 languages with AI & free fallback',
+      kw: 'translate language zh en ja ko' },
+    { id: 'keepawake', cat: 'extra', tier: 'A', icon: '☕', color: '#fb923c',
+      zh: '防休眠开关', en: 'Keep Awake',
+      descZh: '基于 Screen Wake Lock 防止当前屏幕休眠', descEn: 'Screen Wake Lock with countdown timer',
+      kw: 'wake lock keep awake sleep screen' },
+
+    // --- Tier A: 5 Files & Media Tools ---
+    { id: 'apiclient', cat: 'media', tier: 'A', icon: '🚀', color: '#3b82f6',
+      zh: 'API 请求调试器', en: 'API Client',
+      descZh: 'cURL 导入/生成、浏览直连或 Companion 无 CORS 代理', descEn: 'cURL import/export, fetch or Companion proxy',
+      kw: 'api http rest curl fetch postman debug' },
+    { id: 'imageopt', cat: 'media', tier: 'A', icon: '🖼', color: '#32ade6',
+      zh: '图片压缩与转换', en: 'Image Optimizer',
+      descZh: '批量缩放压图、PNG/JPEG/WebP 互转与打包下载', descEn: 'Batch resize, compress & PNG/JPEG/WebP convert',
+      kw: 'image compress resize webp jpeg png zip' },
+    { id: 'pdftools', cat: 'media', tier: 'A', icon: '📕', color: '#ef4444',
+      zh: 'PDF 工具箱', en: 'PDF Tools',
+      descZh: '纯前端图片转 PDF、合并、按页拆分与提取 JPEG', descEn: 'Images to PDF, merge, split & extract JPEG',
+      kw: 'pdf merge split extract images' },
+    { id: 'batchrename', cat: 'media', tier: 'A', icon: '🏷', color: '#8b5cf6',
+      zh: '文件批量重命名', en: 'Batch Rename',
+      descZh: '本地目录或当前工程正则/编号重命名与防冲突撤销', descEn: 'Regex/counter rename for workspace or local folder',
+      kw: 'rename batch regex files workspace' },
+    { id: 'recorder', cat: 'media', tier: 'A', icon: '⏺', color: '#ef4444',
+      zh: '屏幕 / 标签页录屏', en: 'Screen Recorder',
+      descZh: '倒计时录屏（可选麦克风）、预览与一键下载', descEn: 'Capture tab/window/screen with mic & download',
+      kw: 'record screen video media capture' },
+
+    // --- Tier B: 9 Companion-Backed System Tools ---
+    { id: 'sysmon', cat: 'sys', tier: 'B', icon: '📊', color: '#0a84ff',
+      zh: '系统全维监控', en: 'System Monitor',
+      descZh: 'CPU / 内存 / 负载 / 磁盘分区与 Top 进程', descEn: 'CPU, memory, disks & top processes',
+      kw: 'system monitor cpu memory disk process' },
+    { id: 'ports', cat: 'sys', tier: 'B', icon: '🔌', color: '#64d2ff',
+      zh: '端口进程管理', en: 'Port Manager',
+      descZh: 'TCP 监听端口扫描、快捷打开与一键终止进程', descEn: 'Scan TCP listening ports & kill processes',
+      kw: 'port lsof tcp listen kill pid' },
+    { id: 'services', cat: 'sys', tier: 'B', icon: '⚙', color: '#10b981',
+      zh: '本地服务管理', en: 'Local Services',
+      descZh: 'Homebrew Services 与 Docker 容器一键启停', descEn: 'Start/stop Homebrew services & Docker containers',
+      kw: 'brew docker service container start stop' },
+    { id: 'disklens', cat: 'sys', tier: 'B', icon: '◔', color: '#f59e0b',
+      zh: '磁盘空间透视', en: 'Disk Lens',
+      descZh: '目录体积柱状排行下钻分析，定位占用元凶', descEn: 'Drill-down directory size bar breakdown',
+      kw: 'disk space size folder storage' },
+    { id: 'tunnels', cat: 'sys', tier: 'B', icon: '🚇', color: '#06b6d4',
+      zh: 'SSH / CF 内网穿透', en: 'Tunnel Manager',
+      descZh: '管理 SSH -L/-R/-D 与 Cloudflare Tunnel 进程', descEn: 'SSH port forward & Cloudflare quick tunnels',
+      kw: 'ssh tunnel cloudflared port forward' },
+    { id: 'lanshare', cat: 'sys', tier: 'B', icon: '📲', color: '#22d3ee',
+      zh: '局域网扫码快传', en: 'LAN Quick Share',
+      descZh: '二维码 + PIN 局域网网页双向互传文字与文件', descEn: 'QR + PIN LAN file & text exchange server',
+      kw: 'lan share qr transfer mobile upload' },
+    { id: 'cacheclean', cat: 'sys', tier: 'B', icon: '🧹', color: '#30d158',
+      zh: '开发缓存清理', en: 'Cache Cleaner',
+      descZh: '安全扫描并清理 npm/pnpm/brew/Xcode 等缓存', descEn: 'Scan & clean allowlisted dev caches',
+      kw: 'clean cache npm brew xcode pip gradle' },
+    { id: 'hosts', cat: 'sys', tier: 'B', icon: '📄', color: '#bf5af2',
+      zh: 'Hosts 分组切换', en: 'Hosts Manager',
+      descZh: '读取系统 hosts、本地环境分组管理与合成应用', descEn: 'Read /etc/hosts & manage environment profiles',
+      kw: 'hosts etc dns profile switch' },
+    { id: 'updater', cat: 'sys', tier: 'B', icon: '⬇', color: '#10b981',
+      zh: 'Brew / npm 更新检查', en: 'Package Updater',
+      descZh: '扫描 Homebrew 与全局 npm 过时包并一键升级', descEn: 'Check & upgrade outdated Brew & global npm',
+      kw: 'brew npm update upgrade outdated' },
+  ];
+
+  const TOOL_MAP = new Map(TOOLS.map(t => [t.id, t]));
+  const DEFAULT_ORDER = new Map(DEFAULT_TOP5.map((id, i) => [id, i]));
+
+  let expanded = false;
+  let activeCat = 'all';
+  let query = '';
+  let shellPromise = null;
+  let cssLoaded = false;
+
+  const getLang = () => window.webideHost?.getLang?.() || (document.documentElement.lang?.startsWith('zh') ? 'zh' : 'en');
+
+  function readUsage() {
+    try {
+      const raw = localStorage.getItem(USAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch { return {}; }
+  }
+
+  function writeUsage(u) {
+    try { localStorage.setItem(USAGE_KEY, JSON.stringify(u)); } catch {}
+  }
+
+  function recordUsage(id) {
+    if (!TOOL_MAP.has(id)) return;
+    const u = readUsage();
+    const cur = u[id] || { count: 0, last: 0 };
+    u[id] = { count: (cur.count || 0) + 1, last: Date.now() };
+    writeUsage(u);
+    renderHomeToolbox();
+  }
+
+  function getTopTools(n = 5) {
+    const u = readUsage();
+    return [...TOOLS].sort((a, b) => {
+      const ua = u[a.id] || { count: 0, last: 0 };
+      const ub = u[b.id] || { count: 0, last: 0 };
+      if (ub.count !== ua.count) return ub.count - ua.count;
+      if (ub.last !== ua.last) return ub.last - ua.last;
+      const da = DEFAULT_ORDER.has(a.id) ? DEFAULT_ORDER.get(a.id) : 999;
+      const db = DEFAULT_ORDER.has(b.id) ? DEFAULT_ORDER.get(b.id) : 999;
+      if (da !== db) return da - db;
+      return TOOLS.indexOf(a) - TOOLS.indexOf(b);
+    }).slice(0, n);
+  }
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function makeCard(tool, zh) {
+    const comp = window.webideHost?.getComp?.();
+    const compReady = !!(comp && comp.sysTools);
+    const btn = el('button', 'home-tb-card');
+    btn.type = 'button';
+    btn.dataset.toolId = tool.id;
+    btn.title = zh ? `${tool.zh} — ${tool.descZh}` : `${tool.en} — ${tool.descEn}`;
+
+    const top = el('div', 'home-tb-card-top');
+    const ic = el('span', 'home-tb-ic', tool.icon);
+    ic.style.setProperty('--tb-c', tool.color);
+    const name = el('span', 'home-tb-name', zh ? tool.zh : tool.en);
+    top.append(ic, name);
+    if (tool.tier === 'B') {
+      const badge = el('span', 'home-tb-badge sys' + (compReady ? ' on' : ''), zh ? '本机' : 'Local');
+      badge.title = zh
+        ? (compReady ? 'Companion 本机工具已就绪' : '需要启动 Companion (--enable-sys-tools)')
+        : (compReady ? 'Companion system tools ready' : 'Requires Companion (--enable-sys-tools)');
+      top.append(badge);
+    }
+    const desc = el('div', 'home-tb-desc', zh ? tool.descZh : tool.descEn);
+    btn.append(top, desc);
+    btn.addEventListener('click', () => openTool(tool.id));
+    return btn;
+  }
+
+  function renderHomeToolbox() {
+    const host = document.getElementById('home-toolbox');
+    if (!host) return;
+    const zh = getLang() === 'zh';
+    const comp = window.webideHost?.getComp?.();
+    const compReady = !!(comp && comp.sysTools);
+
+    // Preserve search input focus if currently typing
+    const activeEl = document.activeElement;
+    const keepFocus = activeEl && activeEl.id === 'home-tb-q';
+    const selStart = keepFocus ? activeEl.selectionStart : null;
+
+    const head = el('div', 'home-tb-head');
+    const titleBtn = el('button', 'home-tb-title-btn');
+    titleBtn.type = 'button';
+    titleBtn.setAttribute('aria-expanded', String(expanded));
+    const wrench = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    wrench.setAttribute('width', '15');
+    wrench.setAttribute('height', '15');
+    wrench.setAttribute('viewBox', '0 0 24 24');
+    wrench.setAttribute('fill', 'none');
+    wrench.setAttribute('stroke', 'currentColor');
+    wrench.setAttribute('stroke-width', '2');
+    wrench.setAttribute('stroke-linecap', 'round');
+    wrench.setAttribute('stroke-linejoin', 'round');
+    wrench.style.color = '#a78bfa';
+    const wp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    wp.setAttribute('d', 'M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z');
+    wrench.appendChild(wp);
+    titleBtn.append(wrench, el('span', '', zh ? '《开发者工具箱》' : 'Developer Toolbox'), el('span', 'home-tb-count', String(TOOLS.length)));
+    titleBtn.addEventListener('click', () => setExpanded(!expanded));
+
+    const hasUsage = Object.keys(readUsage()).length > 0;
+    const sub = el('span', 'home-tb-sub', expanded
+      ? (zh ? '已集成 A 级纯浏览器 + B 级 Companion 工具' : 'Tier A browser + Tier B Companion tools')
+      : (zh ? (hasUsage ? '最常用前 5 项 · 点击展开全部' : '默认 5 项常用工具 · 点击展开全部') : (hasUsage ? 'Top 5 most used · Click to show all' : '5 featured tools · Click to show all')));
+
+    const compPill = el('button', 'home-tb-pill' + (compReady ? ' on' : ''),
+      compReady ? (zh ? '● Companion 已连接' : '● Companion Ready') : (zh ? '○ 连接 Companion (B 级)' : '○ Connect Companion'));
+    compPill.type = 'button';
+    compPill.title = zh ? '连接本地 Companion 以启用 9 项系统/网络/缓存工具' : 'Connect local Companion for 9 system tools';
+    compPill.addEventListener('click', () => {
+      if (compReady) openTool('sysmon');
+      else window.webideHost?.compConnect?.();
+    });
+
+    const toggleBtn = el('button', 'home-tb-pill', expanded ? (zh ? '收起 ▴' : 'Collapse ▴') : (zh ? '展开全部 (41) ▾' : 'Show All (41) ▾'));
+    toggleBtn.type = 'button';
+    toggleBtn.id = 'home-tb-toggle';
+    toggleBtn.addEventListener('click', () => setExpanded(!expanded));
+
+    const sp = el('span', 'sp');
+    head.append(titleBtn, sub, sp, compPill, toggleBtn);
+
+    const nodes = [head];
+
+    if (expanded) {
+      const bar = el('div', 'home-tb-bar');
+      const sbox = el('div', 'home-tb-search');
+      const inp = el('input');
+      inp.id = 'home-tb-q';
+      inp.type = 'search';
+      inp.value = query;
+      inp.placeholder = zh ? '搜索 41 款工具（支持中英文 / 关键词，如 json, port, pdf）…' : 'Search 41 tools (e.g. json, port, pdf, cron)…';
+      inp.setAttribute('aria-label', inp.placeholder);
+      inp.addEventListener('input', () => { query = inp.value; renderHomeToolbox(); });
+      sbox.append(el('span', '', '🔍'), inp);
+
+      const cats = el('div', 'home-tb-cats');
+      for (const c of CATEGORIES) {
+        const cnt = c.id === 'all' ? TOOLS.length : TOOLS.filter(t => t.cat === c.id).length;
+        const cb = el('button', 'home-tb-cat' + (activeCat === c.id ? ' on' : ''), `${zh ? c.zh : c.en} (${cnt})`);
+        cb.type = 'button';
+        cb.addEventListener('click', () => { activeCat = c.id; renderHomeToolbox(); });
+        cats.append(cb);
+      }
+      bar.append(sbox, cats);
+      nodes.push(bar);
+
+      const q = query.trim().toLowerCase();
+      const filtered = TOOLS.filter(t => {
+        if (activeCat !== 'all' && t.cat !== activeCat) return false;
+        if (!q) return true;
+        return `${t.id} ${t.zh} ${t.en} ${t.descZh} ${t.descEn} ${t.kw}`.toLowerCase().includes(q);
+      });
+      const grid = el('div', 'home-tb-grid');
+      if (filtered.length) {
+        for (const t of filtered) grid.append(makeCard(t, zh));
+      } else {
+        const empty = el('div', 'home-tb-sub', zh ? '没有匹配的工具' : 'No matching tools');
+        empty.style.padding = '12px 4px';
+        grid.append(empty);
+      }
+      nodes.push(grid);
+    } else {
+      const grid = el('div', 'home-tb-grid top5');
+      for (const t of getTopTools(5)) grid.append(makeCard(t, zh));
+      nodes.push(grid);
+    }
+
+    host.replaceChildren(...nodes);
+    if (keepFocus) {
+      const ni = document.getElementById('home-tb-q');
+      if (ni) {
+        ni.focus();
+        if (selStart != null) try { ni.setSelectionRange(selStart, selStart); } catch {}
+      }
+    }
+  }
+
+  function setExpanded(v) {
+    expanded = !!v;
+    renderHomeToolbox();
+  }
+
+  function loadCssOnce() {
+    if (cssLoaded) return Promise.resolve();
+    cssLoaded = true;
+    return new Promise((resolve) => {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = '/tools/tools.css';
+      link.onload = resolve;
+      link.onerror = resolve;
+      document.head.appendChild(link);
+    });
+  }
+
+  function ensureShell() {
+    if (window.WebIDEToolboxShell) return Promise.resolve(window.WebIDEToolboxShell);
+    if (shellPromise) return shellPromise;
+    shellPromise = Promise.all([
+      loadCssOnce(),
+      window.webideHost?.loadJs ? window.webideHost.loadJs('/tools/shell.js') : loadScriptFallback('/tools/shell.js'),
+    ]).then(() => window.WebIDEToolboxShell);
+    return shellPromise;
+  }
+
+  function loadScriptFallback(src) {
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = res;
+      s.onerror = () => rej(new Error('Failed to load ' + src));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function openTool(id) {
+    const targetId = id && TOOL_MAP.has(id) ? id : getTopTools(1)[0].id;
+    if (id && TOOL_MAP.has(id)) recordUsage(id);
+    try {
+      const shell = await ensureShell();
+      await shell.open(targetId);
+    } catch (e) {
+      window.webideHost?.toast?.(`Toolbox load failed: ${e.message}`, 'error');
+    }
+  }
+
+  // Probe restored sessionStorage companion once for sysTools capability
+  (async function syncRestoredComp() {
+    const comp = window.webideHost?.getComp?.();
+    if (comp && comp.base && comp.sysTools === undefined) {
+      try {
+        const h = await (await fetch(comp.base + '/health')).json();
+        if (h?.ok) {
+          comp.sysTools = !!h.sysTools;
+          comp.platform = h.platform || '';
+          comp.root = h.root || '';
+          renderHomeToolbox();
+        }
+      } catch {}
+    }
+  })();
+
+  window.addEventListener('webide:lang', renderHomeToolbox);
+  window.addEventListener('webide:comp', renderHomeToolbox);
+
+  window.WebIDEToolbox = {
+    TOOLS,
+    CATEGORIES,
+    TOOL_MAP,
+    getTopTools,
+    recordUsage,
+    renderHomeToolbox,
+    setExpanded,
+    isExpanded: () => expanded,
+    open: openTool,
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', renderHomeToolbox, { once: true });
+  } else {
+    renderHomeToolbox();
+  }
+})();

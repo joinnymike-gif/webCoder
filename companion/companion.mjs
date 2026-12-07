@@ -16,6 +16,7 @@
 // pipe mode, but shells, git and build tools work).
 import http from 'node:http';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -29,6 +30,7 @@ const TOKEN = opt('token', crypto.randomBytes(24).toString('hex'));
 const SHELL = opt('shell', process.platform === 'win32' ? 'cmd.exe' : (process.env.SHELL || '/bin/sh'));
 const AGENT_CMD = opt('agent-cmd', '');
 const EXTRA_ORIGINS = (opt('origins', '') || '').split(',').map(s => s.trim()).filter(Boolean);
+const ENABLE_SYS_TOOLS = args.includes('--enable-sys-tools');
 const MAX_READ = 10 * 1024 * 1024, MAX_WRITE = 20 * 1024 * 1024, MAX_OUT = 4 * 1024 * 1024;
 
 if (!fs.statSync(ROOT).isDirectory()) { console.error(`--root is not a directory: ${ROOT}`); process.exit(1); }
@@ -173,6 +175,551 @@ function handleAcp(socket) {
   child.on('close', () => ws.close());
 }
 
+// ---------- optional --enable-sys-tools (Tier B OmniKit local tools) ----------
+const activeTunnels = new Map(); // id -> { id, kind, target, cmd, proc, status, logs, startedAt }
+let tunnelSeq = 0;
+let lanShare = null; // { server, port, pin, url, sessions: Set, fails: number, lockedUntil: number, texts: [], files: Map, tmpDir }
+
+function cleanupSysProcs() {
+  for (const t of activeTunnels.values()) { try { t.proc?.kill('SIGTERM'); } catch {} }
+  activeTunnels.clear();
+  if (lanShare) {
+    try { lanShare.server?.close(); } catch {}
+    try { fs.rmSync(lanShare.tmpDir, { recursive: true, force: true }); } catch {}
+    lanShare = null;
+  }
+}
+
+function sysCacheTargets() {
+  const home = os.homedir();
+  const list = [
+    { id: 'npm', name: 'npm Cache', path: path.join(home, '.npm', '_cacache') },
+    { id: 'pnpm', name: 'pnpm Store', path: process.platform === 'darwin' ? path.join(home, 'Library', 'pnpm', 'store') : path.join(home, '.local', 'share', 'pnpm', 'store') },
+    { id: 'yarn', name: 'Yarn Cache', path: process.platform === 'darwin' ? path.join(home, 'Library', 'Caches', 'Yarn') : path.join(home, '.cache', 'yarn') },
+    { id: 'pip', name: 'pip Cache', path: process.platform === 'darwin' ? path.join(home, 'Library', 'Caches', 'pip') : path.join(home, '.cache', 'pip') },
+    { id: 'homebrew', name: 'Homebrew Cache', path: path.join(home, 'Library', 'Caches', 'Homebrew') },
+    { id: 'gradle', name: 'Gradle Caches', path: path.join(home, '.gradle', 'caches') },
+    { id: 'xcode', name: 'Xcode DerivedData', path: path.join(home, 'Library', 'Developer', 'Xcode', 'DerivedData') },
+    { id: 'swiftpm', name: 'SwiftPM Cache', path: path.join(home, 'Library', 'Caches', 'org.swift.swiftpm') },
+  ];
+  return list;
+}
+
+function dirStatsBounded(dir, maxEntries = 20000, deadline = Date.now() + 3000) {
+  let bytes = 0, files = 0, truncated = false;
+  const stack = [dir];
+  while (stack.length) {
+    if (files >= maxEntries || Date.now() > deadline) { truncated = true; break; }
+    const cur = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      if (files >= maxEntries || Date.now() > deadline) { truncated = true; break; }
+      const full = path.join(cur, e.name);
+      if (e.isSymbolicLink()) continue;
+      if (e.isDirectory()) stack.push(full);
+      else if (e.isFile()) {
+        files++;
+        try { bytes += fs.statSync(full).size; } catch {}
+      }
+    }
+  }
+  return { bytes, files, truncated };
+}
+
+function parsePortsOutput(text) {
+  const rows = [], seen = new Set();
+  for (const line of text.split('\n').slice(1)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(/^(\S+)\s+(\d+)\s+(\S+)\s+\S+\s+(IPv[46])\s+\S+\s+\S+\s+(\S+)\s+(.+?)(?:\s+\(LISTEN\))?$/);
+    if (m) {
+      const [, procName, pidStr, user, ipVer, proto, hostPort] = m;
+      const idx = hostPort.lastIndexOf(':');
+      const port = idx >= 0 ? Number(hostPort.slice(idx + 1)) : 0;
+      const addr = idx >= 0 ? hostPort.slice(0, idx) : hostPort;
+      const key = `${pidStr}:${port}:${addr}`;
+      if (port > 0 && !seen.has(key)) {
+        seen.add(key);
+        rows.push({ pid: Number(pidStr), process: procName, user, ipVersion: ipVer, proto, address: addr, port });
+      }
+    }
+  }
+  return rows.sort((a, b) => a.port - b.port);
+}
+
+function lanSharePageHtml({ lang = 'zh', authed = false, error = '', texts = [], files = [] }) {
+  const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const zh = lang === 'zh';
+  if (!authed) {
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WebIDE LAN Share</title>
+<style>body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#0a0a0f;color:#e5e7eb;display:grid;place-items:center;min-height:100vh;padding:20px}form{width:min(360px,100%);background:#13131d;border:1px solid #ffffff1a;border-radius:14px;padding:22px;display:grid;gap:12px}h1{margin:0;font-size:18px}input,button{height:40px;border-radius:8px;border:1px solid #ffffff24;padding:0 12px;font:inherit}input{background:#09090d;color:#fff;letter-spacing:.2em;text-align:center;font-size:18px}button{background:linear-gradient(135deg,#8b5cf6,#3b82f6);border:0;color:#fff;font-weight:600;cursor:pointer}.err{color:#f87171;font-size:13px}</style></head>
+<body><form method="POST" action="/auth"><h1>${zh ? 'WebIDE 局域网快传' : 'WebIDE LAN Share'}</h1>
+<p style="margin:0;color:#9ca3af;font-size:13px">${zh ? '请输入电脑端显示的 6 位 PIN 码' : 'Enter the 6-digit PIN shown on desktop'}</p>
+${error ? `<div class="err">${esc(error)}</div>` : ''}
+<input name="pin" inputmode="numeric" maxlength="6" placeholder="000000" required autofocus>
+<button type="submit">${zh ? '验证进入' : 'Unlock'}</button></form></body></html>`;
+  }
+  const textHtml = texts.map(t => `<div class="item"><div class="meta">${esc(t.from)} · ${esc(t.at)}</div><pre>${esc(t.text)}</pre></div>`).join('');
+  const fileHtml = files.map(f => `<div class="item row"><span>${esc(f.name)} (${Math.max(1, Math.round(f.size / 1024))} KB)</span><a class="dl" href="/download/${encodeURIComponent(f.id)}">${zh ? '下载' : 'Download'}</a></div>`).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WebIDE LAN Share</title>
+<style>body{margin:0;font:14px/1.5 system-ui,sans-serif;background:#0a0a0f;color:#e5e7eb;padding:18px;max-width:680px;margin-inline:auto}h1{font-size:18px;margin:0 0 12px}.card{background:#13131d;border:1px solid #ffffff1a;border-radius:12px;padding:14px;margin-bottom:14px;display:grid;gap:10px}textarea,input[type=file]{width:100%;box-sizing:border-box;background:#09090d;color:#fff;border:1px solid #ffffff20;border-radius:8px;padding:8px;font:inherit}button,.dl{display:inline-flex;align-items:center;justify-content:center;height:36px;padding:0 14px;border-radius:8px;border:0;background:linear-gradient(135deg,#8b5cf6,#3b82f6);color:#fff;font-weight:600;text-decoration:none;cursor:pointer}.item{background:#0c0c12;border:1px solid #ffffff12;border-radius:8px;padding:10px}.row{display:flex;justify-content:space-between;align-items:center;gap:10px}.meta{font-size:11px;color:#9ca3af;margin-bottom:4px}pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,monospace}</style></head>
+<body><h1>${zh ? 'WebIDE 局域网双向快传' : 'WebIDE LAN Quick Share'}</h1>
+<form class="card" method="POST" action="/text"><label>${zh ? '发送文字到电脑' : 'Send Text to Desktop'}</label><textarea name="text" rows="3" required></textarea><button type="submit">${zh ? '发送文字' : 'Send Text'}</button></form>
+<form class="card" method="POST" action="/upload" enctype="multipart/form-data"><label>${zh ? '上传文件到电脑 (≤50 MB)' : 'Upload File to Desktop (≤50 MB)'}</label><input type="file" name="file" required><button type="submit">${zh ? '上传文件' : 'Upload File'}</button></form>
+<div class="card"><strong>${zh ? '共享文件' : 'Shared Files'} (${files.length})</strong>${fileHtml || `<span style="color:#6b7280">${zh ? '暂无文件' : 'No files yet'}</span>`}</div>
+<div class="card"><strong>${zh ? '共享文字' : 'Shared Text'} (${texts.length})</strong>${textHtml || `<span style="color:#6b7280">${zh ? '暂无文字' : 'No messages yet'}</span>`}</div>
+</body></html>`;
+}
+
+function parseMultipartSingle(buf, contentType) {
+  const m = String(contentType || '').match(/boundary=([^\s;]+)/i);
+  if (!m) return null;
+  const boundary = m[1].replace(/^"|"$/g, '');
+  const sep = Buffer.from('--' + boundary);
+  const idx = buf.indexOf(sep);
+  if (idx < 0) return null;
+  const headerStart = idx + sep.length + 2;
+  const headerEnd = buf.indexOf(Buffer.from('\r\n\r\n'), headerStart);
+  if (headerEnd < 0) return null;
+  const headers = buf.subarray(headerStart, headerEnd).toString('utf8');
+  const fnMatch = headers.match(/filename="([^"]+)"/i);
+  const filename = path.basename(fnMatch ? fnMatch[1] : 'upload.bin').replace(/[^\w.\-() ]+/g, '_') || 'upload.bin';
+  const bodyStart = headerEnd + 4;
+  const nextBoundary = buf.indexOf(Buffer.from('\r\n--' + boundary), bodyStart);
+  if (nextBoundary < 0) return null;
+  return { filename, data: buf.subarray(bodyStart, nextBoundary) };
+}
+
+function getLanIPv4() {
+  const ifaces = os.networkInterfaces();
+  for (const list of Object.values(ifaces)) {
+    for (const i of list || []) {
+      if (i.family === 'IPv4' && !i.internal) return i.address;
+    }
+  }
+  return '127.0.0.1';
+}
+
+async function handleSysRoute(u, req, res) {
+  if (!ENABLE_SYS_TOOLS) {
+    return sendJson(res, 403, { error: 'System tools disabled. Restart companion with --enable-sys-tools.' });
+  }
+  const p = u.pathname;
+  if (p === '/sys/metrics' && req.method === 'GET') {
+    const cpus = os.cpus();
+    const totalMem = os.totalmem(), freeMem = os.freemem();
+    let disks = [], processes = [];
+    if (process.platform !== 'win32') {
+      const dfRes = await run('df', ['-k']).catch(() => ({ code: -1, stdout: '' }));
+      if (dfRes.code === 0) {
+        for (const l of dfRes.stdout.split('\n').slice(1)) {
+          const cols = l.trim().split(/\s+/);
+          if (cols.length >= 6 && cols[0].startsWith('/dev/')) {
+            disks.push({ fs: cols[0], sizeKB: Number(cols[1]), usedKB: Number(cols[2]), availKB: Number(cols[3]), cap: cols[4], mount: cols.slice(5).join(' ') });
+          }
+        }
+      }
+      const psCmd = process.platform === 'darwin'
+        ? await run('ps', ['-axo', 'pid,ppid,%cpu,%mem,comm', '-r']).catch(() => ({ code: -1, stdout: '' }))
+        : await run('ps', ['-axo', 'pid,ppid,%cpu,%mem,comm', '--sort=-%cpu']).catch(() => ({ code: -1, stdout: '' }));
+      if (psCmd.code === 0) {
+        for (const l of psCmd.stdout.split('\n').slice(1, 26)) {
+          const m = l.trim().match(/^(\d+)\s+(\d+)\s+([\d.]+)\s+([\d.]+)\s+(.+)$/);
+          if (m) processes.push({ pid: Number(m[1]), ppid: Number(m[2]), cpu: Number(m[3]), mem: Number(m[4]), cmd: m[5] });
+        }
+      }
+    }
+    return sendJson(res, 200, {
+      hostname: os.hostname(),
+      platform: process.platform,
+      arch: os.arch(),
+      uptimeSec: Math.round(os.uptime()),
+      cpuModel: cpus[0]?.model || 'CPU',
+      cpuCores: cpus.length,
+      loadavg: os.loadavg(),
+      memTotal: totalMem,
+      memUsed: totalMem - freeMem,
+      memFree: freeMem,
+      disks: disks.slice(0, 8),
+      processes,
+    });
+  }
+  if (p === '/sys/ports' && req.method === 'GET') {
+    let ports = [];
+    if (process.platform !== 'win32') {
+      const r = await run('lsof', ['-iTCP', '-sTCP:LISTEN', '-n', '-P']).catch(() => ({ code: -1, stdout: '' }));
+      if (r.code === 0 || r.stdout) ports = parsePortsOutput(r.stdout);
+      else {
+        const ssr = await run('ss', ['-tlnp']).catch(() => ({ code: -1, stdout: '' }));
+        for (const l of ssr.stdout.split('\n').slice(1)) {
+          const m = l.match(/LISTEN\s+\d+\s+\d+\s+(\S+):(\d+)\s+.*users:\(\("([^"]+)",pid=(\d+)/);
+          if (m) ports.push({ pid: Number(m[4]), process: m[3], user: '', ipVersion: 'IPv4', proto: 'TCP', address: m[1], port: Number(m[2]) });
+        }
+      }
+    }
+    return sendJson(res, 200, { ports });
+  }
+  if (p === '/sys/kill' && req.method === 'POST') {
+    const { pid, signal = 'SIGTERM' } = await readJson(req);
+    const num = Number(pid);
+    if (!Number.isInteger(num) || num <= 1 || num === process.pid) return sendJson(res, 400, { error: 'Invalid PID.' });
+    if (signal !== 'SIGTERM' && signal !== 'SIGKILL') return sendJson(res, 400, { error: 'Signal must be SIGTERM or SIGKILL.' });
+    process.kill(num, signal);
+    return sendJson(res, 200, { ok: true, pid: num, signal });
+  }
+  if (p === '/sys/services' && req.method === 'GET') {
+    const brew = { available: false, items: [] }, docker = { available: false, items: [] };
+    const br = await run('brew', ['services', 'list']).catch(() => null);
+    if (br && br.code === 0) {
+      brew.available = true;
+      for (const l of br.stdout.split('\n').slice(1)) {
+        const cols = l.trim().split(/\s+/);
+        if (cols[0]) brew.items.push({ name: cols[0], status: cols[1] || 'unknown', user: cols[2] || '' });
+      }
+    }
+    const dr = await run('docker', ['ps', '-a', '--format', '{{json .}}']).catch(() => null);
+    if (dr && dr.code === 0) {
+      docker.available = true;
+      for (const l of dr.stdout.split('\n').filter(Boolean)) {
+        try {
+          const c = JSON.parse(l);
+          docker.items.push({ id: c.ID, name: c.Names, image: c.Image, state: c.State, status: c.Status, ports: c.Ports });
+        } catch {}
+      }
+    }
+    return sendJson(res, 200, { brew, docker });
+  }
+  if (p === '/sys/services/action' && req.method === 'POST') {
+    const { kind, name, action } = await readJson(req);
+    if (!name || !/^[\w@.:-]+$/.test(String(name))) return sendJson(res, 400, { error: 'Invalid service name.' });
+    if (!['start', 'stop', 'restart'].includes(action)) return sendJson(res, 400, { error: 'Invalid action.' });
+    if (kind === 'brew') {
+      const r = await run('brew', ['services', action, String(name)], { timeoutMs: 45000 });
+      return sendJson(res, 200, r);
+    }
+    if (kind === 'docker') {
+      const r = await run('docker', [action, String(name)], { timeoutMs: 45000 });
+      return sendJson(res, 200, r);
+    }
+    return sendJson(res, 400, { error: 'Unknown service kind.' });
+  }
+  if (p === '/sys/disk-lens' && req.method === 'GET') {
+    const reqPath = u.searchParams.get('path') || '';
+    const home = fs.realpathSync(os.homedir());
+    const target = reqPath ? path.resolve(ROOT, reqPath) : ROOT;
+    if (!fs.existsSync(target)) return sendJson(res, 404, { error: 'Path not found.' });
+    const real = fs.realpathSync(target);
+    const inRoot = real === ROOT || real.startsWith(ROOT + path.sep);
+    const inHome = real === home || real.startsWith(home + path.sep);
+    if (!inRoot && !inHome) return sendJson(res, 403, { error: 'Disk Lens path must stay inside --root or user home.' });
+    const list = fs.readdirSync(real, { withFileTypes: true });
+    const items = [];
+    for (const e of list) {
+      if (e.isSymbolicLink()) continue;
+      const full = path.join(real, e.name);
+      if (e.isDirectory()) {
+        const st = dirStatsBounded(full, 15000, Date.now() + 1500);
+        items.push({ name: e.name, path: full, dir: true, bytes: st.bytes, files: st.files, truncated: st.truncated });
+      } else if (e.isFile()) {
+        let bytes = 0;
+        try { bytes = fs.statSync(full).size; } catch {}
+        items.push({ name: e.name, path: full, dir: false, bytes, files: 1, truncated: false });
+      }
+    }
+    items.sort((a, b) => b.bytes - a.bytes);
+    const totalBytes = items.reduce((s, x) => s + x.bytes, 0);
+    return sendJson(res, 200, { path: real, parent: real === ROOT || real === home ? null : path.dirname(real), totalBytes, items: items.slice(0, 80) });
+  }
+  if (p === '/sys/http-proxy' && req.method === 'POST') {
+    const { method = 'GET', url, headers = {}, body = undefined, timeoutMs = 20000 } = await readJson(req);
+    let target;
+    try { target = new URL(String(url || '')); } catch { return sendJson(res, 400, { error: 'Invalid URL.' }); }
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return sendJson(res, 400, { error: 'Only http/https allowed.' });
+    const m = String(method || 'GET').toUpperCase();
+    const hdrs = {};
+    for (const [k, v] of Object.entries(headers || {})) {
+      if (k && typeof v === 'string' && k.toLowerCase() !== 'host') hdrs[k] = v;
+    }
+    const t0 = Date.now();
+    const r = await fetch(target.href, {
+      method: m,
+      headers: hdrs,
+      body: m === 'GET' || m === 'HEAD' ? undefined : body,
+      signal: AbortSignal.timeout(Math.min(Number(timeoutMs) || 20000, 60000)),
+    });
+    const ab = await r.arrayBuffer();
+    const truncated = ab.byteLength > MAX_OUT;
+    const sliced = truncated ? ab.slice(0, MAX_OUT) : ab;
+    const text = Buffer.from(sliced).toString('utf8');
+    const respHeaders = {};
+    r.headers.forEach((v, k) => { respHeaders[k] = v; });
+    return sendJson(res, 200, {
+      status: r.status,
+      statusText: r.statusText,
+      headers: respHeaders,
+      body: text,
+      size: ab.byteLength,
+      truncated,
+      ms: Date.now() - t0,
+    });
+  }
+  if (p === '/sys/tunnels' && req.method === 'GET') {
+    const list = [...activeTunnels.values()].map(({ proc, ...rest }) => rest);
+    return sendJson(res, 200, { tunnels: list });
+  }
+  if (p === '/sys/tunnels/start' && req.method === 'POST') {
+    const { kind, mode = '-L', spec = '', host = '', localUrl = '' } = await readJson(req);
+    const id = 'tun_' + (++tunnelSeq);
+    let cmd, argv, label;
+    if (kind === 'ssh') {
+      if (!['-L', '-R', '-D'].includes(mode)) return sendJson(res, 400, { error: 'SSH mode must be -L, -R, or -D.' });
+      if (!/^[\w.:-]+$/.test(String(spec)) || !/^[\w.@:-]+$/.test(String(host))) {
+        return sendJson(res, 400, { error: 'Invalid SSH spec or host.' });
+      }
+      cmd = 'ssh';
+      argv = ['-N', '-o', 'ExitOnForwardFailure=yes', '-o', 'ServerAliveInterval=30', mode, String(spec), String(host)];
+      label = `ssh ${mode} ${spec} ${host}`;
+    } else if (kind === 'cloudflared') {
+      let u0;
+      try { u0 = new URL(String(localUrl)); } catch { return sendJson(res, 400, { error: 'Invalid local URL.' }); }
+      if (u0.protocol !== 'http:' && u0.protocol !== 'https:') return sendJson(res, 400, { error: 'Only http/https local URL.' });
+      cmd = 'cloudflared';
+      argv = ['tunnel', '--no-autoupdate', '--url', u0.href];
+      label = `cloudflared → ${u0.href}`;
+    } else {
+      return sendJson(res, 400, { error: 'kind must be ssh or cloudflared.' });
+    }
+    const child = spawn(cmd, argv, { cwd: ROOT, shell: false });
+    const entry = { id, kind, label, status: 'running', logs: [], publicUrl: null, startedAt: Date.now(), proc: child };
+    const pushLog = chunk => {
+      for (const l of chunk.toString('utf8').split('\n').filter(Boolean)) {
+        entry.logs.push(l);
+        if (entry.logs.length > 100) entry.logs.shift();
+        const m = l.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+        if (m) entry.publicUrl = m[0];
+      }
+    };
+    child.stdout.on('data', pushLog);
+    child.stderr.on('data', pushLog);
+    child.on('error', e => { entry.status = 'error'; entry.logs.push(e.message); });
+    child.on('close', code => { entry.status = `stopped (${code ?? 0})`; });
+    activeTunnels.set(id, entry);
+    return sendJson(res, 200, { id, kind, label, status: entry.status });
+  }
+  if (p === '/sys/tunnels/stop' && req.method === 'POST') {
+    const { id } = await readJson(req);
+    const entry = activeTunnels.get(String(id));
+    if (!entry) return sendJson(res, 404, { error: 'Tunnel not found.' });
+    try { entry.proc?.kill('SIGTERM'); } catch {}
+    entry.status = 'stopped';
+    return sendJson(res, 200, { ok: true });
+  }
+  if (p === '/sys/lan-share' && req.method === 'GET') {
+    if (!lanShare) return sendJson(res, 200, { running: false });
+    return sendJson(res, 200, {
+      running: true,
+      url: lanShare.url,
+      pin: lanShare.pin,
+      texts: lanShare.texts,
+      files: [...lanShare.files.values()].map(({ path: _p, ...rest }) => rest),
+    });
+  }
+  if (p === '/sys/lan-share/start' && req.method === 'POST') {
+    const { lang = 'zh' } = await readJson(req).catch(() => ({}));
+    if (lanShare) return sendJson(res, 200, { running: true, url: lanShare.url, pin: lanShare.pin, texts: lanShare.texts, files: [] });
+    const pin = String(crypto.randomInt(100000, 999999));
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'webide-lan-'));
+    const state = {
+      server: null, port: 0, pin, url: '', lang: lang === 'zh' ? 'zh' : 'en',
+      sessions: new Set(), fails: 0, lockedUntil: 0, texts: [], files: new Map(), tmpDir,
+    };
+    const lanSrv = http.createServer(async (lreq, lres) => {
+      const lu = new URL(lreq.url, 'http://127.0.0.1');
+      const cookieHeader = lreq.headers.cookie || '';
+      const sid = (cookieHeader.match(/webide_lan=([a-f0-9]+)/) || [])[1];
+      const authed = !!(sid && state.sessions.has(sid));
+      if (lu.pathname === '/auth' && lreq.method === 'POST') {
+        if (Date.now() < state.lockedUntil) {
+          lres.writeHead(429, { 'content-type': 'text/html; charset=utf-8' });
+          return lres.end(lanSharePageHtml({ lang: state.lang, authed: false, error: 'Too many failed PIN attempts. Wait 60s.' }));
+        }
+        const raw = (await readBody(lreq, 4096)).toString('utf8');
+        const params = new URLSearchParams(raw);
+        if (params.get('pin') === state.pin) {
+          state.fails = 0;
+          const newSid = crypto.randomBytes(16).toString('hex');
+          state.sessions.add(newSid);
+          lres.writeHead(303, { location: '/', 'set-cookie': `webide_lan=${newSid}; HttpOnly; SameSite=Lax; Path=/` });
+          return lres.end();
+        }
+        if (++state.fails >= 8) state.lockedUntil = Date.now() + 60_000;
+        lres.writeHead(401, { 'content-type': 'text/html; charset=utf-8' });
+        return lres.end(lanSharePageHtml({ lang: state.lang, authed: false, error: 'Invalid PIN.' }));
+      }
+      if (!authed) {
+        lres.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        return lres.end(lanSharePageHtml({ lang: state.lang, authed: false }));
+      }
+      if (lu.pathname === '/text' && lreq.method === 'POST') {
+        const raw = (await readBody(lreq, 256 * 1024)).toString('utf8');
+        const txt = new URLSearchParams(raw).get('text') || '';
+        if (txt.trim()) state.texts.unshift({ from: lreq.socket.remoteAddress || 'LAN', text: txt.slice(0, 50000), at: new Date().toLocaleTimeString() });
+        if (state.texts.length > 50) state.texts.pop();
+        lres.writeHead(303, { location: '/' });
+        return lres.end();
+      }
+      if (lu.pathname === '/upload' && lreq.method === 'POST') {
+        const raw = await readBody(lreq, 52 * 1024 * 1024);
+        const parsed = parseMultipartSingle(raw, lreq.headers['content-type']);
+        if (parsed && parsed.data.length) {
+          const fid = crypto.randomUUID();
+          const fp = path.join(state.tmpDir, fid);
+          fs.writeFileSync(fp, parsed.data);
+          state.files.set(fid, { id: fid, name: parsed.filename, size: parsed.data.length, path: fp, at: new Date().toLocaleTimeString() });
+        }
+        lres.writeHead(303, { location: '/' });
+        return lres.end();
+      }
+      if (lu.pathname.startsWith('/download/') && lreq.method === 'GET') {
+        const fid = decodeURIComponent(lu.pathname.slice('/download/'.length));
+        const item = state.files.get(fid);
+        if (!item || !fs.existsSync(item.path)) { lres.writeHead(404); return lres.end('Not found'); }
+        lres.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-disposition': `attachment; filename="${item.name.replace(/"/g, '_')}"`,
+          'content-length': item.size,
+        });
+        return fs.createReadStream(item.path).pipe(lres);
+      }
+      lres.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return lres.end(lanSharePageHtml({ lang: state.lang, authed: true, texts: state.texts, files: [...state.files.values()] }));
+    });
+    await new Promise((resolve, reject) => {
+      lanSrv.on('error', reject);
+      lanSrv.listen(0, '0.0.0.0', () => resolve());
+    });
+    const addr = lanSrv.address();
+    state.server = lanSrv;
+    state.port = addr.port;
+    state.url = `http://${getLanIPv4()}:${addr.port}/`;
+    lanShare = state;
+    return sendJson(res, 200, { running: true, url: state.url, pin: state.pin, texts: [], files: [] });
+  }
+  if (p === '/sys/lan-share/stop' && req.method === 'POST') {
+    cleanupSysLanShareOnly();
+    return sendJson(res, 200, { running: false });
+  }
+  if (p === '/sys/lan-share/text' && req.method === 'POST') {
+    if (!lanShare) return sendJson(res, 400, { error: 'LAN Share is not running.' });
+    const { text } = await readJson(req);
+    if (String(text || '').trim()) {
+      lanShare.texts.unshift({ from: 'Desktop', text: String(text).slice(0, 50000), at: new Date().toLocaleTimeString() });
+      if (lanShare.texts.length > 50) lanShare.texts.pop();
+    }
+    return sendJson(res, 200, { ok: true, texts: lanShare.texts });
+  }
+  if (p === '/sys/lan-share/file' && req.method === 'POST') {
+    if (!lanShare) return sendJson(res, 400, { error: 'LAN Share is not running.' });
+    const { name, content } = await readJson(req);
+    const data = Buffer.from(String(content || ''), 'base64');
+    if (data.length > 50 * 1024 * 1024) return sendJson(res, 413, { error: 'File exceeds 50 MB limit.' });
+    const fid = crypto.randomUUID();
+    const safeName = path.basename(String(name || 'file.bin')).replace(/[^\w.\-() ]+/g, '_') || 'file.bin';
+    const fp = path.join(lanShare.tmpDir, fid);
+    fs.writeFileSync(fp, data);
+    lanShare.files.set(fid, { id: fid, name: safeName, size: data.length, path: fp, at: new Date().toLocaleTimeString() });
+    return sendJson(res, 200, { ok: true, id: fid });
+  }
+  if (p.startsWith('/sys/lan-share/download/') && req.method === 'GET') {
+    if (!lanShare) return sendJson(res, 404, { error: 'Not running.' });
+    const fid = decodeURIComponent(p.slice('/sys/lan-share/download/'.length));
+    const item = lanShare.files.get(fid);
+    if (!item || !fs.existsSync(item.path)) return sendJson(res, 404, { error: 'File not found.' });
+    const data = fs.readFileSync(item.path);
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': data.length });
+    return res.end(data);
+  }
+  if (p === '/sys/caches' && req.method === 'GET') {
+    const caches = sysCacheTargets().map(t => {
+      const exists = fs.existsSync(t.path);
+      const st = exists ? dirStatsBounded(t.path, 20000, Date.now() + 1200) : { bytes: 0, files: 0, truncated: false };
+      return { ...t, exists, ...st };
+    });
+    return sendJson(res, 200, { caches });
+  }
+  if (p === '/sys/caches/clean' && req.method === 'POST') {
+    const { ids = [] } = await readJson(req);
+    const map = new Map(sysCacheTargets().map(t => [t.id, t]));
+    const cleaned = [];
+    for (const id of Array.isArray(ids) ? ids : []) {
+      const t = map.get(String(id));
+      if (!t || !fs.existsSync(t.path)) continue;
+      for (const entry of fs.readdirSync(t.path)) {
+        fs.rmSync(path.join(t.path, entry), { recursive: true, force: true });
+      }
+      cleaned.push(t.id);
+    }
+    return sendJson(res, 200, { ok: true, cleaned });
+  }
+  if (p === '/sys/hosts' && req.method === 'GET') {
+    const hp = process.platform === 'win32' ? 'C:\\Windows\\System32\\drivers\\etc\\hosts' : '/etc/hosts';
+    let content = '', writable = false;
+    try { content = fs.readFileSync(hp, 'utf8'); } catch {}
+    try { fs.accessSync(hp, fs.constants.W_OK); writable = true; } catch {}
+    return sendJson(res, 200, { path: hp, content, writable });
+  }
+  if (p === '/sys/hosts/apply' && req.method === 'POST') {
+    const hp = process.platform === 'win32' ? 'C:\\Windows\\System32\\drivers\\etc\\hosts' : '/etc/hosts';
+    const { content } = await readJson(req);
+    try {
+      fs.accessSync(hp, fs.constants.W_OK);
+      fs.writeFileSync(hp, String(content || ''), 'utf8');
+      return sendJson(res, 200, { ok: true });
+    } catch {
+      return sendJson(res, 403, { error: 'Hosts file is not writable without elevated privileges.', writable: false, hint: `sudo tee ${hp}` });
+    }
+  }
+  if (p === '/sys/updates' && req.method === 'GET') {
+    const brew = { available: false, formulae: [], casks: [] }, npm = { available: false, packages: [] };
+    const br = await run('brew', ['outdated', '--json=v2'], { timeoutMs: 45000 }).catch(() => null);
+    if (br && br.code === 0) {
+      brew.available = true;
+      try {
+        const d = JSON.parse(br.stdout);
+        brew.formulae = (d.formulae || []).map(x => ({ name: x.name, current: (x.installed_versions || []).join(', '), latest: x.current_version }));
+        brew.casks = (d.casks || []).map(x => ({ name: x.name, current: x.installed_versions, latest: x.current_version }));
+      } catch {}
+    }
+    const nr = await run('npm', ['outdated', '-g', '--json'], { timeoutMs: 30000 }).catch(() => null);
+    if (nr && nr.stdout) {
+      npm.available = true;
+      try {
+        const d = JSON.parse(nr.stdout);
+        for (const [name, info] of Object.entries(d || {})) {
+          npm.packages.push({ name, current: info.current || '?', latest: info.latest || '?' });
+        }
+      } catch {}
+    }
+    return sendJson(res, 200, { brew, npm });
+  }
+  if (p === '/sys/updates/upgrade' && req.method === 'POST') {
+    const { kind, name } = await readJson(req);
+    if (!name || !/^[@\w./-]+$/.test(String(name))) return sendJson(res, 400, { error: 'Invalid package name.' });
+    if (kind === 'brew') return sendJson(res, 200, await run('brew', ['upgrade', String(name)], { timeoutMs: 120000 }));
+    if (kind === 'npm') return sendJson(res, 200, await run('npm', ['install', '-g', `${name}@latest`], { timeoutMs: 120000 }));
+    return sendJson(res, 400, { error: 'Unknown package kind.' });
+  }
+  return sendJson(res, 404, { error: 'Unknown /sys endpoint.' });
+}
+
+function cleanupSysLanShareOnly() {
+  if (!lanShare) return;
+  try { lanShare.server?.close(); } catch {}
+  try { fs.rmSync(lanShare.tmpDir, { recursive: true, force: true }); } catch {}
+  lanShare = null;
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   const origin = req.headers.origin || '';
@@ -185,8 +732,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
-    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD });
+    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, sysTools: ENABLE_SYS_TOOLS, platform: process.platform, root: ROOT });
     if (!tokenOk((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) return sendJson(res, 401, { error: 'Pairing token required.' });
+    if (u.pathname.startsWith('/sys/')) return await handleSysRoute(u, req, res);
     if (u.pathname === '/fs/list' && req.method === 'GET') {
       const abs = safePath(u.searchParams.get('path') || '');
       const entries = fs.readdirSync(abs, { withFileTypes: true })
@@ -260,6 +808,15 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('WebIDE companion listening on http://127.0.0.1:' + PORT);
   console.log('Root folder : ' + ROOT);
   console.log('Pairing token: ' + TOKEN);
+  if (ENABLE_SYS_TOOLS) console.log('System tools : ENABLED (--enable-sys-tools)');
   console.log('In WebIDE: Command Palette → "Companion: Connect…" → paste the URL and token.');
   console.log('Stop with Ctrl+C. Nothing here is reachable from the network (loopback only).');
 });
+
+const shutdownComp = () => {
+  cleanupSysProcs();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 2000).unref();
+};
+process.on('SIGTERM', shutdownComp);
+process.on('SIGINT', shutdownComp);

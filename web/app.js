@@ -39,7 +39,7 @@ const ZH = {
   'Local Snapshot History': '本地快照历史', 'recently opened': '最近打开', 'files': '文件', 'Sleeping': '休眠', 'Close Project': '关闭工程',
   'Edit': '编辑', 'Done': '完成', 'Preview': '预览', 'Source': '源码', 'Edit this file': '编辑此文件', 'Done editing (read-only)': '完成编辑（只读）',
   'Show Markdown source': '显示 Markdown 源码', 'Show rendered Markdown': '显示渲染后的 Markdown', 'Markdown Preview': 'Markdown 预览',
-  'Zero Server Storage': '服务端零存储',
+  'Zero Server Storage': '服务端零存储', 'Developer Toolbox': '开发者工具箱', 'Focus Timer': '番茄专注', 'Keep Awake': '防休眠',
   'Workspaces, files, snapshots, and VS Code extensions stay 100% inside this browser profile. Server-side shell/agent execution is disabled to prevent cross-client directory access.': '工作区、文件、快照和 VS Code 扩展 100% 保存在此浏览器配置中。服务端 Shell/Agent 执行已禁用，以防止跨客户端访问目录。',
   'Browser-Local Privacy Mode: server-side agent execution is disabled.': '浏览器本地隐私模式：已禁用服务端 Agent 执行。',
   // titles, placeholders, aria-labels
@@ -262,6 +262,7 @@ function setLang(l) {
   applyLang();
   // Views that bake t() into their data rather than DOM text
   renderProjectBar(); renderCrumbs(); renderGit();
+  window.dispatchEvent(new CustomEvent('webide:lang', { detail: LANG }));
   if ($('#qo').open) qoRender();
 }
 applyLang();
@@ -481,6 +482,7 @@ $('#empty-browse').onclick = () => showView('explorer');
 $('#empty-quick').onclick = () => quickOpen('');
 $('#act-ext').onclick = () => (!homeOn && shown.side && prefs.view === 'ext' ? toggle('side') : openExtView());
 $('#act-chat').onclick = () => (homeOn ? (showHome(false), !prefs.chat && toggle('chat')) : toggle('chat'));
+$('#act-tools').onclick = () => window.WebIDEToolbox?.open();
 $('#st-agent').onclick = () => toggle('chat');
 layout();
 $('#keys').append(...[['Show All Commands', K.cmd], ['Go to File', K.quick], ['Find in Files', K.find], ['Open Folder', K.open], ['Toggle Sidebar', K.side]]
@@ -1959,9 +1961,10 @@ async function compConnect() {
     const health = await (await fetch(base + '/health')).json();
     if (!health?.ok) throw new Error('Unexpected companion health response.');
     await compApi('/fs/list?path=');
-    comp.pty = !!health.pty; comp.agent = !!health.agent;
+    comp.pty = !!health.pty; comp.agent = !!health.agent; comp.sysTools = !!health.sysTools; comp.platform = health.platform || ''; comp.root = health.root || '';
     try { sessionStorage.setItem('webideCompUrl', base); sessionStorage.setItem('webideCompToken', comp.token); } catch {}
-    toast(`Companion connected at ${base}${comp.pty ? ' (PTY)' : ' (pipe mode)'}.`);
+    toast(`Companion connected at ${base}${comp.pty ? ' (PTY)' : ' (pipe mode)'}${comp.sysTools ? ' · SysTools' : ''}.`);
+    window.dispatchEvent(new CustomEvent('webide:comp', { detail: comp }));
   } catch (e) {
     comp = prev;
     toast(`Companion connection failed: ${e.message}`, 'warn');
@@ -1972,6 +1975,7 @@ function compDisconnect() {
   comp = null;
   try { sessionStorage.removeItem('webideCompUrl'); sessionStorage.removeItem('webideCompToken'); } catch {}
   toast('Companion disconnected.');
+  window.dispatchEvent(new CustomEvent('webide:comp', { detail: null }));
 }
 const compExec = (cmd, argv = [], cwd = '') => compApi('/exec', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cmd, args: argv, cwd }) });
 const compGit = (argv = [], cwd = '') => compApi('/git', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ args: argv, cwd }) });
@@ -2598,6 +2602,8 @@ function hl(text, pos) {
 }
 const COMMANDS = () => [
   { label: 'View: Show Home', run: () => showHome(true) },
+  { label: 'Developer Toolbox: Open', run: () => window.WebIDEToolbox?.open() },
+  { label: 'Developer Toolbox: Show All Tools on Home', run: () => { showHome(true); window.WebIDEToolbox?.setExpanded(true); } },
   { label: 'File: Open Folder…', key: K.open, run: openFolder },
   { label: 'Go to File…', key: K.quick, run: () => quickOpen('') },
   { label: 'File: New File…', run: () => newEntry('file') },
@@ -5244,3 +5250,63 @@ function startMonaco() {
   }, err => { $('#loading').textContent = 'Could not load the editor (Monaco): ' + err.message; });
 }
 if (window.require) startMonaco(); else addEventListener('DOMContentLoaded', startMonaco, { once: true });
+
+// Narrow host bridge for lazy-loaded Developer Toolbox modules (web/tools/*)
+window.webideHost = {
+  getLang: () => LANG,
+  toast,
+  loadJs,
+  lightDismiss,
+  getComp: () => comp,
+  compConnect,
+  compDisconnect,
+  compFetch,
+  compApi,
+  hasEditor: () => !!(editor && active),
+  getEditorText: () => {
+    if (!editor || !active) return '';
+    const sel = editor.getSelection();
+    const s = sel && !sel.isEmpty() ? editor.getModel()?.getValueInRange(sel) : '';
+    return s || editor.getModel()?.getValue() || '';
+  },
+  sendToEditor: (text) => {
+    if (!editor || !active) return false;
+    const m = editor.getModel();
+    if (!m) return false;
+    const tab = tabs.get(active);
+    if (tab?.ro) editor.updateOptions({ readOnly: false });
+    const sel = editor.getSelection();
+    if (sel && !sel.isEmpty()) editor.executeEdits('toolbox', [{ range: sel, text: String(text) }]);
+    else editor.executeEdits('toolbox', [{ range: m.getFullModelRange(), text: String(text) }]);
+    return true;
+  },
+  getWorkspaceInfo: () => {
+    const p = activeProj();
+    return { root, kind: p?.kind || null, name: p?.name || '', hasProject: !!p };
+  },
+  listWorkspaceFiles: async () => {
+    const p = activeProj();
+    if (!p) return [];
+    const { files } = await vfsAllFiles(p);
+    return files;
+  },
+  renameWorkspaceFile: async (oldRel, newRel) => {
+    const p = activeProj();
+    if (!p) throw new Error('No open workspace');
+    await vfsRename(p, oldRel, newRel);
+    moved(oldRel, newRel);
+  },
+  refreshWorkspaceTree: async () => {
+    await drawTree();
+    scheduleGitRefresh();
+  },
+  setStatusTimer: (txt, onClick) => {
+    const b = $('#st-timer'); if (!b) return;
+    b.hidden = !txt; b.textContent = txt || ''; b.onclick = onClick || null;
+  },
+  setStatusAwake: (on, onClick) => {
+    const b = $('#st-awake'); if (!b) return;
+    b.hidden = !on; b.textContent = on ? (LANG === 'zh' ? '☕ 防休眠中' : '☕ Awake') : ''; b.onclick = onClick || null;
+  },
+  getMonaco: () => window.monaco || null,
+};

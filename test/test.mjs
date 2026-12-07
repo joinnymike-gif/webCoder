@@ -22,6 +22,15 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
+const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'sys.js'];
+for (const tf of toolJsFiles) {
+  const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
+  new Function(src);
+  assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(src), `no CDN hosts in web/tools/${tf}`);
+  assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(src), `no eval/new Function in web/tools/${tf}`);
+}
+const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 41, 'toolbox manifest registers all 41 Tier A + B tools');
 assert.ok(html.includes('<script src="/app.js"></script>'), 'index.html loads /app.js');
 assert.ok(html.includes('<link rel="stylesheet" href="/app.css">'), 'index.html loads /app.css');
 assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '')), 'index.html has no inline executable script');
@@ -123,6 +132,13 @@ try {
   assert.equal(loaderRes.status, 200, 'serves self-hosted Monaco loader');
   assert.ok((loaderRes.headers.get('cache-control') || '').includes('immutable'), 'vendor assets are immutable-cached');
   assert.equal((await f('/vendor/xterm/xterm.js')).status, 200, 'serves self-hosted xterm');
+  for (const tf of toolJsFiles) {
+    const tr = await f(`/tools/${tf}`);
+    assert.equal(tr.status, 200, `serves /tools/${tf}`);
+    assert.ok((tr.headers.get('content-type') || '').includes('javascript'), `/tools/${tf} is javascript`);
+  }
+  assert.equal((await f('/tools/tools.css')).status, 200, 'serves /tools/tools.css');
+  assert.notEqual((await f('/tools/../bridge.mjs')).status, 200, 'tools traversal outside web/ is never served');
   assert.notEqual((await f('/vendor/../bridge.mjs')).status, 200, 'static traversal outside web/ is never served');
   assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
@@ -289,8 +305,37 @@ try {
       rq.end();
     });
     assert.ok(wsOut.includes('comp-ws-ok'), 'companion WebSocket terminal echoes a real shell');
+    // Default companion without --enable-sys-tools rejects /sys/* endpoints
+    const defHealth = await (await fetch(CB + '/health')).json();
+    assert.equal(defHealth.sysTools, false, 'companion disables sysTools by default');
+    assert.equal((await fetch(CB + '/sys/metrics', { headers: ch })).status, 403, 'companion rejects /sys/* when --enable-sys-tools is omitted');
   } finally {
     companionProc.kill(); companionProc = null;
+  }
+
+  // Companion with --enable-sys-tools enabled (Tier B tools)
+  const COMP_SYS_PORT = 47432, CSB = `http://127.0.0.1:${COMP_SYS_PORT}`;
+  const sysCompProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_SYS_PORT), '--token', CT, '--enable-sys-tools'], { stdio: 'inherit' });
+  try {
+    await waitReady(CSB);
+    const ch = { authorization: 'Bearer ' + CT, 'content-type': 'application/json' };
+    const sysH = await (await fetch(CSB + '/health')).json();
+    assert.equal(sysH.sysTools, true, 'companion reports sysTools: true when --enable-sys-tools passed');
+    const met = await (await fetch(CSB + '/sys/metrics', { headers: ch })).json();
+    assert.ok(met.cpuCores > 0 && met.memTotal > 0 && met.hostname, '/sys/metrics returns host telemetry');
+    const pts = await (await fetch(CSB + '/sys/ports', { headers: ch })).json();
+    assert.ok(Array.isArray(pts.ports), '/sys/ports returns array');
+    const dl = await (await fetch(CSB + '/sys/disk-lens', { headers: ch })).json();
+    assert.ok(Array.isArray(dl.items), '/sys/disk-lens returns entries');
+    const hst = await (await fetch(CSB + '/sys/hosts', { headers: ch })).json();
+    assert.equal(typeof hst.content, 'string', '/sys/hosts returns hosts content');
+    const cch = await (await fetch(CSB + '/sys/caches', { headers: ch })).json();
+    assert.ok(Array.isArray(cch.caches) && cch.caches.length > 0, '/sys/caches returns allowlisted caches');
+    const prx = await (await fetch(CSB + '/sys/http-proxy', { method: 'POST', headers: ch, body: JSON.stringify({ method: 'GET', url: B + '/health' }) })).json();
+    assert.equal(prx.status, 200);
+    assert.equal(prx.body, 'ok', '/sys/http-proxy proxies HTTP requests');
+  } finally {
+    sysCompProc.kill();
     fs.rmSync(compRoot, { recursive: true, force: true });
   }
 
