@@ -496,6 +496,21 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (p === '/companion/companion.mjs' && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!enforceRate(res, `static:${ip}`, RL.pageMax, 60_000)) return;
+      const body = fs.readFileSync(path.join(ROOT, 'companion', 'companion.mjs'));
+      const hdrs = { 'cache-control': 'no-cache' };
+      if (u.searchParams.get('dl') === '1') hdrs['content-disposition'] = 'attachment; filename="webide-companion.mjs"';
+      return reply(res, 200, req.method === 'HEAD' ? '' : body, 'application/javascript; charset=utf-8', hdrs);
+    }
+
+    if ((p === '/companion/install.sh' || p === '/companion/install.ps1') && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (!enforceRate(res, `static:${ip}`, RL.pageMax, 60_000)) return;
+      const fname = p === '/companion/install.sh' ? 'install.sh' : 'install.ps1';
+      const body = fs.readFileSync(path.join(ROOT, 'companion', fname), 'utf8').replaceAll('%ORIGIN%', origin0);
+      return reply(res, 200, req.method === 'HEAD' ? '' : body, 'text/plain; charset=utf-8', { 'cache-control': 'no-cache' });
+    }
+
     if (p === '/session' && req.method === 'POST') {
       if (!enforceRate(res, `sess:${ip}`, RL.sessionMax, 60_000)) return;
       const fetchSite = req.headers['sec-fetch-site'];

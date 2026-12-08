@@ -148,7 +148,11 @@
       descZh: '倒计时录屏（可选麦克风）、预览与一键下载', descEn: 'Capture tab/window/screen with mic & download',
       kw: 'record screen video media capture' },
 
-    // --- Tier B: 9 Companion-Backed System Tools ---
+    // --- Tier B: 10 Companion-Backed System & SSH Tools ---
+    { id: 'ssh', cat: 'sys', tier: 'B', icon: '>_', color: '#22d3ee',
+      zh: 'SSH 终端', en: 'SSH Terminal',
+      descZh: '仿 Tabby 多标签远程 VPS 终端（本地直连不上云）', descEn: 'Tabby-style multi-tab local SSH client (zero cloud)',
+      kw: 'ssh vps terminal tabby host remote shell' },
     { id: 'sysmon', cat: 'sys', tier: 'B', icon: '📊', color: '#0a84ff',
       zh: '系统全维监控', en: 'System Monitor',
       descZh: 'CPU / 内存 / 负载 / 磁盘分区与 Top 进程', descEn: 'CPU, memory, disks & top processes',
@@ -407,6 +411,8 @@
         const h = await (await fetch(comp.base + '/health')).json();
         if (h?.ok) {
           comp.sysTools = !!h.sysTools;
+          comp.ssh = !!(h.ssh || h.sysTools);
+          comp.native = !!h.native;
           comp.platform = h.platform || '';
           comp.root = h.root || '';
           renderHomeToolbox();

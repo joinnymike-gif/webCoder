@@ -31,6 +31,9 @@ const SHELL = opt('shell', process.platform === 'win32' ? 'cmd.exe' : (process.e
 const AGENT_CMD = opt('agent-cmd', '');
 const EXTRA_ORIGINS = (opt('origins', '') || '').split(',').map(s => s.trim()).filter(Boolean);
 const ENABLE_SYS_TOOLS = args.includes('--enable-sys-tools');
+const ENABLE_SSH = ENABLE_SYS_TOOLS || args.includes('--enable-ssh');
+const WEBIDE_URL = opt('webide', '');
+const AUTO_OPEN = args.includes('--open');
 const MAX_READ = 10 * 1024 * 1024, MAX_WRITE = 20 * 1024 * 1024, MAX_OUT = 4 * 1024 * 1024;
 
 if (!fs.statSync(ROOT).isDirectory()) { console.error(`--root is not a directory: ${ROOT}`); process.exit(1); }
@@ -177,17 +180,247 @@ function handleAcp(socket) {
 
 // ---------- optional --enable-sys-tools (Tier B OmniKit local tools) ----------
 const activeTunnels = new Map(); // id -> { id, kind, target, cmd, proc, status, logs, startedAt }
+const activeSshProcs = new Set();
 let tunnelSeq = 0;
 let lanShare = null; // { server, port, pin, url, sessions: Set, fails: number, lockedUntil: number, texts: [], files: Map, tmpDir }
 
 function cleanupSysProcs() {
   for (const t of activeTunnels.values()) { try { t.proc?.kill('SIGTERM'); } catch {} }
   activeTunnels.clear();
+  for (const p of activeSshProcs) { try { p.kill('SIGKILL'); } catch {} }
+  activeSshProcs.clear();
   if (lanShare) {
     try { lanShare.server?.close(); } catch {}
     try { fs.rmSync(lanShare.tmpDir, { recursive: true, force: true }); } catch {}
     lanShare = null;
   }
+}
+
+// ---------- Local SSH (Tabby-style Web SSH via local OpenSSH + PTY) ----------
+function parseSshConfigFile() {
+  const cfgPath = path.join(os.homedir(), '.ssh', 'config');
+  if (!fs.existsSync(cfgPath)) return [];
+  let text = '';
+  try { text = fs.readFileSync(cfgPath, 'utf8'); } catch { return []; }
+  const hosts = [];
+  let cur = null;
+  const flush = () => {
+    if (!cur) return;
+    for (const alias of cur.aliases) {
+      if (!alias || /[*?!]/.test(alias)) continue;
+      hosts.push({
+        alias,
+        hostName: cur.hostName || alias,
+        user: cur.user || '',
+        port: cur.port || 22,
+        identityFile: cur.identityFile || '',
+      });
+    }
+    cur = null;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const m = line.match(/^(\S+)\s+(.+)$/);
+    if (!m) continue;
+    const k = m[1].toLowerCase(), v = m[2].trim();
+    if (k === 'host') {
+      flush();
+      cur = { aliases: v.split(/\s+/).filter(Boolean), hostName: '', user: '', port: 22, identityFile: '' };
+    } else if (cur) {
+      if (k === 'hostname') cur.hostName = v;
+      else if (k === 'user') cur.user = v;
+      else if (k === 'port') { const p = Number(v); if (p >= 1 && p <= 65535) cur.port = p; }
+      else if (k === 'identityfile' && !cur.identityFile) cur.identityFile = v.replace(/^["']|["']$/g, '');
+    }
+  }
+  flush();
+  return hosts;
+}
+
+function listLocalSshKeyPaths() {
+  const sshDir = path.join(os.homedir(), '.ssh');
+  if (!fs.existsSync(sshDir)) return [];
+  const skip = new Set(['config', 'known_hosts', 'known_hosts.old', 'authorized_keys', 'authorized_keys2', 'environment']);
+  const out = [];
+  try {
+    const names = fs.readdirSync(sshDir);
+    const set = new Set(names);
+    for (const name of names) {
+      if (skip.has(name) || name.startsWith('.') || name.endsWith('.pub')) continue;
+      const full = path.join(sshDir, name);
+      try { if (!fs.statSync(full).isFile()) continue; } catch { continue; }
+      if (set.has(name + '.pub') || /^id_[a-z0-9_]+$/i.test(name) || /\.(pem|key)$/i.test(name)) {
+        out.push('~/.ssh/' + name);
+      }
+    }
+  } catch {}
+  return out.sort();
+}
+
+const PY_PTY_BRIDGE = [
+  'import sys,os,pty,tty,fcntl,termios,struct,select,subprocess,json',
+  'cols,rows=int(sys.argv[1]),int(sys.argv[2]); cmd=sys.argv[3:]',
+  'master,slave=pty.openpty()',
+  'fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",rows,cols,0,0))',
+  'p=subprocess.Popen(cmd,stdin=slave,stdout=slave,stderr=slave,start_new_session=True)',
+  'os.close(slave)',
+  'buf=""',
+  'while True:',
+  '  r,_,_=select.select([master,0],[],[],0.1)',
+  '  if master in r:',
+  '    try:',
+  '      d=os.read(master,8192)',
+  '      if not d: break',
+  '      sys.stdout.buffer.write(d); sys.stdout.buffer.flush()',
+  '    except OSError: break',
+  '  if 0 in r:',
+  '    c=os.read(0,4096)',
+  '    if not c: break',
+  '    buf+=c.decode("utf-8","ignore")',
+  '    while "\\n" in buf:',
+  '      line,buf=buf.split("\\n",1)',
+  '      if not line: continue',
+  '      try:',
+  '        m=json.loads(line)',
+  '        if m.get("t")=="i": os.write(master,m.get("d","").encode("utf-8"))',
+  '        elif m.get("t")=="r": fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack("HHHH",int(m.get("r",24)),int(m.get("c",80)),0,0))',
+  '      except Exception: pass',
+  '  if p.poll() is not None and master not in r: break',
+  'try: os.close(master)',
+  'except Exception: pass',
+  'sys.exit(p.wait())',
+].join('\n');
+
+let python3Ok = null;
+function hasPython3Pty() {
+  if (python3Ok !== null) return Promise.resolve(python3Ok);
+  if (process.platform === 'win32') return Promise.resolve(python3Ok = false);
+  return run('python3', ['-c', 'import pty,termios,fcntl,select'], { timeoutMs: 3000 })
+    .then(r => (python3Ok = r.code === 0))
+    .catch(() => (python3Ok = false));
+}
+
+function expandHomePath(p) {
+  const s = String(p || '').trim();
+  if (!s) return '';
+  if (s === '~') return os.homedir();
+  if (s.startsWith('~/') || s.startsWith('~\\')) return path.join(os.homedir(), s.slice(2));
+  return s;
+}
+
+async function handleSshWs(socket) {
+  let cleaned = false, writeFn = () => {}, resizeFn = () => {}, killFn = () => {}, tmpKeyPath = null, tmpKeyTimer = null;
+  function rmTmpKey() {
+    if (tmpKeyTimer) { clearTimeout(tmpKeyTimer); tmpKeyTimer = null; }
+    if (tmpKeyPath) { try { fs.unlinkSync(tmpKeyPath); } catch {} tmpKeyPath = null; }
+  }
+  function cleanup() {
+    if (cleaned) return;
+    cleaned = true;
+    killFn();
+    rmTmpKey();
+  }
+  const handlers = { onMessage: null, onClose: cleanup };
+  const ws = wsHandle(socket, handlers);
+  let started = false;
+
+  handlers.onMessage = async text => {
+    let m; try { m = JSON.parse(text); } catch { return; }
+    if (!started) {
+      if (m.t !== 'connect') return;
+      if (!ENABLE_SSH) { ws.send(JSON.stringify({ t: 'o', d: '\r\n[SSH disabled on companion]\r\n' })); ws.close(); return; }
+      const host = String(m.host || '').trim();
+      const user = String(m.user || '').trim();
+      const port = m.port ? Number(m.port) : 22;
+      const cols = Math.min(400, Math.max(20, Number(m.cols) || 80));
+      const rows = Math.min(200, Math.max(10, Number(m.rows) || 24));
+      if (!host || host.startsWith('-') || !/^[a-zA-Z0-9._:\-]+$/.test(host)) {
+        ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[31mInvalid SSH host.\x1b[0m\r\n' }));
+        ws.send(JSON.stringify({ t: 'x', code: 1 }));
+        ws.close();
+        return;
+      }
+      if (user && (user.startsWith('-') || !/^[a-zA-Z0-9._\-]+$/.test(user))) {
+        ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[31mInvalid SSH username.\x1b[0m\r\n' }));
+        ws.send(JSON.stringify({ t: 'x', code: 1 }));
+        ws.close();
+        return;
+      }
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[31mInvalid SSH port.\x1b[0m\r\n' }));
+        ws.send(JSON.stringify({ t: 'x', code: 1 }));
+        ws.close();
+        return;
+      }
+
+      const sshArgs = ['-tt', '-o', 'ServerAliveInterval=30', '-p', String(port)];
+      if (m.privateKey && typeof m.privateKey === 'string' && m.privateKey.trim()) {
+        tmpKeyPath = path.join(os.tmpdir(), 'webide-ssh-' + crypto.randomBytes(12).toString('hex') + '.key');
+        const keyText = m.privateKey.endsWith('\n') ? m.privateKey : m.privateKey + '\n';
+        fs.writeFileSync(tmpKeyPath, keyText, { mode: 0o600 });
+        sshArgs.push('-i', tmpKeyPath, '-o', 'IdentitiesOnly=yes');
+        tmpKeyTimer = setTimeout(rmTmpKey, 8000);
+        tmpKeyTimer.unref?.();
+      } else if (m.identityPath && typeof m.identityPath === 'string') {
+        const exp = expandHomePath(m.identityPath);
+        if (!exp || exp.startsWith('-') || /[\0\r\n]/.test(exp)) {
+          ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[31mInvalid identity path.\x1b[0m\r\n' }));
+          ws.send(JSON.stringify({ t: 'x', code: 1 }));
+          ws.close();
+          return;
+        }
+        sshArgs.push('-i', exp, '-o', 'IdentitiesOnly=yes');
+      }
+      sshArgs.push(user ? `${user}@${host}` : host);
+      started = true;
+
+      const pty = await getPty();
+      if (pty) {
+        const proc = pty.spawn('ssh', sshArgs, { name: 'xterm-256color', cols, rows, cwd: os.homedir(), env: { ...process.env, TERM: 'xterm-256color' } });
+        proc.onData(d => ws.send(JSON.stringify({ t: 'o', d })));
+        proc.onExit(({ exitCode }) => { rmTmpKey(); ws.send(JSON.stringify({ t: 'x', code: exitCode })); ws.close(); });
+        writeFn = d => proc.write(d);
+        resizeFn = (c, r) => { try { proc.resize(c, r); } catch {} };
+        killFn = () => { try { proc.kill(); } catch {} };
+      } else if (await hasPython3Pty()) {
+        const child = spawn('python3', ['-u', '-c', PY_PTY_BRIDGE, String(cols), String(rows), 'ssh', ...sshArgs], {
+          cwd: os.homedir(),
+          env: { ...process.env, TERM: 'xterm-256color' },
+          shell: false,
+        });
+        activeSshProcs.add(child);
+        child.stdout.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
+        child.stderr.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
+        child.on('close', code => {
+          activeSshProcs.delete(child);
+          rmTmpKey();
+          ws.send(JSON.stringify({ t: 'x', code: code ?? -1 }));
+          ws.close();
+        });
+        writeFn = d => { try { child.stdin.write(JSON.stringify({ t: 'i', d }) + '\n'); } catch {} };
+        resizeFn = (c, r) => { try { child.stdin.write(JSON.stringify({ t: 'r', c, r }) + '\n'); } catch {} };
+        killFn = () => { activeSshProcs.delete(child); try { child.kill('SIGKILL'); } catch {} };
+      } else {
+        const child = spawn('ssh', sshArgs, { cwd: os.homedir(), env: process.env, shell: false });
+        activeSshProcs.add(child);
+        ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[33m[pipe mode: interactive full-screen apps limited]\x1b[0m\r\n' }));
+        child.stdout.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
+        child.stderr.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
+        child.on('close', code => {
+          activeSshProcs.delete(child);
+          rmTmpKey();
+          ws.send(JSON.stringify({ t: 'x', code: code ?? -1 }));
+          ws.close();
+        });
+        writeFn = d => { try { child.stdin.write(d); } catch {} };
+        killFn = () => { activeSshProcs.delete(child); try { child.kill('SIGKILL'); } catch {} };
+      }
+      return;
+    }
+    if (m.t === 'i') writeFn(m.d || '');
+    else if (m.t === 'r') resizeFn(Math.min(400, Math.max(20, Number(m.c) || 80)), Math.min(200, Math.max(10, Number(m.r) || 24)));
+  };
 }
 
 function sysCacheTargets() {
@@ -732,8 +965,16 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
-    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, sysTools: ENABLE_SYS_TOOLS, platform: process.platform, root: ROOT });
+    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, ssh: ENABLE_SSH, sysTools: ENABLE_SYS_TOOLS, platform: process.platform, root: ROOT });
     if (!tokenOk((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) return sendJson(res, 401, { error: 'Pairing token required.' });
+    if (u.pathname === '/sys/ssh/config' && req.method === 'GET') {
+      if (!ENABLE_SSH) return sendJson(res, 403, { error: 'SSH disabled. Restart companion with --enable-ssh or --enable-sys-tools.' });
+      return sendJson(res, 200, { hosts: parseSshConfigFile() });
+    }
+    if (u.pathname === '/sys/ssh/keys' && req.method === 'GET') {
+      if (!ENABLE_SSH) return sendJson(res, 403, { error: 'SSH disabled. Restart companion with --enable-ssh or --enable-sys-tools.' });
+      return sendJson(res, 200, { keys: listLocalSshKeyPaths() });
+    }
     if (u.pathname.startsWith('/sys/')) return await handleSysRoute(u, req, res);
     if (u.pathname === '/fs/list' && req.method === 'GET') {
       const abs = safePath(u.searchParams.get('path') || '');
@@ -800,15 +1041,30 @@ server.on('upgrade', (req, socket) => {
   if (!key) { socket.destroy(); return; }
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + wsAccept(key) + '\r\n\r\n');
   if (u.pathname === '/term') handleTerm(socket, req).catch(() => socket.destroy());
+  else if (u.pathname === '/sys/ssh') handleSshWs(socket).catch(() => socket.destroy());
   else if (u.pathname === '/acp') handleAcp(socket);
   else socket.destroy();
 });
+
+function openBrowserUrl(url) {
+  try {
+    const [bin, argv] = process.platform === 'darwin' ? ['open', [url]]
+      : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
+      : ['xdg-open', [url]];
+    spawn(bin, argv, { detached: true, stdio: 'ignore' }).unref();
+  } catch {}
+}
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log('WebIDE companion listening on http://127.0.0.1:' + PORT);
   console.log('Root folder : ' + ROOT);
   console.log('Pairing token: ' + TOKEN);
-  if (ENABLE_SYS_TOOLS) console.log('System tools : ENABLED (--enable-sys-tools)');
+  if (ENABLE_SSH) console.log('Web SSH      : ENABLED' + (ENABLE_SYS_TOOLS ? ' (+ --enable-sys-tools)' : ' (--enable-ssh)'));
+  if (WEBIDE_URL) {
+    const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(`http://127.0.0.1:${PORT}`)}|${TOKEN}|ssh`;
+    console.log('Auto-pair URL: ' + pairUrl);
+    if (AUTO_OPEN) openBrowserUrl(pairUrl);
+  }
   console.log('In WebIDE: Command Palette → "Companion: Connect…" → paste the URL and token.');
   console.log('Stop with Ctrl+C. Nothing here is reachable from the network (loopback only).');
 });

@@ -22,7 +22,7 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'sys.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
@@ -30,7 +30,7 @@ for (const tf of toolJsFiles) {
   assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(src), `no eval/new Function in web/tools/${tf}`);
 }
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 41, 'toolbox manifest registers all 41 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 42, 'toolbox manifest registers all 42 Tier A + B tools');
 assert.ok(html.includes('<script src="/app.js"></script>'), 'index.html loads /app.js');
 assert.ok(html.includes('<link rel="stylesheet" href="/app.css">'), 'index.html loads /app.css');
 assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '')), 'index.html has no inline executable script');
@@ -139,6 +139,15 @@ try {
   }
   assert.equal((await f('/tools/tools.css')).status, 200, 'serves /tools/tools.css');
   assert.notEqual((await f('/tools/../bridge.mjs')).status, 200, 'tools traversal outside web/ is never served');
+  // Companion self-host & smart bootstrap installers
+  const compDl = await f('/companion/companion.mjs?dl=1');
+  assert.equal(compDl.status, 200, 'serves /companion/companion.mjs');
+  assert.ok((compDl.headers.get('content-disposition') || '').includes('webide-companion.mjs'), 'dl=1 sets attachment disposition');
+  const instSh = await (await f('/companion/install.sh')).text();
+  assert.ok(instSh.includes(`ORIGIN="${B}"`) && instSh.includes('have_node18'), 'install.sh fills origin and checks Node >= 18');
+  const instPs = await (await f('/companion/install.ps1')).text();
+  assert.ok(instPs.includes(`$Origin = '${B}'`) && instPs.includes('Get-Command node'), 'install.ps1 fills origin and checks Node');
+  assert.notEqual((await f('/companion/../bridge.mjs')).status, 200, 'companion traversal outside companion/ is never served');
   assert.notEqual((await f('/vendor/../bridge.mjs')).status, 200, 'static traversal outside web/ is never served');
   assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
@@ -334,8 +343,56 @@ try {
     const prx = await (await fetch(CSB + '/sys/http-proxy', { method: 'POST', headers: ch, body: JSON.stringify({ method: 'GET', url: B + '/health' }) })).json();
     assert.equal(prx.status, 200);
     assert.equal(prx.body, 'ok', '/sys/http-proxy proxies HTTP requests');
+    assert.equal(sysH.ssh, true, 'companion reports ssh: true when --enable-sys-tools passed');
+    const sshCfg = await (await fetch(CSB + '/sys/ssh/config', { headers: ch })).json();
+    assert.ok(Array.isArray(sshCfg.hosts), '/sys/ssh/config returns hosts array');
+    const sshKeys = await (await fetch(CSB + '/sys/ssh/keys', { headers: ch })).json();
+    assert.ok(Array.isArray(sshKeys.keys), '/sys/ssh/keys returns keys array');
+    // Verify WS /sys/ssh rejects flag-injection hostnames
+    const sshFlagErr = await new Promise((resolve, reject) => {
+      const key = Buffer.from('0123456789abcdef').toString('base64');
+      const rq = http.request({ host: '127.0.0.1', port: COMP_SYS_PORT, path: '/sys/ssh?token=' + CT, headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-key': key, 'sec-websocket-version': '13' } });
+      const timer = setTimeout(() => reject(new Error('ssh ws test timed out')), 5000);
+      rq.on('upgrade', (_res, socket) => {
+        let buf = Buffer.alloc(0), text = '';
+        const mask = Buffer.from([5, 6, 7, 8]);
+        const payload = Buffer.from(JSON.stringify({ t: 'connect', host: '-oProxyCommand=id', port: 22, user: 'root' }));
+        const head = Buffer.from([0x81, 0x80 | payload.length]);
+        socket.write(Buffer.concat([head, mask, Buffer.from(payload.map((b, i) => b ^ mask[i % 4]))]));
+        socket.on('data', chunk => {
+          buf = Buffer.concat([buf, chunk]);
+          for (;;) {
+            if (buf.length < 2) return;
+            const len = buf[1] & 0x7f;
+            if (buf.length < 2 + len) return;
+            const frame = buf.subarray(2, 2 + len); buf = buf.subarray(2 + len);
+            try { const m = JSON.parse(frame.toString('utf8')); if (m.t === 'o') text += m.d; } catch {}
+            if (text.includes('Invalid SSH host')) { clearTimeout(timer); socket.destroy(); resolve(text); return; }
+          }
+        });
+        socket.on('error', reject);
+      });
+      rq.on('error', reject);
+      rq.end();
+    });
+    assert.ok(sshFlagErr.includes('Invalid SSH host'), 'WS /sys/ssh blocks flag-injection hosts');
   } finally {
     sysCompProc.kill();
+  }
+
+  // Companion with --enable-ssh ONLY (without --enable-sys-tools)
+  const COMP_SSH_PORT = 47433, CSHB = `http://127.0.0.1:${COMP_SSH_PORT}`;
+  const sshOnlyProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_SSH_PORT), '--token', CT, '--enable-ssh'], { stdio: 'inherit' });
+  try {
+    await waitReady(CSHB);
+    const ch = { authorization: 'Bearer ' + CT };
+    const h = await (await fetch(CSHB + '/health')).json();
+    assert.equal(h.ssh, true, 'companion --enable-ssh reports ssh: true');
+    assert.equal(h.sysTools, false, 'companion --enable-ssh keeps sysTools: false');
+    assert.equal((await fetch(CSHB + '/sys/ssh/keys', { headers: ch })).status, 200, '--enable-ssh allows /sys/ssh/keys');
+    assert.equal((await fetch(CSHB + '/sys/metrics', { headers: ch })).status, 403, '--enable-ssh keeps /sys/metrics disabled');
+  } finally {
+    sshOnlyProc.kill();
     fs.rmSync(compRoot, { recursive: true, force: true });
   }
 

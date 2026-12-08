@@ -7,6 +7,7 @@
   const loadedModules = new Map();
   let currentToolId = null;
   let currentUnmount = null;
+  let renderSeq = 0;
   let sidebarFilter = '';
   let built = false;
 
@@ -15,6 +16,9 @@
     extra: '/tools/extra.js',
     media: '/tools/media.js',
     sys: '/tools/sys.js',
+  };
+  const TOOL_MODULE_PATHS = {
+    ssh: '/tools/ssh.js',
   };
 
   function isZh() {
@@ -101,17 +105,17 @@
     return false;
   }
 
-  function loadCategoryModule(cat) {
+  function loadCategoryModule(cat, toolId) {
     window.WebIDEToolModules = window.WebIDEToolModules || {};
-    if (loadedModules.has(cat)) return loadedModules.get(cat);
-    const src = MODULE_PATHS[cat];
-    if (!src) return Promise.reject(new Error('Unknown tool category: ' + cat));
+    const src = TOOL_MODULE_PATHS[toolId] || MODULE_PATHS[cat];
+    if (!src) return Promise.reject(new Error('Unknown tool module: ' + cat));
+    if (loadedModules.has(src)) return loadedModules.get(src);
     const p = (host?.loadJs ? host.loadJs(src) : new Promise((res, rej) => {
       const s = document.createElement('script');
       s.src = src; s.onload = res; s.onerror = () => rej(new Error('Failed to load ' + src));
       document.head.appendChild(s);
     }));
-    loadedModules.set(cat, p);
+    loadedModules.set(src, p);
     return p;
   }
 
@@ -251,6 +255,7 @@
   }
 
   async function renderActiveTool(id) {
+    const seq = ++renderSeq;
     const tool = TB.TOOL_MAP.get(id) || TB.TOOLS[0];
     currentToolId = tool.id;
     cleanupActive();
@@ -275,9 +280,20 @@
 
     if (edActs) {
       const btns = [];
+      const dlg = document.getElementById('tbdlg');
+      if (tool.id === 'ssh' && dlg) {
+        const wideBtn = el('button', 'tb-btn sec sm', dlg.classList.contains('wide') ? (zh ? '标准尺寸' : 'Normal') : (zh ? '⛶ 宽屏' : '⛶ Wide'));
+        wideBtn.type = 'button';
+        wideBtn.onclick = () => {
+          const on = dlg.classList.toggle('wide');
+          wideBtn.textContent = on ? (zh ? '标准尺寸' : 'Normal') : (zh ? '⛶ 宽屏' : '⛶ Wide');
+          window.dispatchEvent(new Event('resize'));
+        };
+        btns.push(wideBtn);
+      }
       if (tool.tier === 'B') {
         const comp = host?.getComp?.();
-        const ready = !!(comp && comp.sysTools);
+        const ready = tool.id === 'ssh' ? !!(comp && (comp.ssh || comp.sysTools)) : !!(comp && comp.sysTools);
         const compBtn = el('button', 'tb-btn sec sm', ready
           ? (zh ? '● Companion 已连接' : '● Companion Ready')
           : (zh ? '○ 连接 Companion' : '○ Connect Companion'));
@@ -320,8 +336,8 @@
     body.replaceChildren(el('div', 'tb-card', zh ? '正在加载工具模块…' : 'Loading tool module…'));
 
     try {
-      await loadCategoryModule(tool.cat);
-      if (currentToolId !== tool.id) return;
+      await loadCategoryModule(tool.cat, tool.id);
+      if (seq !== renderSeq || currentToolId !== tool.id) return;
       const registry = window.WebIDEToolModules || {};
       const mount = registry[tool.id];
       if (typeof mount !== 'function') {
@@ -340,10 +356,10 @@
         formatBytes,
         renderCompanionGate,
         openTool: open,
-        onUnmount: (fn) => { currentUnmount = fn; },
+        onUnmount: (fn) => { if (seq === renderSeq) currentUnmount = fn; },
       };
       const ret = await mount(body, ctx);
-      if (typeof ret === 'function' && currentToolId === tool.id) currentUnmount = ret;
+      if (typeof ret === 'function' && seq === renderSeq && currentToolId === tool.id) currentUnmount = ret;
     } catch (e) {
       if (currentToolId === tool.id) {
         body.replaceChildren(el('div', 'tb-card', `Error: ${e.message}`));

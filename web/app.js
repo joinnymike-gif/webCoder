@@ -283,6 +283,15 @@ function lightDismiss(d, closeFn) {
 // The token arrives in the URL fragment (when launched remotely) or via same-origin /session (when opened directly).
 let token = sessionStorage.token;
 if (location.hash.startsWith('#token=')) { token = location.hash.slice(7); sessionStorage.token = token; history.replaceState(null, '', location.pathname); }
+let pendingCompHash = null;
+if (location.hash.startsWith('#comp=')) {
+  const rawComp = location.hash.slice(6);
+  history.replaceState(null, '', location.pathname + location.search);
+  const parts = rawComp.split('|');
+  if (parts.length >= 2) {
+    try { pendingCompHash = { base: decodeURIComponent(parts[0]), token: parts[1], toolId: parts[2] || '' }; } catch {}
+  }
+}
 let tokenReq = null;
 function ensureToken() {
   return (tokenReq ??= fetch('/session', { method: 'POST' })
@@ -1948,27 +1957,43 @@ async function compFetch(pathname, opts = {}) {
   return r;
 }
 const compApi = async (pathname, opts) => (await compFetch(pathname, opts)).json();
-async function compConnect() {
-  const urlIn = window.prompt('Companion URL (run `node companion/companion.mjs --root <folder>` locally first):', comp?.base || 'http://127.0.0.1:47399');
-  if (!urlIn) return;
-  const base = urlIn.trim().replace(/\/$/, '');
-  if (!COMP_URL_RE.test(base)) return toast('Companion URL must be a loopback address (127.0.0.1 or localhost).', 'warn');
-  const token = window.prompt('Companion pairing token (printed by the companion at startup):', comp?.token || '');
-  if (!token) return;
+async function compConnectWith(urlIn, tokenIn) {
+  const base = String(urlIn || '').trim().replace(/\/$/, '');
+  const tk = String(tokenIn || '').trim();
+  if (!COMP_URL_RE.test(base)) {
+    const msg = 'Companion URL must be a loopback address (127.0.0.1 or localhost).';
+    toast(msg, 'warn');
+    return { ok: false, error: msg };
+  }
+  if (!tk) return { ok: false, error: 'Pairing token required.' };
   const prev = comp;
-  comp = { base, token: token.trim() };
+  comp = { base, token: tk };
   try {
     const health = await (await fetch(base + '/health')).json();
     if (!health?.ok) throw new Error('Unexpected companion health response.');
-    await compApi('/fs/list?path=');
-    comp.pty = !!health.pty; comp.agent = !!health.agent; comp.sysTools = !!health.sysTools; comp.platform = health.platform || ''; comp.root = health.root || '';
+    if (health.ssh || health.sysTools) await compApi('/sys/ssh/keys');
+    else await compApi('/fs/list?path=');
+    comp.pty = !!health.pty; comp.agent = !!health.agent;
+    comp.sysTools = !!health.sysTools;
+    comp.ssh = !!(health.ssh || health.sysTools);
+    comp.native = !!health.native;
+    comp.platform = health.platform || ''; comp.root = health.root || '';
     try { sessionStorage.setItem('webideCompUrl', base); sessionStorage.setItem('webideCompToken', comp.token); } catch {}
-    toast(`Companion connected at ${base}${comp.pty ? ' (PTY)' : ' (pipe mode)'}${comp.sysTools ? ' · SysTools' : ''}.`);
+    toast(`Companion connected at ${base}${comp.native ? ' (native)' : comp.pty ? ' (PTY)' : ''}${comp.ssh ? ' · SSH' : ''}${comp.sysTools ? ' · SysTools' : ''}.`);
     window.dispatchEvent(new CustomEvent('webide:comp', { detail: comp }));
+    return { ok: true, comp };
   } catch (e) {
     comp = prev;
     toast(`Companion connection failed: ${e.message}`, 'warn');
+    return { ok: false, error: e.message };
   }
+}
+async function compConnect() {
+  const urlIn = window.prompt('Companion URL (run `node companion/companion.mjs --root <folder>` locally first):', comp?.base || 'http://127.0.0.1:47399');
+  if (!urlIn) return;
+  const token = window.prompt('Companion pairing token (printed by the companion at startup):', comp?.token || '');
+  if (!token) return;
+  return compConnectWith(urlIn, token);
 }
 function compDisconnect() {
   for (const x of [...terms]) if (x.kind === 'comp') dropTerm(x);
@@ -5252,13 +5277,24 @@ function startMonaco() {
 if (window.require) startMonaco(); else addEventListener('DOMContentLoaded', startMonaco, { once: true });
 
 // Narrow host bridge for lazy-loaded Developer Toolbox modules (web/tools/*)
+function loadCss(href) {
+  if (document.querySelector(`link[rel="stylesheet"][href="${CSS.escape(href)}"]`)) return Promise.resolve();
+  return new Promise((res) => {
+    const l = document.createElement('link');
+    l.rel = 'stylesheet'; l.href = href;
+    l.onload = res; l.onerror = res;
+    document.head.appendChild(l);
+  });
+}
 window.webideHost = {
   getLang: () => LANG,
   toast,
   loadJs,
+  loadCss,
   lightDismiss,
   getComp: () => comp,
   compConnect,
+  compConnectWith,
   compDisconnect,
   compFetch,
   compApi,
@@ -5310,3 +5346,16 @@ window.webideHost = {
   },
   getMonaco: () => window.monaco || null,
 };
+if (pendingCompHash) {
+  const { base, token: cTok, toolId } = pendingCompHash;
+  pendingCompHash = null;
+  compConnectWith(base, cTok).then((r) => {
+    if (r?.ok && toolId) {
+      const openWhenReady = (tries = 0) => {
+        if (window.WebIDEToolbox?.open) window.WebIDEToolbox.open(toolId);
+        else if (tries < 40) setTimeout(() => openWhenReady(tries + 1), 100);
+      };
+      openWhenReady();
+    }
+  });
+}
