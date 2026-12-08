@@ -124,6 +124,10 @@
     <div id="ext-msg" class="sr-msg" hidden></div>
     <div id="ext-list" class="ext-list"></div>
    </div>
+   <div id="view-tools" class="view" hidden data-i18n-skip>
+    <div class="ptitle"><span id="tb-side-title">Developer Toolbox</span><span class="sp"></span></div>
+    <div class="tb-side-wrap" id="tb-side-wrap"></div>
+   </div>
   </aside>
   <div class="sash" id="sash-side"></div>
 
@@ -132,6 +136,7 @@
     <div id="crumbs"></div>
     <div id="edwrap">
       <div id="ed"></div>
+      <div id="tool-views" hidden data-i18n-skip></div>
       <div id="empty"><div class="wm"><span class="codicon codicon-code logo"></span><dl id="keys"></dl><div class="mob-empty-acts mob-only"><button class="btn" id="empty-browse">Browse Files</button><button class="btn sec" id="empty-quick">Quick Find File</button></div></div></div>
       <div id="home" hidden>
         <div class="home-in">
@@ -263,7 +268,6 @@
     <div class="gd-foot" id="edlg-acts"></div>
   </div>
 </dialog>
-<dialog id="tbdlg" class="tb-dlg" closedby="any" aria-labelledby="tbdlg-title" data-i18n-skip></dialog>
 <div id="toasts"></div>
 
 <!-- xterm.js loads lazily when Terminal is opened so initial IDE boot never blocks on it -->

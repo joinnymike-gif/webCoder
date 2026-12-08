@@ -1,15 +1,13 @@
-/* WebIDE Developer Toolbox — Modal Dialog Shell & Shared Toolkit */
+/* WebIDE Developer Toolbox — Multi-Tab Pane Manager & Sidebar Shell */
 (function () {
   'use strict';
 
   const TB = window.WebIDEToolbox;
   const host = window.webideHost;
   const loadedModules = new Map();
-  let currentToolId = null;
-  let currentUnmount = null;
-  let renderSeq = 0;
+  const paneStates = new Map(); // toolId -> { tool, pane, head, body, seq, unmount }
   let sidebarFilter = '';
-  let built = false;
+  let sidebarBuilt = false;
 
   const MODULE_PATHS = {
     dev: '/tools/dev.js',
@@ -68,7 +66,7 @@
     return (n / 1073741824).toFixed(2) + ' GB';
   }
 
-  function renderCompanionGate(container, { toolNameZh, toolNameEn } = {}) {
+  function renderCompanionGate(container, { toolNameZh, toolNameEn, toolId } = {}) {
     const zh = isZh();
     const comp = host?.getComp?.();
     if (comp && comp.sysTools) return true;
@@ -97,7 +95,8 @@
     connBtn.type = 'button';
     connBtn.onclick = async () => {
       await host?.compConnect?.();
-      if (currentToolId) renderActiveTool(currentToolId);
+      const targetId = toolId || host?.getActiveToolId?.();
+      if (targetId) open(targetId, { reload: true });
     };
     row.append(copyBtn, connBtn);
     card.append(title, desc, pre, row);
@@ -119,225 +118,155 @@
     return p;
   }
 
-  function buildDialog() {
-    if (built) return;
-    built = true;
-    const dlg = document.getElementById('tbdlg');
-    if (!dlg) return;
+  function ensureSidebarDom() {
+    const wrap = document.getElementById('tb-side-wrap');
+    if (!wrap) return false;
+    if (sidebarBuilt && document.getElementById('tb-nav')) return true;
+    sidebarBuilt = true;
 
-    // Modern Web Guidance light-dismiss fallback for browsers without closedby="any" (e.g. Safari)
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
-      if (host?.lightDismiss) {
-        host.lightDismiss(dlg, () => closeDialog());
-      } else {
-        dlg.addEventListener('click', (e) => {
-          if (e.target !== dlg) return;
-          const r = dlg.getBoundingClientRect();
-          if (e.clientY >= r.top && e.clientY <= r.bottom && e.clientX >= r.left && e.clientX <= r.right) return;
-          closeDialog();
-        });
-      }
-    }
-    dlg.addEventListener('close', () => cleanupActive());
-
-    const wrap = el('div', 'tb-wrap');
-
-    // Left sidebar
-    const side = el('aside', 'tb-side');
     const sideHead = el('div', 'tb-side-head');
-    const brand = el('div', 'tb-side-brand');
-    brand.id = 'tbdlg-brand';
     const sbox = el('div', 'tb-side-search');
     const sinp = el('input');
     sinp.id = 'tb-side-q';
     sinp.type = 'search';
+    sinp.value = sidebarFilter;
     sinp.addEventListener('input', () => { sidebarFilter = sinp.value; renderSidebar(); });
     sbox.append(el('span', '', '🔍'), sinp);
-    sideHead.append(brand, sbox);
+    sideHead.append(sbox);
 
     const nav = el('nav', 'tb-nav');
     nav.id = 'tb-nav';
-    side.append(sideHead, nav);
-
-    // Main pane
-    const main = el('div', 'tb-main');
-    const head = el('div', 'tb-head');
-    const headIc = el('div', 'tb-head-ic');
-    headIc.id = 'tbdlg-ic';
-    const titleBox = el('div');
-    const hTitle = el('h2', 'tb-head-title');
-    hTitle.id = 'tbdlg-title';
-    const hSub = el('div', 'tb-head-sub');
-    hSub.id = 'tbdlg-sub';
-    titleBox.append(hTitle, hSub);
-
-    const mobSel = el('select', 'tb-sel tb-mob-sel');
-    mobSel.id = 'tb-mob-sel';
-    mobSel.addEventListener('change', () => open(mobSel.value));
-
-    const sp = el('span', 'sp');
-    const edActions = el('div', 'tb-row');
-    edActions.id = 'tb-ed-acts';
-
-    const closeBtn = el('button', 'tb-btn sec sm', '✕');
-    closeBtn.type = 'button';
-    closeBtn.id = 'tbdlg-close';
-    closeBtn.addEventListener('click', closeDialog);
-
-    head.append(headIc, titleBox, mobSel, sp, edActions, closeBtn);
-
-    const body = el('div', 'tb-body');
-    body.id = 'tb-body';
-
-    main.append(head, body);
-    wrap.append(side, main);
-    dlg.replaceChildren(wrap);
+    wrap.replaceChildren(sideHead, nav);
+    return true;
   }
 
-  function closeDialog() {
-    cleanupActive();
-    const dlg = document.getElementById('tbdlg');
-    if (dlg?.open) dlg.close();
-  }
-
-  function cleanupActive() {
-    if (typeof currentUnmount === 'function') {
-      try { currentUnmount(); } catch {}
-    }
-    currentUnmount = null;
+  function makeNavItem(t, zh, activeId, openSet) {
+    const b = el('button', 'tb-nav-item' + (t.id === activeId ? ' on' : ''));
+    b.type = 'button';
+    b.dataset.toolId = t.id;
+    b.title = zh ? `${t.zh} — ${t.descZh}` : `${t.en} — ${t.descEn}`;
+    b.append(el('span', 'tb-nav-ic', t.icon), el('span', 'tb-nav-lbl', zh ? t.zh : t.en));
+    if (openSet.has(t.id)) b.append(el('span', 'tb-nav-dot'));
+    if (t.tier === 'B') b.append(el('span', 'tb-nav-tag', zh ? '本机' : 'Sys'));
+    b.addEventListener('click', () => open(t.id));
+    return b;
   }
 
   function renderSidebar() {
+    if (!ensureSidebarDom()) return;
     const zh = isZh();
-    const brand = document.getElementById('tbdlg-brand');
+    const titleEl = document.getElementById('tb-side-title');
     const sinp = document.getElementById('tb-side-q');
     const nav = document.getElementById('tb-nav');
-    const mobSel = document.getElementById('tb-mob-sel');
     if (!nav) return;
 
-    if (brand) brand.textContent = zh ? `🛠 开发者工具箱 (${TB.TOOLS.length})` : `🛠 Developer Toolbox (${TB.TOOLS.length})`;
+    if (titleEl) titleEl.textContent = zh ? `开发者工具箱 (${TB.TOOLS.length})` : `Developer Toolbox (${TB.TOOLS.length})`;
     if (sinp) sinp.placeholder = zh ? '筛选工具…' : 'Filter tools…';
 
+    const activeId = host?.getActiveToolId?.() || null;
+    const openSet = new Set(host?.getOpenToolIds?.() || []);
     const q = sidebarFilter.trim().toLowerCase();
     const nodes = [];
 
     if (!q) {
       nodes.push(el('div', 'tb-nav-sec', zh ? '常用 Top 5' : 'Top 5 Used'));
-      for (const t of TB.getTopTools(5)) nodes.push(makeNavItem(t, zh));
+      for (const t of TB.getTopTools(5)) nodes.push(makeNavItem(t, zh, activeId, openSet));
     }
 
     for (const cat of TB.CATEGORIES.slice(1)) {
       const list = TB.TOOLS.filter(t => t.cat === cat.id && (!q || `${t.id} ${t.zh} ${t.en} ${t.kw}`.toLowerCase().includes(q)));
       if (!list.length) continue;
       nodes.push(el('div', 'tb-nav-sec', `${zh ? cat.zh : cat.en} (${list.length})`));
-      for (const t of list) nodes.push(makeNavItem(t, zh));
+      for (const t of list) nodes.push(makeNavItem(t, zh, activeId, openSet));
     }
     nav.replaceChildren(...nodes);
-
-    if (mobSel) {
-      mobSel.replaceChildren(...TB.TOOLS.map(t => {
-        const o = el('option', '', zh ? t.zh : t.en);
-        o.value = t.id;
-        o.selected = t.id === currentToolId;
-        return o;
-      }));
-    }
   }
 
-  function makeNavItem(t, zh) {
-    const b = el('button', 'tb-nav-item' + (t.id === currentToolId ? ' on' : ''));
-    b.type = 'button';
-    b.dataset.toolId = t.id;
-    b.append(el('span', 'tb-nav-ic', t.icon), el('span', 'tb-nav-lbl', zh ? t.zh : t.en));
-    if (t.tier === 'B') b.append(el('span', 'tb-nav-tag', zh ? '本机' : 'Sys'));
-    b.addEventListener('click', () => open(t.id));
-    return b;
-  }
-
-  async function renderActiveTool(id) {
-    const seq = ++renderSeq;
-    const tool = TB.TOOL_MAP.get(id) || TB.TOOLS[0];
-    currentToolId = tool.id;
-    cleanupActive();
-
+  function renderPaneHeader(state) {
+    const { tool, head, body } = state;
     const zh = isZh();
-    const ic = document.getElementById('tbdlg-ic');
-    const title = document.getElementById('tbdlg-title');
-    const sub = document.getElementById('tbdlg-sub');
-    const edActs = document.getElementById('tb-ed-acts');
-    const body = document.getElementById('tb-body');
-    const closeBtn = document.getElementById('tbdlg-close');
 
-    if (ic) {
-      ic.textContent = tool.icon;
-      ic.style.setProperty('--tb-c', tool.color);
+    const headIc = el('div', 'tb-head-ic', tool.icon);
+    headIc.style.setProperty('--tb-c', tool.color);
+
+    const titleBox = el('div');
+    const hTitle = el('h2', 'tb-head-title', zh ? tool.zh : tool.en);
+    const hSub = el('div', 'tb-head-sub', zh ? tool.descZh : tool.descEn);
+    titleBox.append(hTitle, hSub);
+
+    const edActions = el('div', 'tb-row');
+    const btns = [];
+    if (tool.tier === 'B') {
+      const comp = host?.getComp?.();
+      const ready = tool.id === 'ssh' ? !!(comp && (comp.ssh || comp.sysTools)) : !!(comp && comp.sysTools);
+      const compBtn = el('button', 'tb-btn sec sm', ready
+        ? (zh ? '● Companion 已连接' : '● Companion Ready')
+        : (zh ? '○ 连接 Companion' : '○ Connect Companion'));
+      compBtn.type = 'button';
+      if (ready) {
+        compBtn.style.borderColor = '#34d39955';
+        compBtn.style.color = '#6ee7b7';
+      }
+      compBtn.onclick = async () => {
+        await host?.compConnect?.();
+        open(tool.id, { reload: true });
+      };
+      btns.push(compBtn);
     }
-    if (title) title.textContent = zh ? tool.zh : tool.en;
-    if (sub) sub.textContent = zh ? tool.descZh : tool.descEn;
-    if (closeBtn) closeBtn.textContent = zh ? '关闭' : 'Close';
-
-    renderSidebar();
-
-    if (edActs) {
-      const btns = [];
-      const dlg = document.getElementById('tbdlg');
-      if (tool.id === 'ssh' && dlg) {
-        const wideBtn = el('button', 'tb-btn sec sm', dlg.classList.contains('wide') ? (zh ? '标准尺寸' : 'Normal') : (zh ? '⛶ 宽屏' : '⛶ Wide'));
-        wideBtn.type = 'button';
-        wideBtn.onclick = () => {
-          const on = dlg.classList.toggle('wide');
-          wideBtn.textContent = on ? (zh ? '标准尺寸' : 'Normal') : (zh ? '⛶ 宽屏' : '⛶ Wide');
-          window.dispatchEvent(new Event('resize'));
-        };
-        btns.push(wideBtn);
-      }
-      if (tool.tier === 'B') {
-        const comp = host?.getComp?.();
-        const ready = tool.id === 'ssh' ? !!(comp && (comp.ssh || comp.sysTools)) : !!(comp && comp.sysTools);
-        const compBtn = el('button', 'tb-btn sec sm', ready
-          ? (zh ? '● Companion 已连接' : '● Companion Ready')
-          : (zh ? '○ 连接 Companion' : '○ Connect Companion'));
-        compBtn.type = 'button';
-        if (ready) {
-          compBtn.style.borderColor = '#34d39955';
-          compBtn.style.color = '#6ee7b7';
-        }
-        compBtn.onclick = async () => {
-          await host?.compConnect?.();
-          if (currentToolId) renderActiveTool(currentToolId);
-        };
-        btns.push(compBtn);
-      }
-      if (tool.textIO && host?.hasEditor?.()) {
-        const pullBtn = el('button', 'tb-btn sec sm', zh ? '↙ 从编辑器读取' : '↙ From Editor');
-        pullBtn.type = 'button';
-        pullBtn.onclick = () => {
-          const txt = host.getEditorText();
-          const ta = body?.querySelector('textarea[data-io="in"]') || body?.querySelector('textarea');
-          if (!ta) return;
-          ta.value = txt;
-          ta.dispatchEvent(new Event('input', { bubbles: true }));
-          host.toast?.(zh ? '已导入编辑器内容' : 'Loaded from editor');
-        };
-        const pushBtn = el('button', 'tb-btn sec sm', zh ? '↗ 写入编辑器' : '↗ To Editor');
-        pushBtn.type = 'button';
-        pushBtn.onclick = () => {
-          const outEl = body?.querySelector('[data-io="out"]');
-          const txt = outEl ? ('value' in outEl ? outEl.value : outEl.textContent) : '';
-          if (!txt) return host.toast?.(zh ? '当前无输出内容' : 'No output to send', 'warn');
-          if (host.sendToEditor(txt)) host.toast?.(zh ? '已写入当前编辑器' : 'Sent to editor');
-        };
-        btns.push(pullBtn, pushBtn);
-      }
-      edActs.replaceChildren(...btns);
+    if (tool.textIO && host?.hasEditor?.()) {
+      const pullBtn = el('button', 'tb-btn sec sm', zh ? '↙ 从编辑器读取' : '↙ From Editor');
+      pullBtn.type = 'button';
+      pullBtn.onclick = () => {
+        const txt = host.getEditorText();
+        const ta = body?.querySelector('textarea[data-io="in"]') || body?.querySelector('textarea');
+        if (!ta) return;
+        ta.value = txt;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+        host.toast?.(zh ? '已导入编辑器内容' : 'Loaded from editor');
+      };
+      const pushBtn = el('button', 'tb-btn sec sm', zh ? '↗ 写入编辑器' : '↗ To Editor');
+      pushBtn.type = 'button';
+      pushBtn.onclick = () => {
+        const outEl = body?.querySelector('[data-io="out"]');
+        const txt = outEl ? ('value' in outEl ? outEl.value : outEl.textContent) : '';
+        if (!txt) return host.toast?.(zh ? '当前无输出内容' : 'No output to send', 'warn');
+        if (host.sendToEditor(txt)) host.toast?.(zh ? '已写入当前编辑器' : 'Sent to editor');
+      };
+      btns.push(pullBtn, pushBtn);
     }
+    edActions.replaceChildren(...btns);
 
-    if (!body) return;
+    head.replaceChildren(headIc, titleBox, el('span', 'sp'), edActions);
+  }
+
+  async function mountToolInPane(state) {
+    const { tool, body } = state;
+    const seq = ++state.seq;
+    const zh = isZh();
+
+    if (typeof state.unmount === 'function') {
+      try { state.unmount(); } catch {}
+    }
+    state.unmount = null;
+
+    host?.setToolTabUnmount?.(tool.id, () => {
+      const s = paneStates.get(tool.id);
+      if (!s) return;
+      s.seq++;
+      if (typeof s.unmount === 'function') {
+        try { s.unmount(); } catch {}
+      }
+      s.unmount = null;
+      paneStates.delete(tool.id);
+      setTimeout(renderSidebar, 0);
+    });
+
+    body.className = tool.id === 'ssh' ? 'tb-body tb-body-full' : 'tb-body';
     body.replaceChildren(el('div', 'tb-card', zh ? '正在加载工具模块…' : 'Loading tool module…'));
 
     try {
       await loadCategoryModule(tool.cat, tool.id);
-      if (seq !== renderSeq || currentToolId !== tool.id) return;
+      if (seq !== state.seq || !paneStates.has(tool.id)) return;
       const registry = window.WebIDEToolModules || {};
       const mount = registry[tool.id];
       if (typeof mount !== 'function') {
@@ -354,38 +283,73 @@
         copyText,
         downloadBlob,
         formatBytes,
-        renderCompanionGate,
-        openTool: open,
-        onUnmount: (fn) => { if (seq === renderSeq) currentUnmount = fn; },
+        renderCompanionGate: (c, o) => renderCompanionGate(c, { toolId: tool.id, ...o }),
+        openTool: (targetId, opts) => open(targetId, opts),
+        reload: () => open(tool.id, { reload: true }),
+        onUnmount: (fn) => { if (seq === state.seq && paneStates.has(tool.id)) state.unmount = fn; },
       };
       const ret = await mount(body, ctx);
-      if (typeof ret === 'function' && seq === renderSeq && currentToolId === tool.id) currentUnmount = ret;
+      if (typeof ret === 'function' && seq === state.seq && paneStates.has(tool.id)) state.unmount = ret;
     } catch (e) {
-      if (currentToolId === tool.id) {
+      if (seq === state.seq && paneStates.has(tool.id)) {
         body.replaceChildren(el('div', 'tb-card', `Error: ${e.message}`));
       }
     }
   }
 
-  async function open(id) {
-    buildDialog();
-    const dlg = document.getElementById('tbdlg');
-    if (!dlg) return;
-    const targetId = id && TB.TOOL_MAP.has(id) ? id : TB.getTopTools(1)[0].id;
-    if (dlg.open && id && TB.TOOL_MAP.has(id) && currentToolId !== targetId) {
-      TB.recordUsage(targetId);
+  async function open(id, { reload = false } = {}) {
+    if (!id) {
+      host?.openToolsSidebar?.();
+      renderSidebar();
+      return;
     }
-    if (!dlg.open) dlg.showModal();
-    await renderActiveTool(targetId);
+    const tool = TB.TOOL_MAP.get(id) || TB.getTopTools(1)[0];
+    const res = await host?.openToolTab?.(tool, { reload });
+    if (!res?.pane) return;
+
+    let state = paneStates.get(tool.id);
+    let needMount = false;
+    if (!state || state.pane !== res.pane) {
+      const head = el('div', 'tb-head');
+      const body = el('div', tool.id === 'ssh' ? 'tb-body tb-body-full' : 'tb-body');
+      res.pane.replaceChildren(head, body);
+      state = { tool, pane: res.pane, head, body, seq: 0, unmount: null };
+      paneStates.set(tool.id, state);
+      needMount = true;
+    } else {
+      state.tool = tool;
+    }
+
+    renderPaneHeader(state);
+    renderSidebar();
+    if (res.created || reload || needMount) {
+      await mountToolInPane(state);
+    }
   }
 
-  window.addEventListener('webide:lang', () => {
-    const dlg = document.getElementById('tbdlg');
-    if (dlg?.open && currentToolId) renderActiveTool(currentToolId);
+  window.addEventListener('webide:tool-active', (e) => {
+    renderSidebar();
+    const tid = e?.detail?.toolId;
+    if (tid && paneStates.has(tid)) renderPaneHeader(paneStates.get(tid));
   });
+
+  window.addEventListener('webide:lang', () => {
+    renderSidebar();
+    host?.refreshTabs?.();
+    for (const state of paneStates.values()) {
+      renderPaneHeader(state);
+      if (state.tool.id !== 'ssh') mountToolInPane(state);
+    }
+  });
+
   window.addEventListener('webide:comp', () => {
-    const dlg = document.getElementById('tbdlg');
-    if (dlg?.open && currentToolId) renderActiveTool(currentToolId);
+    renderSidebar();
+    for (const state of paneStates.values()) {
+      if (state.tool.tier === 'B') {
+        renderPaneHeader(state);
+        mountToolInPane(state);
+      }
+    }
   });
 
   window.WebIDEToolkit = {
@@ -396,5 +360,9 @@
     isZh,
     renderCompanionGate,
   };
-  window.WebIDEToolboxShell = { open, close: closeDialog };
+  window.WebIDEToolboxShell = {
+    open,
+    renderSidebar,
+    close: (id) => (id ? host?.closeToolTab?.(id) : undefined),
+  };
 })();

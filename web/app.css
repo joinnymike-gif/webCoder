@@ -262,6 +262,7 @@
   #main { display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
   #tabs { height: 35px; flex: none; display: flex; background: var(--side); overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px var(--border); }
   .tab { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 12px; flex: none; border-right: 1px solid var(--border); color: var(--dim); cursor: pointer; position: relative; user-select: none; }
+  .tab-tool-ic { width: 16px; height: 16px; border-radius: 4px; display: inline-grid; place-items: center; font-size: 11px; flex: none; background: color-mix(in srgb, var(--tb-c, #6366f1) 18%, transparent); color: var(--tb-c, #a5b4fc); }
   .tab:hover { color: var(--fg); }
   .tab.on { background: var(--bg); color: var(--strong); }
   .tab.on::before { content: ''; position: absolute; inset: 0 0 auto; height: 2px; background: var(--grad); }
@@ -310,7 +311,11 @@
   #termbody { flex: 1; min-height: 0; position: relative; }
   #termbody > div { position: absolute; inset: 0 8px 4px 20px; }
   #termbody .xterm-viewport { scrollbar-width: thin; }
-  #ed { position: absolute; inset: 0; }
+  #ed { position: absolute; inset: 0; z-index: 1; }
+  #tool-views { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: #09090f; }
+  #tool-views[hidden] { display: none; }
+  #edwrap.tool-on #ed, #edwrap.tool-on #mdpv { visibility: hidden; pointer-events: none; }
+  #view-tools .tb-side-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   #edwrap.mdpv #ed { right: 50%; }
   #mdpv { position: absolute; top: 0; right: 0; width: 50%; height: 100%; border: 0; border-left: 1px solid var(--border); background: var(--bg); display: none; }
   #edwrap.mdpv #mdpv { display: block; }
@@ -377,9 +382,6 @@
   .home-tb-cat { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--border); background: #ffffff06; color: var(--dim); font-size: 11.5px; }
   .home-tb-cat:hover { background: #ffffff12; color: var(--fg); }
   .home-tb-cat.on { background: #6366f128; border-color: #6366f177; color: #fff; }
-  dialog.tb-dlg { margin: auto; padding: 0; width: min(1080px, 95vw); height: min(760px, 90dvh); max-width: none; max-height: none; background: #0b0b11; color: var(--fg); border: 1px solid var(--widget-border); border-radius: 14px; box-shadow: 0 24px 70px #000000cc; overflow: hidden; }
-  dialog.tb-dlg:modal { overscroll-behavior: contain; display: flex; flex-direction: column; }
-  dialog.tb-dlg::backdrop { background: #0000007a; backdrop-filter: blur(4px); overflow: hidden; overscroll-behavior: contain; }
   noscript p { max-width: 640px; margin: 40px auto; padding: 0 20px; font-size: 15px; line-height: 1.6; }
   #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); background: var(--bg); }
   /* Monaco's codicon rule (.codicon[class*='codicon-'], loaded later) sets a 16px font; re-assert our sizes with higher specificity. */
@@ -555,7 +557,6 @@
     .home-btn { width: 100%; max-width: 280px; height: 46px; }
     .home-keys, #empty .wm dl { display: none; }
     .home-tb-grid.top5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    dialog.tb-dlg { width: 100vw; height: 94dvh; border-radius: 14px 14px 0 0; margin-bottom: 0; }
     #empty .wm .logo[class*='codicon-'] { font-size: 84px; }
     #toasts { left: 10px; right: 10px; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
     .toast { max-width: none; width: 100%; }

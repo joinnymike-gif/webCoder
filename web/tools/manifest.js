@@ -392,12 +392,25 @@
     });
   }
 
-  async function openTool(id) {
-    const targetId = id && TOOL_MAP.has(id) ? id : getTopTools(1)[0].id;
-    if (id && TOOL_MAP.has(id)) recordUsage(id);
+  async function ensureSidebar() {
     try {
       const shell = await ensureShell();
-      await shell.open(targetId);
+      shell.renderSidebar();
+    } catch (e) {
+      window.webideHost?.toast?.(`Toolbox load failed: ${e.message}`, 'error');
+    }
+  }
+
+  async function openTool(id, opts = {}) {
+    if (!id) {
+      window.webideHost?.openToolsSidebar?.();
+      return ensureSidebar();
+    }
+    const targetId = TOOL_MAP.has(id) ? id : getTopTools(1)[0].id;
+    recordUsage(targetId);
+    try {
+      const shell = await ensureShell();
+      await shell.open(targetId, opts);
     } catch (e) {
       window.webideHost?.toast?.(`Toolbox load failed: ${e.message}`, 'error');
     }
@@ -433,12 +446,18 @@
     renderHomeToolbox,
     setExpanded,
     isExpanded: () => expanded,
+    ensureSidebar,
     open: openTool,
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', renderHomeToolbox, { once: true });
-  } else {
+  function bootHomeAndSidebar() {
     renderHomeToolbox();
+    const vt = document.getElementById('view-tools');
+    if (vt && !vt.hidden) ensureSidebar();
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootHomeAndSidebar, { once: true });
+  } else {
+    bootHomeAndSidebar();
   }
 })();

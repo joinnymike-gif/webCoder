@@ -261,7 +261,7 @@ function setLang(l) {
   try { localStorage.webideLang = LANG; } catch { /* storage unavailable */ }
   applyLang();
   // Views that bake t() into their data rather than DOM text
-  renderProjectBar(); renderCrumbs(); renderGit();
+  renderProjectBar(); renderTabs(); renderCrumbs(); renderGit();
   window.dispatchEvent(new CustomEvent('webide:lang', { detail: LANG }));
   if ($('#qo').open) qoRender();
 }
@@ -349,7 +349,7 @@ function edLayoutOpts(mob = isMobileUI()) {
 const diffLayoutOpts = (mob = isMobileUI()) => ({ ...edLayoutOpts(mob), renderSideBySide: !mob, renderOverviewRuler: !mob, useInlineViewWhenSpaceIsLimited: true });
 function applyEdMode() {
   if (!editor) return;
-  const hasFile = !!(active && tabs.has(active)), ro = !hasFile || (isMobileUI() && !mobEdit);
+  const hasFile = !!(active && tabs.has(active) && !isToolEntry(tabs.get(active))), ro = !hasFile || (isMobileUI() && !mobEdit);
   editor.updateOptions({ readOnly: ro, domReadOnly: ro && isMobileUI() });
 }
 const prefs = { sideW: 260, chatW: 340, side: true, chat: false, view: 'explorer', wrap: false, termH: 260 };
@@ -378,10 +378,12 @@ function layout() {
     $('#view-search').hidden = activeView !== 'search';
     $('#view-git').hidden = activeView !== 'git';
     $('#view-ext').hidden = true;
+    $('#view-tools').hidden = activeView !== 'tools';
     $('#act-files').classList.toggle('on', sideOn && activeView === 'explorer');
     $('#act-search').classList.toggle('on', sideOn && activeView === 'search');
     $('#act-git').classList.toggle('on', sideOn && activeView === 'git');
     $('#act-ext').classList.remove('on');
+    $('#act-tools').classList.toggle('on', sideOn && activeView === 'tools');
     $('#act-chat').classList.remove('on');
     const maxMobPanel = Math.max(100, Math.floor((innerHeight - 96) * 0.45));
     $('#panel').style.height = Math.max(100, Math.min(prefs.termH, maxMobPanel)) + 'px';
@@ -404,10 +406,12 @@ function layout() {
     $('#view-search').hidden = activeView !== 'search';
     $('#view-git').hidden = activeView !== 'git';
     $('#view-ext').hidden = activeView !== 'ext';
+    $('#view-tools').hidden = activeView !== 'tools';
     $('#act-files').classList.toggle('on', sideOn && activeView === 'explorer');
     $('#act-search').classList.toggle('on', sideOn && activeView === 'search');
     $('#act-git').classList.toggle('on', sideOn && activeView === 'git');
     $('#act-ext').classList.toggle('on', sideOn && activeView === 'ext');
+    $('#act-tools').classList.toggle('on', sideOn && activeView === 'tools');
     $('#act-chat').classList.toggle('on', chatOn);
     $('#panel').style.height = Math.max(100, Math.min(prefs.termH, innerHeight - 22 - 35 - 120)) + 'px'; // the editor keeps ~120px
   }
@@ -478,8 +482,14 @@ function showHome(on) {
   $('#act-home').classList.toggle('on', homeOn);
   renderProjectBar();
 }
+function openToolsView() {
+  showView('tools');
+  Promise.resolve(window.WebIDEToolbox?.ensureSidebar?.()).then(() => {
+    document.getElementById('tb-side-q')?.focus();
+  });
+}
 $('#mob-backdrop').onclick = () => { if (mobDrawer) { mobDrawer = false; layout(); } };
-$('#act-home').onclick = () => showHome(root ? !homeOn : true);
+$('#act-home').onclick = () => showHome((root || tabs.size) ? !homeOn : true);
 $('#home-open-local').onclick = () => openFolder().catch(fail);
 $('#home-open-github').onclick = () => openGitDialog('clone', 'github');
 $('#home-open-gitlab').onclick = () => openGitDialog('clone', 'gitlab');
@@ -491,7 +501,7 @@ $('#empty-browse').onclick = () => showView('explorer');
 $('#empty-quick').onclick = () => quickOpen('');
 $('#act-ext').onclick = () => (!homeOn && shown.side && prefs.view === 'ext' ? toggle('side') : openExtView());
 $('#act-chat').onclick = () => (homeOn ? (showHome(false), !prefs.chat && toggle('chat')) : toggle('chat'));
-$('#act-tools').onclick = () => window.WebIDEToolbox?.open();
+$('#act-tools').onclick = () => (!homeOn && shown.side && prefs.view === 'tools' ? toggle('side') : openToolsView());
 $('#st-agent').onclick = () => toggle('chat');
 layout();
 $('#keys').append(...[['Show All Commands', K.cmd], ['Go to File', K.quick], ['Find in Files', K.find], ['Open Folder', K.open], ['Toggle Sidebar', K.side]]
@@ -1369,15 +1379,17 @@ function newEntry(kind) {
 function hibernateCurrent(projRoot = root) {
   if (!projRoot) return;
   const curProj = projects.get(projRoot) || emptyProj(projRoot);
-  const prevActive = active;
-  if (active && tabs.has(active)) {
-    const cur = tabs.get(active);
+  const prevActive = active && !isToolTab(active) ? active : null;
+  if (prevActive && tabs.has(prevActive)) {
+    const cur = tabs.get(prevActive);
     if (cur.model) cur.view = editor.saveViewState();
   }
   closeCompare();
   clearTimeout(gitTimer); gitSeq++;
+  const liveTools = [...tabs].filter(([, t]) => isToolEntry(t));
   const tabSnaps = [];
   for (const [rel, t] of tabs) {
+    if (isToolEntry(t)) continue;
     const dirty = isDirty(t);
     tabSnaps.push({
       rel, preview: t.preview, etag: t.etag, bom: t.bom, dirty,
@@ -1386,7 +1398,9 @@ function hibernateCurrent(projRoot = root) {
     t.model?.dispose();
   }
   tabs.clear();
+  for (const [k, t] of liveTools) tabs.set(k, t);
   active = null;
+  lastFileActive = null;
   editor?.setModel(blankModel);
   const termSnaps = terms.map(x => {
     if (x.attached) { x.term.dispose(); x.box.remove(); }
@@ -1417,6 +1431,7 @@ async function restoreProject(projRoot) {
   selected = snap.selected || null;
   recent.splice(0, recent.length, ...(snap.recent || []));
   qo.files = []; qo.truncated = false; qo.loaded = false;
+  const liveTools = [...tabs].filter(([, t]) => isToolEntry(t));
   tabs.clear();
   for (const ts of snap.tabs) {
     tabs.set(ts.rel, {
@@ -1424,7 +1439,9 @@ async function restoreProject(projRoot) {
       preview: !!ts.preview, reloading: false, dirty: !!ts.dirty, text: ts.text, view: ts.view || null,
     });
   }
+  for (const [k, t] of liveTools) tabs.set(k, t);
   active = null;
+  lastFileActive = null;
   terms.length = 0;
   for (const ts of snap.terms) terms.push({ ...ts, attached: false });
   termOn = terms.find(x => x.id === snap.termOnId) || terms[0] || null;
@@ -1435,11 +1452,11 @@ async function restoreProject(projRoot) {
   $('#ws-head').title = `${snap.name} (Browser-Local)`;
   document.title = root ? `${snap.name} — WebIDE` : HOME_TITLE;
   sr.last = null; $('#sr-res').replaceChildren(); $('#sr-msg').textContent = '';
-  if (isMobileUI()) { mobDrawer = !snap.tabs.length; if (mobDrawer) prefs.view = 'explorer'; }
+  if (isMobileUI()) { mobDrawer = !snap.tabs.length && !liveTools.length; if (mobDrawer) prefs.view = 'explorer'; }
   showHome(false);
   renderProjectBar();
   persistProjectOrder().catch(() => {});
-  await Promise.all([activate(snap.active), renderTree()]);
+  await Promise.all([activate(snap.active || liveTools[0]?.[0] || null), renderTree()]);
   scheduleGitRefresh(120);
 }
 
@@ -1464,7 +1481,7 @@ async function closeProject(projRoot) {
       if (r === 'save' && !(await saveAll())) return false;
     }
     terms.slice().forEach(killTerm);
-    closeAll(true);
+    closeAll(true, { keepTools: true });
     clearTimeout(gitTimer); gitSeq++;
   } else if (p.tabs.some(t => t.dirty)) {
     await switchProject(projRoot);
@@ -1490,7 +1507,7 @@ async function closeProject(projRoot) {
       updateStatus();
       sr.last = null; $('#sr-res').replaceChildren(); $('#sr-msg').textContent = '';
       $('#git-list').replaceChildren(); gitState = null; gitCommits = [];
-      showHome(true);
+      if (!tabs.size) showHome(true);
       renderProjectBar();
       scheduleGitRefresh(0);
     }
@@ -1547,12 +1564,15 @@ $('#ws-head').onclick = () => { const t = $('#tree'); t.hidden = !t.hidden; $('#
 $('#tree').addEventListener('click', e => { if (e.target === $('#tree')) select(null); }); // click empty space: new items go to the root
 
 // ---------- editors / tabs ----------
-const tabs = new Map(); // rel -> { model, saved, view, bom }
-let active = null, blankModel = null;
+const TOOL_TAB_PREFIX = 'tool:';
+const isToolTab = rel => typeof rel === 'string' && rel.startsWith(TOOL_TAB_PREFIX);
+const isToolEntry = t => t?.kind === 'tool';
+const tabs = new Map(); // rel -> { model, saved, view, bom } or { kind: 'tool', toolId, tool, pane, unmount }
+let active = null, lastFileActive = null, blankModel = null;
 const recent = []; // most recently opened files, for Go to File
 const DRAG_PATH = 'text/x-webide-path', DRAG_TAB = 'text/x-webide-tab'; // drag payload types (lowercase: browsers normalise them)
 let dragDir = false;
-const isDirty = t => (t.model ? t.model.getAlternativeVersionId() !== t.saved : !!t.dirty);
+const isDirty = t => (isToolEntry(t) ? false : (t.model ? t.model.getAlternativeVersionId() !== t.saved : !!t.dirty));
 
 // Response.text() silently drops a UTF-8 BOM; keep it (common in Windows files) so saving doesn't rewrite the file.
 // etag = the disk version this text came from; Save sends it back so the bridge can refuse to clobber someone else's change.
@@ -1629,38 +1649,92 @@ async function openFile(rel, { preview = false } = {}) {
   await activate(rel);
   replaced?.dispose(); // after the editor switched away from it
 }
+async function openToolTab(tool, { reload = false } = {}) {
+  if (!tool?.id) return null;
+  const key = TOOL_TAB_PREFIX + tool.id;
+  let created = false;
+  if (!tabs.has(key)) {
+    const pane = el('div', 'tb-tab-pane');
+    pane.setAttribute('role', 'tabpanel');
+    pane.hidden = true;
+    pane.dataset.toolKey = key;
+    pane.dataset.toolId = tool.id;
+    $('#tool-views')?.append(pane);
+    tabs.set(key, { kind: 'tool', toolId: tool.id, tool, pane, unmount: null, preview: false, dirty: false });
+    created = true;
+  } else {
+    tabs.get(key).tool = tool;
+  }
+  if (homeOn || !root) {
+    prefs.view = 'tools';
+    if (!isMobileUI() && !prefs.side) prefs.side = true;
+    window.WebIDEToolbox?.ensureSidebar?.();
+  }
+  if (isMobileUI() && mobDrawer) { mobDrawer = false; layout(); }
+  await activate(key);
+  return { key, pane: tabs.get(key)?.pane, created, reload: created || reload };
+}
 async function activate(rel, { noReveal = false } = {}) {
   if (active && tabs.has(active)) {
     const cur = tabs.get(active);
-    if (cur.model && editor) cur.view = editor.saveViewState();
+    if (!isToolEntry(cur) && cur.model && editor) cur.view = editor.saveViewState();
   }
   active = rel && tabs.has(rel) ? rel : null;
   if (diff && diff.rel !== active) closeCompare();
   const t = active && tabs.get(active);
+  const isTool = isToolEntry(t);
+  if (t && !isTool) lastFileActive = active;
   if (t) {
     showHome(false);
-    if (editor && !t.model) {
+    if (!isTool && editor && !t.model) {
       const seq = ++openSeq, openRoot = root;
       try { await ensureTabModel(active, t); } catch (e) { fail(e); return; }
       if (root !== openRoot || active !== rel || seq !== openSeq) return;
     }
   }
-  if (editor) {
-    // Never setModel(null): Monaco then rebuilds its view and, in 0.52, clicks on the rebuilt view stop focusing it.
-    editor.setModel(t ? t.model : blankModel);
+  const tv = $('#tool-views');
+  $('#edwrap')?.classList.toggle('tool-on', !!isTool);
+  if (isTool) {
+    if (tv) {
+      tv.hidden = false;
+      for (const p of tv.children) p.hidden = p !== t.pane;
+    }
     applyEdMode();
-    if (t?.view) editor.restoreViewState(t.view);
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    window.dispatchEvent(new CustomEvent('webide:tool-active', { detail: { toolId: t.toolId } }));
+  } else {
+    if (tv) tv.hidden = true;
+    if (editor) {
+      // Never setModel(null): Monaco then rebuilds its view and, in 0.52, clicks on the rebuilt view stop focusing it.
+      editor.setModel(t ? t.model : blankModel);
+      applyEdMode();
+      if (t?.view) editor.restoreViewState(t.view);
+    }
+    window.dispatchEvent(new CustomEvent('webide:tool-active', { detail: { toolId: null } }));
   }
   $('#empty').hidden = !!t;
-  $('#tabs').hidden = $('#crumbs').hidden = !tabs.size;
+  $('#tabs').hidden = !tabs.size;
+  $('#crumbs').hidden = !tabs.size || isTool;
   renderTabs(); renderCrumbs(); updateStatus();
-  if (t) { if (!noReveal) reveal(active); if (!isMobileUI()) editor?.focus(); }
-  if (typeof extBus !== 'undefined') extBus.fire('activeEditor', { rel: active, model: t?.model || null });
+  if (t && !isTool) { if (!noReveal) reveal(active); if (!isMobileUI()) editor?.focus(); }
+  if (typeof extBus !== 'undefined') extBus.fire('activeEditor', { rel: isTool ? null : active, model: isTool ? null : (t?.model || null) });
 }
 // Returns false if the user cancelled. force = drop without asking (only where the content is already safe).
 async function closeTab(rel, force = false) {
   const t = tabs.get(rel);
   if (!t) return true;
+  if (isToolEntry(t)) {
+    try { t.unmount?.(); } catch {}
+    t.unmount = null;
+    t.pane?.remove();
+    const keys = [...tabs.keys()], i = keys.indexOf(rel);
+    tabs.delete(rel);
+    if (active === rel) { active = null; await activate(keys[i + 1] ?? keys[i - 1] ?? null); }
+    else { $('#tabs').hidden = !tabs.size; renderTabs(); }
+    if (!tabs.size && !root && !(shown.side && prefs.view === 'tools')) showHome(true);
+    renderProjectBar();
+    return true;
+  }
   if (!force && isDirty(t)) {
     if (active !== rel) await activate(rel);
     const r = await modal(`Do you want to save the changes you made to ${base(rel)}?`, "Your changes will be lost if you don't save them.",
@@ -1671,30 +1745,52 @@ async function closeTab(rel, force = false) {
   if (!tabs.has(rel)) return true;
   const keys = [...tabs.keys()], i = keys.indexOf(rel);
   tabs.delete(rel);
+  if (rel === lastFileActive) lastFileActive = [...tabs.entries()].find(([, x]) => !isToolEntry(x) && x.model)?.[0] || null;
   if (active === rel) { active = null; await activate(keys[i + 1] ?? keys[i - 1] ?? null); } else renderTabs();
   if (t.model && typeof extBus !== 'undefined') extBus.fire('closeDoc', { rel, model: t.model });
   t.model?.dispose();
+  if (!tabs.size && !root && !(shown.side && prefs.view === 'tools')) showHome(true);
   renderProjectBar();
   return true;
 }
 async function closeMany(rels) { for (const r of rels) if (!(await closeTab(r))) return false; return true; }
-function closeAll(force) {
+function closeAll(force, { keepTools = false } = {}) {
   if (!force) return closeMany([...tabs.keys()]);
   closeCompare();
-  active = null;
-  for (const [, t] of tabs) t.model?.dispose();
+  const kept = [];
+  for (const [k, t] of tabs) {
+    if (keepTools && isToolEntry(t)) kept.push([k, t]);
+    else if (isToolEntry(t)) { try { t.unmount?.(); } catch {} t.unmount = null; t.pane?.remove(); }
+    else t.model?.dispose();
+  }
   tabs.clear();
-  activate(null);
+  for (const [k, t] of kept) tabs.set(k, t);
+  if (active && !tabs.has(active)) active = null;
+  if (!keepTools) lastFileActive = null;
+  activate(active || kept[0]?.[0] || null);
 }
 function renderTabs() {
   $('#tabs').replaceChildren(...[...tabs].map(([rel, t]) => {
-    const tab = el('div', 'tab' + (rel === active ? ' on' : '') + (isDirty(t) ? ' dirty' : '') + (t.preview ? ' preview' : ''));
-    tab.title = rel + (t.preview ? ' (preview)' : ''); tab.setAttribute('role', 'tab');
+    const isTool = isToolEntry(t);
+    const label = isTool ? (LANG === 'zh' ? t.tool.zh : t.tool.en) : base(rel);
+    const tab = el('div', 'tab' + (isTool ? ' tab-tool' : '') + (rel === active ? ' on' : '') + (isDirty(t) ? ' dirty' : '') + (t.preview ? ' preview' : ''));
+    tab.title = isTool
+      ? (LANG === 'zh' ? `${t.tool.zh} — ${t.tool.descZh}` : `${t.tool.en} — ${t.tool.descEn}`)
+      : (rel + (t.preview ? ' (preview)' : ''));
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-selected', String(rel === active));
     const x = el('button', 'ibtn x'); x.title = 'Close'; x.append(icon('close', 'c'), icon('circle-filled', 'd'));
     x.onclick = e => { e.stopPropagation(); closeTab(rel); };
-    tab.append(fileIcon(base(rel)), el('span', 'tl', base(rel)), x);
+    let tabIc;
+    if (isTool) {
+      tabIc = el('span', 'tab-tool-ic', t.tool.icon);
+      tabIc.style.setProperty('--tb-c', t.tool.color);
+    } else {
+      tabIc = fileIcon(label);
+    }
+    tab.append(tabIc, el('span', 'tl', label), x);
     tab.onclick = () => activate(rel);
-    tab.ondblclick = () => { t.preview = false; renderTabs(); };
+    tab.ondblclick = () => { if (!isTool) { t.preview = false; renderTabs(); } };
     // drag to reorder
     tab.draggable = true;
     tab.ondragstart = e => { e.dataTransfer.setData(DRAG_TAB, rel); e.dataTransfer.effectAllowed = 'move'; };
@@ -1723,12 +1819,15 @@ function renderTabs() {
     tab.oncontextmenu = e => {
       e.preventDefault();
       const keys = [...tabs.keys()], i = keys.indexOf(rel);
-      menu(e.clientX, e.clientY, [
+      const baseItems = [
         { label: 'Close', key: K.close, run: () => closeTab(rel) },
         { label: 'Close Others', disabled: keys.length < 2, run: () => closeMany(keys.filter(k => k !== rel)) },
         { label: 'Close to the Right', disabled: i === keys.length - 1, run: () => closeMany(keys.slice(i + 1)) },
-        { label: 'Close Saved', run: () => closeMany(keys.filter(k => !isDirty(tabs.get(k)))) },
+        ...(!isTool ? [{ label: 'Close Saved', run: () => closeMany(keys.filter(k => !isDirty(tabs.get(k)))) }] : []),
         { label: 'Close All', run: () => closeMany(keys) },
+      ];
+      menu(e.clientX, e.clientY, isTool ? baseItems : [
+        ...baseItems,
         '-',
         ...mdMenu(rel),
         { label: 'Open Local History…', run: () => openLocalHistory(rel) },
@@ -1745,7 +1844,7 @@ function renderTabs() {
 $('#tabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $('#tabs').scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
 function renderCrumbs() {
   const c = $('#crumbs');
-  if (!active) return c.replaceChildren();
+  if (!active || isToolTab(active)) return c.replaceChildren();
   const parts = active.split('/'), mob = isMobileUI(), md = mdActive();
   const path = el('span', 'cr-path'), acts = el('span', 'cr-acts');
   path.append(...parts.flatMap((p, i) => {
@@ -1774,7 +1873,7 @@ function renderCrumbs() {
 // Returns true once written. force = overwrite whatever is on disk.
 async function saveTab(rel, force = false) {
   const t = tabs.get(rel);
-  if (!t) return false;
+  if (!t || isToolEntry(t)) return false;
   if (!isDirty(t) && !force) return true; // nothing to write (and nothing to conflict over)
   if (!t.model) await ensureTabModel(rel, t);
   const version = t.model.getAlternativeVersionId();
@@ -1791,8 +1890,8 @@ async function saveTab(rel, force = false) {
   if (t.model && typeof extBus !== 'undefined') extBus.fire('saveDoc', { rel, model: t.model });
   return true;
 }
-const save = () => (diff?.kind === 'conflict' && diff.rel === active ? keepMine() : active ? saveTab(active) : Promise.resolve());
-async function saveAll() { for (const [rel, t] of [...tabs]) if (isDirty(t) && !(await saveTab(rel))) return false; return true; }
+const save = () => (diff?.kind === 'conflict' && diff.rel === active ? keepMine() : (active && !isToolTab(active)) ? saveTab(active) : Promise.resolve());
+async function saveAll() { for (const [rel, t] of [...tabs]) if (!isToolEntry(t) && isDirty(t) && !(await saveTab(rel))) return false; return true; }
 // Someone else (agent, git, another editor) changed the file after we loaded it. Never overwrite silently.
 async function saveConflict(rel) {
   if (active !== rel) activate(rel);
@@ -1850,7 +1949,7 @@ function takeDisk() {
 // Re-read an open file that changed on disk (agent, git, another editor). Unsaved buffers are never touched.
 async function reloadFile(rel) {
   const t = tabs.get(rel);
-  if (!t || !t.model || isDirty(t)) return;
+  if (!t || isToolEntry(t) || !t.model || isDirty(t)) return;
   let text, etag;
   try { ({ text, etag } = await readFile(rel)); } catch { return; } // deleted or unreadable: keep the buffer
   if (!tabs.has(rel) || isDirty(t)) return; // edited meanwhile
@@ -1863,12 +1962,12 @@ async function reloadFile(rel) {
   renderTabs();
   if (rel === active) updateStatus();
 }
-async function reloadClean() { for (const rel of [...tabs.keys()]) await reloadFile(rel); }
+async function reloadClean() { for (const [rel, t] of [...tabs]) if (!isToolEntry(t)) await reloadFile(rel); }
 const langName = id => monaco.languages.getLanguages().find(l => l.id === id)?.aliases?.[0] ?? id;
 function updateStatus() {
   const cur = activeProj();
   $('#st-root').replaceChildren(icon(cur ? 'folder' : 'folder-opened'), el('span', '', cur ? cur.name : 'Open Folder'));
-  const m = active && editor?.getModel();
+  const m = active && !isToolTab(active) && editor?.getModel();
   $('#st-pos').hidden = $('#st-lang').hidden = $('#st-eol').hidden = $('#st-enc').hidden = $('#st-indent').hidden = !m;
   if (!m) return;
   const o = m.getOptions(); // Monaco detects indentation per file
@@ -1910,7 +2009,7 @@ addEventListener('keydown', e => {
   if (!editor) return;
   if ($('#menu') && e.key === 'Escape') { e.preventDefault(); return closeMenu(); }
   const mod = isMac ? e.metaKey : e.ctrlKey, k = e.key.toLowerCase(), code = e.code;
-  const inTerm = !!document.activeElement?.closest('#panel'); // the shell owns ⌃W, Alt+letters etc. there
+  const inTerm = !!document.activeElement?.closest('#panel, .xterm'); // the shell owns ⌃W, Alt+letters etc. there
   const action =
     e.ctrlKey && !e.metaKey && !e.altKey && (code === 'Backquote' || e.key === '`' || e.key === '~') ? () => (e.shiftKey ? newTerminal().catch(fail) : toggleTerminal())
     // In the terminal, Ctrl/Alt keys belong to the shell, except the few VS Code also keeps (save, quick open, palette, side bar, search).
@@ -2359,10 +2458,11 @@ function badName(name) {
 // After a rename, carry open editors (and their unsaved edits), expanded folders and history over to the new paths.
 function moved(from, to) {
   const re = k => (k === from ? to : k.startsWith(from + '/') ? to + k.slice(from.length) : k);
-  if (active && tabs.has(active)) tabs.get(active).view = editor.saveViewState();
+  if (active && !isToolTab(active) && tabs.has(active)) tabs.get(active).view = editor.saveViewState();
   const entries = [...tabs], old = [], wasActive = active;
   tabs.clear();
   for (const [k, t] of entries) {
+    if (isToolEntry(t)) { tabs.set(k, t); continue; }
     const nk = re(k);
     if (nk === k) { tabs.set(k, t); continue; }
     if (!t.model) { tabs.set(nk, t); continue; }
@@ -2374,7 +2474,7 @@ function moved(from, to) {
   for (const k of [...expanded]) { const nk = re(k); if (nk !== k) { expanded.delete(k); expanded.add(nk); } }
   recent.forEach((r, i) => { recent[i] = re(r); });
   active = null;
-  activate(wasActive ? re(wasActive) : null, { noReveal: true }); // the explorer keeps the renamed item selected
+  activate(wasActive ? (isToolTab(wasActive) ? wasActive : re(wasActive)) : null, { noReveal: true }); // the explorer keeps the renamed item selected
   old.forEach(m => m.dispose()); // only after the editor has switched away from them
 }
 
@@ -2431,7 +2531,7 @@ async function deleteEntry(rel, isDir) {
   await vfsDelete(activeProj(), rel);
   const gone = k => k === rel || k.startsWith(rel + '/');
   // Unsaved editors stay open (Save recreates the file); clean ones close.
-  for (const k of [...tabs.keys()]) if (gone(k) && !isDirty(tabs.get(k))) closeTab(k, true);
+  for (const k of [...tabs.keys()]) if (!isToolTab(k) && gone(k) && !isDirty(tabs.get(k))) closeTab(k, true);
   for (const k of [...expanded]) if (gone(k)) expanded.delete(k);
   if (selected && gone(selected.rel)) selected = null;
   await renderTree();
@@ -2633,7 +2733,7 @@ function hl(text, pos) {
 }
 const COMMANDS = () => [
   { label: 'View: Show Home', run: () => showHome(true) },
-  { label: 'Developer Toolbox: Open', run: () => window.WebIDEToolbox?.open() },
+  { label: 'Developer Toolbox: Open', run: () => openToolsView() },
   { label: 'Developer Toolbox: Show All Tools on Home', run: () => { showHome(true); window.WebIDEToolbox?.setExpanded(true); } },
   { label: 'File: Open Folder…', key: K.open, run: openFolder },
   { label: 'Go to File…', key: K.quick, run: () => quickOpen('') },
@@ -2645,13 +2745,15 @@ const COMMANDS = () => [
   { label: 'View: Close All Editors', run: () => closeMany([...tabs.keys()]) },
   { label: 'View: Toggle Primary Side Bar Visibility', key: K.side, run: () => toggle('side') },
   ...(isMobileUI() ? [] : [{ label: 'View: Toggle Chat', run: () => toggle('chat') }]),
-  { label: 'File: Reveal Active File in Explorer View', run: () => { showView('explorer'); return reveal(active); } },
+  ...(active && !isToolTab(active) ? [
+    { label: 'File: Reveal Active File in Explorer View', run: () => { showView('explorer'); return reveal(active); } },
+  ] : []),
   { label: 'Explorer: Refresh', run: renderTree },
   { label: 'Explorer: Collapse Folders', run: () => { expanded.clear(); return renderTree(); } },
   { label: 'Go to Line/Column…', key: K.line, run: gotoLine },
   { label: 'View: Toggle Problems', key: K.prob, run: toggleProblems },
   { label: `File: Toggle Auto Save (now ${prefs.autoSave ? 'on' : 'off'})`, run: toggleAutoSave },
-  ...(active ? [
+  ...(active && !isToolTab(active) ? [
     { label: 'Local History: Find Entry to Restore…', run: () => openLocalHistory(active) },
     { label: 'Format Document', run: () => editor.getAction('editor.action.formatDocument')?.run() },
     { label: 'Go to Symbol in Editor…', run: () => editor.getAction('editor.action.quickOutline')?.run() },
@@ -5304,24 +5406,50 @@ window.webideHost = {
   compDisconnect,
   compFetch,
   compApi,
-  hasEditor: () => !!(editor && active),
+  hasEditor: () => {
+    const r = (active && !isToolTab(active)) ? active : lastFileActive;
+    return !!(editor && r && tabs.get(r)?.model);
+  },
   getEditorText: () => {
-    if (!editor || !active) return '';
-    const sel = editor.getSelection();
-    const s = sel && !sel.isEmpty() ? editor.getModel()?.getValueInRange(sel) : '';
-    return s || editor.getModel()?.getValue() || '';
+    const r = (active && !isToolTab(active)) ? active : lastFileActive;
+    const m = r && tabs.get(r)?.model;
+    if (!editor || !m) return '';
+    if (editor.getModel() === m) {
+      const sel = editor.getSelection();
+      const s = sel && !sel.isEmpty() ? m.getValueInRange(sel) : '';
+      if (s) return s;
+    }
+    return m.getValue() || '';
   },
   sendToEditor: (text) => {
-    if (!editor || !active) return false;
-    const m = editor.getModel();
-    if (!m) return false;
-    const tab = tabs.get(active);
-    if (tab?.ro) editor.updateOptions({ readOnly: false });
-    const sel = editor.getSelection();
-    if (sel && !sel.isEmpty()) editor.executeEdits('toolbox', [{ range: sel, text: String(text) }]);
-    else editor.executeEdits('toolbox', [{ range: m.getFullModelRange(), text: String(text) }]);
+    const r = (active && !isToolTab(active)) ? active : lastFileActive;
+    const tab = r && tabs.get(r);
+    const m = tab?.model;
+    if (!editor || !m) return false;
+    if (tab.ro) editor.updateOptions({ readOnly: false });
+    const range = (editor.getModel() === m && editor.getSelection() && !editor.getSelection().isEmpty())
+      ? editor.getSelection()
+      : m.getFullModelRange();
+    if (editor.getModel() === m) {
+      editor.executeEdits('toolbox', [{ range, text: String(text) }]);
+    } else {
+      m.pushEditOperations([], [{ range, text: String(text) }], () => null);
+    }
     return true;
   },
+  openToolTab,
+  setToolTabUnmount: (toolId, fn) => {
+    const t = tabs.get(TOOL_TAB_PREFIX + toolId);
+    if (t) t.unmount = typeof fn === 'function' ? fn : null;
+  },
+  closeToolTab: (toolId) => closeTab(TOOL_TAB_PREFIX + toolId, true),
+  getOpenToolIds: () => [...tabs.values()].filter(isToolEntry).map(t => t.toolId),
+  getActiveToolId: () => {
+    const t = active && tabs.get(active);
+    return isToolEntry(t) ? t.toolId : null;
+  },
+  refreshTabs: renderTabs,
+  openToolsSidebar: openToolsView,
   getWorkspaceInfo: () => {
     const p = activeProj();
     return { root, kind: p?.kind || null, name: p?.name || '', hasProject: !!p };

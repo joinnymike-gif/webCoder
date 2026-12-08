@@ -516,7 +516,7 @@
       if (isEncrypted) {
         if (!window.confirm(zh ? '立即锁定主机保险库？锁定后需重新输入主密码才能查看或连接。' : 'Lock host vault now?')) return;
         vaultPass = null;
-        ctx.openTool('ssh');
+        ctx.openTool('ssh', { reload: true });
         return;
       }
       const p1 = window.prompt(zh ? '设置本地保险库主密码（仅用于当前浏览器 AES-GCM 加密主机与密钥，绝不上传）：' : 'Set local master password (AES-GCM in this browser only):');
@@ -577,7 +577,7 @@
       try {
         await decryptHosts(rawVault, inp.value);
         vaultPass = inp.value;
-        ctx.openTool('ssh');
+        ctx.openTool('ssh', { reload: true });
       } catch {
         err.textContent = zh ? '主密码错误' : 'Incorrect master password';
       }
@@ -588,7 +588,7 @@
       if (!window.confirm(zh ? '确定清空本地保存的加密 SSH 主机？不可恢复。' : 'Clear encrypted local SSH hosts?')) return;
       localStorage.removeItem(VAULT_KEY);
       vaultPass = null;
-      ctx.openTool('ssh');
+      ctx.openTool('ssh', { reload: true });
     };
     card.append(
       el('div', 'tb-head-title', zh ? '🔒 SSH 主机保险库已锁定' : '🔒 SSH Host Vault Locked'),
@@ -640,9 +640,9 @@
         }
       } catch {}
     }
-    probeBtn.onclick = async () => {
-      await ctx.host?.compConnectWith?.('http://127.0.0.1:47399', probeTok.value);
-    };
+    const pairDetected = () => ctx.host?.compConnectWith?.('http://127.0.0.1:47399', probeTok.value);
+    probeBtn.onclick = pairDetected;
+    probeTok.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairDetected(); } };
 
     const cmd = os === 'win'
       ? `irm ${origin}/companion/install.ps1 | iex`
@@ -695,9 +695,9 @@
     const urlInp = el('input', 'tb-inp tb-mono'); urlInp.value = 'http://127.0.0.1:47399'; urlInp.style.width = '200px';
     const tokInp = el('input', 'tb-inp tb-mono'); tokInp.placeholder = 'Pairing token'; tokInp.style.flex = '1';
     const connBtn = el('button', 'tb-btn sm', zh ? '连接' : 'Connect');
-    connBtn.onclick = async () => {
-      await ctx.host?.compConnectWith?.(urlInp.value, tokInp.value);
-    };
+    const pairManual = () => ctx.host?.compConnectWith?.(urlInp.value, tokInp.value);
+    connBtn.onclick = pairManual;
+    tokInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairManual(); } };
     pRow.append(urlInp, tokInp, connBtn);
     pairCard.append(el('div', 'tb-lbl', zh ? '手动配对连接' : 'Manual Pair'), pRow);
 

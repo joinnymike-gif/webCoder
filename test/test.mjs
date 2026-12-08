@@ -139,14 +139,25 @@ try {
   }
   assert.equal((await f('/tools/tools.css')).status, 200, 'serves /tools/tools.css');
   assert.notEqual((await f('/tools/../bridge.mjs')).status, 200, 'tools traversal outside web/ is never served');
-  // Companion self-host & smart bootstrap installers
+  // Companion self-host & smart bootstrap installers (also verify Dockerfile & CLI User-Agents work)
+  const dockerfile = fs.readFileSync(path.join(rootDir, 'Dockerfile'), 'utf8');
+  assert.ok(
+    dockerfile.includes('companion/companion.mjs') && dockerfile.includes('companion/install.sh') && dockerfile.includes('companion/install.ps1'),
+    'Dockerfile copies companion bootstrap scripts and companion.mjs'
+  );
   const compDl = await f('/companion/companion.mjs?dl=1');
   assert.equal(compDl.status, 200, 'serves /companion/companion.mjs');
   assert.ok((compDl.headers.get('content-disposition') || '').includes('webide-companion.mjs'), 'dl=1 sets attachment disposition');
-  const instSh = await (await f('/companion/install.sh')).text();
+  const instShRes = await f('/companion/install.sh', { headers: { 'user-agent': 'curl/8.7.1' } });
+  assert.equal(instShRes.status, 200, 'curl user-agent can fetch /companion/install.sh');
+  const instSh = await instShRes.text();
   assert.ok(instSh.includes(`ORIGIN="${B}"`) && instSh.includes('have_node18'), 'install.sh fills origin and checks Node >= 18');
-  const instPs = await (await f('/companion/install.ps1')).text();
+  const instPsRes = await f('/companion/install.ps1', { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.19041.4412' } });
+  assert.equal(instPsRes.status, 200, 'PowerShell user-agent can fetch /companion/install.ps1');
+  const instPs = await instPsRes.text();
   assert.ok(instPs.includes(`$Origin = '${B}'`) && instPs.includes('Get-Command node'), 'install.ps1 fills origin and checks Node');
+  const compCliRes = await f('/companion/companion.mjs', { headers: { 'user-agent': 'curl/8.7.1' } });
+  assert.equal(compCliRes.status, 200, 'curl user-agent can fetch /companion/companion.mjs');
   assert.notEqual((await f('/companion/../bridge.mjs')).status, 200, 'companion traversal outside companion/ is never served');
   assert.notEqual((await f('/vendor/../bridge.mjs')).status, 200, 'static traversal outside web/ is never served');
   assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');

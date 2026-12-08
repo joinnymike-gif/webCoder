@@ -452,9 +452,12 @@ const server = http.createServer(async (req, res) => {
 
     const page = req.method === 'GET' || req.method === 'HEAD' ? PAGES[p] : null;
     const isPublic = !!page || p === '/sitemap.xml';
+    const isCompanionDist = (req.method === 'GET' || req.method === 'HEAD')
+      && (p === '/companion/companion.mjs' || p === '/companion/install.sh' || p === '/companion/install.ps1');
 
-    // Block automated scrapers / crawlers (known search / AI engines may read public pages)
-    if (isBlockedBot(req, isPublic)) {
+    // Block automated scrapers / crawlers (known search / AI engines may read public pages;
+    // CLI installers like curl/wget/PowerShell must still fetch /companion/*)
+    if (!isCompanionDist && isBlockedBot(req, isPublic)) {
       return reply(res, 403, 'forbidden (automated client)');
     }
 
