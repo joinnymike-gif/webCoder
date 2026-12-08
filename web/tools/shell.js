@@ -275,6 +275,23 @@
 
     if (edActs) {
       const btns = [];
+      if (tool.tier === 'B') {
+        const comp = host?.getComp?.();
+        const ready = !!(comp && comp.sysTools);
+        const compBtn = el('button', 'tb-btn sec sm', ready
+          ? (zh ? '● Companion 已连接' : '● Companion Ready')
+          : (zh ? '○ 连接 Companion' : '○ Connect Companion'));
+        compBtn.type = 'button';
+        if (ready) {
+          compBtn.style.borderColor = '#34d39955';
+          compBtn.style.color = '#6ee7b7';
+        }
+        compBtn.onclick = async () => {
+          await host?.compConnect?.();
+          if (currentToolId) renderActiveTool(currentToolId);
+        };
+        btns.push(compBtn);
+      }
       if (tool.textIO && host?.hasEditor?.()) {
         const pullBtn = el('button', 'tb-btn sec sm', zh ? '↙ 从编辑器读取' : '↙ From Editor');
         pullBtn.type = 'button';

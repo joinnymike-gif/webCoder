@@ -7,10 +7,10 @@
 
   const CATEGORIES = [
     { id: 'all', zh: '全部', en: 'All' },
-    { id: 'dev', zh: '开发微工具', en: 'Dev Micro-Tools' },
+    { id: 'dev', zh: '开发', en: 'Dev' },
     { id: 'extra', zh: '效率与 AI', en: 'Productivity & AI' },
     { id: 'media', zh: '文件与媒体', en: 'Files & Media' },
-    { id: 'sys', zh: '本机 Companion', en: 'Local Companion' },
+    { id: 'sys', zh: '系统运维', en: 'System' },
   ];
 
   const TOOLS = [
@@ -241,8 +241,6 @@
   }
 
   function makeCard(tool, zh) {
-    const comp = window.webideHost?.getComp?.();
-    const compReady = !!(comp && comp.sysTools);
     const btn = el('button', 'home-tb-card');
     btn.type = 'button';
     btn.dataset.toolId = tool.id;
@@ -253,13 +251,6 @@
     ic.style.setProperty('--tb-c', tool.color);
     const name = el('span', 'home-tb-name', zh ? tool.zh : tool.en);
     top.append(ic, name);
-    if (tool.tier === 'B') {
-      const badge = el('span', 'home-tb-badge sys' + (compReady ? ' on' : ''), zh ? '本机' : 'Local');
-      badge.title = zh
-        ? (compReady ? 'Companion 本机工具已就绪' : '需要启动 Companion (--enable-sys-tools)')
-        : (compReady ? 'Companion system tools ready' : 'Requires Companion (--enable-sys-tools)');
-      top.append(badge);
-    }
     const desc = el('div', 'home-tb-desc', zh ? tool.descZh : tool.descEn);
     btn.append(top, desc);
     btn.addEventListener('click', () => openTool(tool.id));
@@ -270,8 +261,6 @@
     const host = document.getElementById('home-toolbox');
     if (!host) return;
     const zh = getLang() === 'zh';
-    const comp = window.webideHost?.getComp?.();
-    const compReady = !!(comp && comp.sysTools);
 
     // Preserve search input focus if currently typing
     const activeEl = document.activeElement;
@@ -298,27 +287,13 @@
     titleBtn.append(wrench, el('span', '', zh ? '《开发者工具箱》' : 'Developer Toolbox'), el('span', 'home-tb-count', String(TOOLS.length)));
     titleBtn.addEventListener('click', () => setExpanded(!expanded));
 
-    const hasUsage = Object.keys(readUsage()).length > 0;
-    const sub = el('span', 'home-tb-sub', expanded
-      ? (zh ? '已集成 A 级纯浏览器 + B 级 Companion 工具' : 'Tier A browser + Tier B Companion tools')
-      : (zh ? (hasUsage ? '最常用前 5 项 · 点击展开全部' : '默认 5 项常用工具 · 点击展开全部') : (hasUsage ? 'Top 5 most used · Click to show all' : '5 featured tools · Click to show all')));
-
-    const compPill = el('button', 'home-tb-pill' + (compReady ? ' on' : ''),
-      compReady ? (zh ? '● Companion 已连接' : '● Companion Ready') : (zh ? '○ 连接 Companion (B 级)' : '○ Connect Companion'));
-    compPill.type = 'button';
-    compPill.title = zh ? '连接本地 Companion 以启用 9 项系统/网络/缓存工具' : 'Connect local Companion for 9 system tools';
-    compPill.addEventListener('click', () => {
-      if (compReady) openTool('sysmon');
-      else window.webideHost?.compConnect?.();
-    });
-
-    const toggleBtn = el('button', 'home-tb-pill', expanded ? (zh ? '收起 ▴' : 'Collapse ▴') : (zh ? '展开全部 (41) ▾' : 'Show All (41) ▾'));
+    const toggleBtn = el('button', 'home-tb-pill', expanded ? (zh ? '收起 ▴' : 'Collapse ▴') : (zh ? '全部 ▾' : 'All ▾'));
     toggleBtn.type = 'button';
     toggleBtn.id = 'home-tb-toggle';
     toggleBtn.addEventListener('click', () => setExpanded(!expanded));
 
     const sp = el('span', 'sp');
-    head.append(titleBtn, sub, sp, compPill, toggleBtn);
+    head.append(titleBtn, sp, toggleBtn);
 
     const nodes = [head];
 
@@ -329,15 +304,14 @@
       inp.id = 'home-tb-q';
       inp.type = 'search';
       inp.value = query;
-      inp.placeholder = zh ? '搜索 41 款工具（支持中英文 / 关键词，如 json, port, pdf）…' : 'Search 41 tools (e.g. json, port, pdf, cron)…';
+      inp.placeholder = zh ? '搜索工具…' : 'Search tools…';
       inp.setAttribute('aria-label', inp.placeholder);
       inp.addEventListener('input', () => { query = inp.value; renderHomeToolbox(); });
       sbox.append(el('span', '', '🔍'), inp);
 
       const cats = el('div', 'home-tb-cats');
       for (const c of CATEGORIES) {
-        const cnt = c.id === 'all' ? TOOLS.length : TOOLS.filter(t => t.cat === c.id).length;
-        const cb = el('button', 'home-tb-cat' + (activeCat === c.id ? ' on' : ''), `${zh ? c.zh : c.en} (${cnt})`);
+        const cb = el('button', 'home-tb-cat' + (activeCat === c.id ? ' on' : ''), zh ? c.zh : c.en);
         cb.type = 'button';
         cb.addEventListener('click', () => { activeCat = c.id; renderHomeToolbox(); });
         cats.append(cb);
