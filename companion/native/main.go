@@ -507,26 +507,7 @@ func openBrowserURL(u string) {
 	_ = cmd.Start()
 }
 
-func main() {
-	port := flag.Int("port", 47399, "loopback listen port")
-	tokenFlag := flag.String("token", "", "pairing token (random if empty)")
-	originsFlag := flag.String("origins", "", "comma-separated allowed origins")
-	webideFlag := flag.String("webide", "", "WebIDE URL to print/open auto-pair link")
-	openFlag := flag.Bool("open", false, "open browser to auto-pair URL")
-	_ = flag.Bool("enable-ssh", true, "enable Web SSH (always enabled in native bridge)")
-	flag.Parse()
-
-	token := *tokenFlag
-	if token == "" {
-		token = randomHex(24)
-	}
-	var extraOrigins []string
-	for _, s := range strings.Split(*originsFlag, ",") {
-		if s = strings.TrimSpace(s); s != "" {
-			extraOrigins = append(extraOrigins, s)
-		}
-	}
-
+func newHandler(token string, extraOrigins []string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -588,6 +569,28 @@ func main() {
 			sendJSON(w, http.StatusNotFound, map[string]string{"error": "Endpoint not supported in minimal SSH bridge."})
 		}
 	})
+	return mux
+}
+
+func main() {
+	port := flag.Int("port", 47399, "loopback listen port")
+	tokenFlag := flag.String("token", "", "pairing token (random if empty)")
+	originsFlag := flag.String("origins", "", "comma-separated allowed origins")
+	webideFlag := flag.String("webide", "", "WebIDE URL to print/open auto-pair link")
+	openFlag := flag.Bool("open", false, "open browser to auto-pair URL")
+	_ = flag.Bool("enable-ssh", true, "enable Web SSH (always enabled in native bridge)")
+	flag.Parse()
+
+	token := *tokenFlag
+	if token == "" {
+		token = randomHex(24)
+	}
+	var extraOrigins []string
+	for _, s := range strings.Split(*originsFlag, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			extraOrigins = append(extraOrigins, s)
+		}
+	}
 
 	addr := fmt.Sprintf("127.0.0.1:%d", *port)
 	ln, err := net.Listen("tcp", addr)
@@ -595,7 +598,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Failed to listen on %s: %v\n", addr, err)
 		os.Exit(1)
 	}
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{Handler: newHandler(token, extraOrigins)}
 
 	fmt.Printf("WebIDE native SSH bridge listening on http://%s\n", addr)
 	fmt.Printf("Pairing token: %s\n", token)
