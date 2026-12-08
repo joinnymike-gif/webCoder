@@ -29,7 +29,7 @@ const PORT = Number(opt('port', '47399'));
 const TOKEN = opt('token', crypto.randomBytes(24).toString('hex'));
 const SHELL = opt('shell', process.platform === 'win32' ? 'cmd.exe' : (process.env.SHELL || '/bin/sh'));
 const AGENT_CMD = opt('agent-cmd', '');
-const EXTRA_ORIGINS = (opt('origins', '') || '').split(',').map(s => s.trim()).filter(Boolean);
+const EXTRA_ORIGINS = (opt('origins', '') || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
 const ENABLE_SYS_TOOLS = args.includes('--enable-sys-tools');
 const ENABLE_SSH = ENABLE_SYS_TOOLS || args.includes('--enable-ssh');
 const WEBIDE_URL = opt('webide', '');
@@ -45,9 +45,17 @@ const tokenOk = given => {
 };
 const originOk = origin => {
   if (!origin) return true; // non-browser client (curl/tests): token still required
-  if (EXTRA_ORIGINS.includes(origin)) return true;
-  try { const u = new URL(origin); return (u.hostname === '127.0.0.1' || u.hostname === 'localhost') && (u.protocol === 'http:' || u.protocol === 'https:'); }
-  catch { return false; }
+  const clean = origin.replace(/\/+$/, '');
+  if (EXTRA_ORIGINS.includes(clean)) return true;
+  try {
+    const u = new URL(clean);
+    const h = u.hostname.toLowerCase();
+    if ((h === '127.0.0.1' || h === 'localhost' || h === '[::1]') && (u.protocol === 'http:' || u.protocol === 'https:')) return true;
+    // Allow HTTPS WebIDE origins by default when --origins is not passed (e.g. direct/manual start);
+    // all protected endpoints still require the 192-bit pairing token, while untrusted http:// origins stay blocked.
+    if (EXTRA_ORIGINS.length === 0 && u.protocol === 'https:') return true;
+    return false;
+  } catch { return false; }
 };
 // Resolve a client-supplied relative path inside ROOT; rejects escapes and
 // symlink breakouts (for paths that already exist).
@@ -961,6 +969,7 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('access-control-allow-headers', 'authorization, content-type');
     res.setHeader('access-control-allow-methods', 'GET, POST, OPTIONS');
+    res.setHeader('access-control-allow-private-network', 'true');
     res.setHeader('vary', 'Origin');
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
@@ -1061,7 +1070,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('Pairing token: ' + TOKEN);
   if (ENABLE_SSH) console.log('Web SSH      : ENABLED' + (ENABLE_SYS_TOOLS ? ' (+ --enable-sys-tools)' : ' (--enable-ssh)'));
   if (WEBIDE_URL) {
-    const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(`http://127.0.0.1:${PORT}`)}|${TOKEN}|ssh`;
+    const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(`http://127.0.0.1:${PORT}`)}~${TOKEN}~ssh`;
     console.log('Auto-pair URL: ' + pairUrl);
     if (AUTO_OPEN) openBrowserUrl(pairUrl);
   }

@@ -604,6 +604,19 @@
     const origin = location.origin;
     const wrap = el('div', 'ssh-onboard');
 
+    if (!window.isSecureContext) {
+      const pnaCard = el('div', 'tb-card');
+      pnaCard.style.borderColor = 'var(--warn, #e5a93c)';
+      const pnaTitle = el('div', 'tb-head-title', zh ? '⚠ 当前网页不是 HTTPS 安全上下文' : '⚠ Non-HTTPS Origin Detected');
+      const pnaMsg = el('div', 'tb-lbl', zh
+        ? '现代 Chrome / Edge 在非 HTTPS 页面（例如直接用 http://<VPS-IP> 打开）向本机 http://127.0.0.1:47399 发起请求时，会因 Private Network Access 策略直接拦截并报错 "Failed to fetch"。请为 WebIDE 配置 HTTPS 域名，或通过 localhost / SSH 端口转发访问后再配对。'
+        : 'Modern Chrome/Edge blocks requests from non-HTTPS origins to 127.0.0.1 (Private Network Access → "Failed to fetch"). Serve WebIDE over HTTPS or open it via localhost.');
+      pnaMsg.style.whiteSpace = 'normal';
+      pnaMsg.style.lineHeight = '1.5';
+      pnaCard.append(pnaTitle, pnaMsg);
+      wrap.append(pnaCard);
+    }
+
     // Auto-probe localhost:47399 so if user already ran the script, pairing is 1-click
     const probeCard = el('div', 'tb-card');
     probeCard.hidden = true;

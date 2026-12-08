@@ -2,6 +2,7 @@
 # Auto-detects Node.js >= 18: downloads ~28 KB companion.mjs when available,
 # otherwise downloads the standalone zero-dependency Windows native executable.
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $Origin = '%ORIGIN%'
 $BinBase = if ($env:WEBCODER_BIN_BASE) { $env:WEBCODER_BIN_BASE } else { 'https://github.com/joinnymike-gif/webCoder/releases/latest/download' }

@@ -65,17 +65,26 @@ func originOK(origin string, extra []string) bool {
 	if origin == "" {
 		return true
 	}
+	clean := strings.TrimRight(origin, "/")
 	for _, ex := range extra {
-		if ex == origin {
+		if strings.TrimRight(ex, "/") == clean {
 			return true
 		}
 	}
-	u, err := url.Parse(origin)
+	u, err := url.Parse(clean)
 	if err != nil {
 		return false
 	}
 	h := strings.ToLower(u.Hostname())
-	return (h == "127.0.0.1" || h == "localhost") && (u.Scheme == "http" || u.Scheme == "https")
+	if (h == "127.0.0.1" || h == "localhost" || h == "::1") && (u.Scheme == "http" || u.Scheme == "https") {
+		return true
+	}
+	// Allow HTTPS WebIDE origins when --origins is not passed (e.g. double-clicking the .exe);
+	// all non-health endpoints still require the 192-bit pairing token, while non-loopback http:// stays blocked.
+	if len(extra) == 0 && u.Scheme == "https" {
+		return true
+	}
+	return false
 }
 
 func sendJSON(w http.ResponseWriter, code int, v any) {
@@ -519,6 +528,7 @@ func newHandler(token string, extraOrigins []string) http.Handler {
 			w.Header().Set("access-control-allow-origin", origin)
 			w.Header().Set("access-control-allow-headers", "authorization, content-type")
 			w.Header().Set("access-control-allow-methods", "GET, POST, OPTIONS")
+			w.Header().Set("access-control-allow-private-network", "true")
 			w.Header().Set("vary", "Origin")
 		}
 		if r.Method == http.MethodOptions {
@@ -587,7 +597,7 @@ func main() {
 	}
 	var extraOrigins []string
 	for _, s := range strings.Split(*originsFlag, ",") {
-		if s = strings.TrimSpace(s); s != "" {
+		if s = strings.TrimRight(strings.TrimSpace(s), "/"); s != "" {
 			extraOrigins = append(extraOrigins, s)
 		}
 	}
@@ -603,7 +613,7 @@ func main() {
 	fmt.Printf("WebIDE native SSH bridge listening on http://%s\n", addr)
 	fmt.Printf("Pairing token: %s\n", token)
 	if *webideFlag != "" {
-		pairURL := strings.TrimRight(*webideFlag, "/") + "/#comp=" + url.QueryEscape("http://"+addr) + "|" + token + "|ssh"
+		pairURL := strings.TrimRight(*webideFlag, "/") + "/#comp=" + url.QueryEscape("http://"+addr) + "~" + token + "~ssh"
 		fmt.Printf("Auto-pair URL: %s\n", pairURL)
 		if *openFlag {
 			openBrowserURL(pairURL)

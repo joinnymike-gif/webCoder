@@ -386,6 +386,15 @@ try {
   try {
     await waitReady(CSHB);
     const ch = { authorization: 'Bearer ' + CT };
+    const pnaPre = await fetch(CSHB + '/health', {
+      method: 'OPTIONS',
+      headers: { origin: 'https://webcoder.example', 'access-control-request-private-network': 'true' },
+    });
+    assert.equal(pnaPre.status, 204, 'companion OPTIONS PNA preflight returns 204');
+    assert.equal(pnaPre.headers.get('access-control-allow-private-network'), 'true', 'companion sets Access-Control-Allow-Private-Network: true');
+    assert.equal(pnaPre.headers.get('access-control-allow-origin'), 'https://webcoder.example', 'companion allows https origin when --origins unset');
+    const badOrig = await fetch(CSHB + '/health', { headers: { origin: 'http://evil.example.com' } });
+    assert.equal(badOrig.status, 403, 'companion rejects non-loopback plain http origin');
     const h = await (await fetch(CSHB + '/health')).json();
     assert.equal(h.ssh, true, 'companion --enable-ssh reports ssh: true');
     assert.equal(h.sysTools, false, 'companion --enable-ssh keeps sysTools: false');

@@ -27,11 +27,17 @@ func TestTokenAndOriginGuards(t *testing.T) {
 	if !originOK("", nil) || !originOK("http://127.0.0.1:47321", nil) || !originOK("https://localhost:8443", nil) {
 		t.Fatal("expected loopback origins to pass")
 	}
-	if originOK("https://evil.example.com", nil) {
-		t.Fatal("expected untrusted origin to fail")
+	if originOK("http://evil.example.com", nil) {
+		t.Fatal("expected plain http non-loopback origin to fail")
 	}
-	if !originOK("https://ide.example.com", []string{"https://ide.example.com"}) {
-		t.Fatal("expected allowlisted extra origin to pass")
+	if !originOK("https://ide.example.com", nil) {
+		t.Fatal("expected https origin to pass when extraOrigins is empty")
+	}
+	if originOK("https://evil.example.com", []string{"https://ide.example.com"}) {
+		t.Fatal("expected untrusted origin to fail when extraOrigins is set")
+	}
+	if !originOK("https://ide.example.com/", []string{"https://ide.example.com"}) {
+		t.Fatal("expected allowlisted extra origin (even with trailing slash) to pass")
 	}
 }
 
@@ -127,6 +133,22 @@ func TestHTTPEndpointsAndAuth(t *testing.T) {
 	rEvil.Body.Close()
 	if rEvil.StatusCode != 403 {
 		t.Fatalf("expected 403 for untrusted origin, got %d", rEvil.StatusCode)
+	}
+
+	// Private Network Access preflight
+	reqPre, _ := http.NewRequest("OPTIONS", srv.URL+"/health", nil)
+	reqPre.Header.Set("Origin", "https://webcoder.example")
+	reqPre.Header.Set("Access-Control-Request-Private-Network", "true")
+	rPre, err := http.DefaultClient.Do(reqPre)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rPre.Body.Close()
+	if rPre.StatusCode != http.StatusNoContent {
+		t.Fatalf("expected 204 on PNA preflight, got %d", rPre.StatusCode)
+	}
+	if rPre.Header.Get("Access-Control-Allow-Private-Network") != "true" {
+		t.Fatalf("expected Access-Control-Allow-Private-Network: true, got %q", rPre.Header.Get("Access-Control-Allow-Private-Network"))
 	}
 
 	// Authorized with allowlisted Origin

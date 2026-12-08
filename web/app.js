@@ -287,7 +287,7 @@ let pendingCompHash = null;
 if (location.hash.startsWith('#comp=')) {
   const rawComp = location.hash.slice(6);
   history.replaceState(null, '', location.pathname + location.search);
-  const parts = rawComp.split('|');
+  const parts = rawComp.split(/[|~]/);
   if (parts.length >= 2) {
     try { pendingCompHash = { base: decodeURIComponent(parts[0]), token: parts[1], toolId: parts[2] || '' }; } catch {}
   }
@@ -1984,8 +1984,14 @@ async function compConnectWith(urlIn, tokenIn) {
     return { ok: true, comp };
   } catch (e) {
     comp = prev;
-    toast(`Companion connection failed: ${e.message}`, 'warn');
-    return { ok: false, error: e.message };
+    let msg = e.message || String(e);
+    if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+      msg += !window.isSecureContext
+        ? ' — Current page is not HTTPS/secure context; browsers block requests to 127.0.0.1 (Private Network Access). Open WebIDE over HTTPS or localhost.'
+        : ` — Ensure local Companion/Bridge is running at ${base} and allow local-network access if prompted by your browser.`;
+    }
+    toast(`Companion connection failed: ${msg}`, 'warn');
+    return { ok: false, error: msg };
   }
 }
 async function compConnect() {
