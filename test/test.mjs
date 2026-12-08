@@ -163,7 +163,7 @@ try {
   assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
   assert.ok((page.headers.get('x-robots-tag') || '').startsWith('index'), 'app page is indexable');
-  assert.ok(pageHtml.includes(`<link rel="canonical" href="${B}/">`) && !pageHtml.includes('%ORIGIN%'), 'absolute canonical filled from request origin');
+  assert.ok(pageHtml.includes(`<link rel="canonical" href="${B}/">`) && !pageHtml.includes('%ORIGIN%') && !pageHtml.includes('%TOOLS_V%'), 'absolute canonical and tools version filled');
 
   const robots = await f('/robots.txt');
   assert.equal(robots.status, 200, 'serves robots.txt');

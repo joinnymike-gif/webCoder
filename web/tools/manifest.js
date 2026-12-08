@@ -359,13 +359,19 @@
     renderHomeToolbox();
   }
 
+  const toolsVer = () => {
+    const v = document.querySelector('meta[name="webide-tools-v"]')?.content || '';
+    return v && v !== '%TOOLS_V%' ? v : '';
+  };
+  const verUrl = u => { const v = toolsVer(); return v ? `${u}?v=${encodeURIComponent(v)}` : u; };
+
   function loadCssOnce() {
     if (cssLoaded) return Promise.resolve();
     cssLoaded = true;
     return new Promise((resolve) => {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = '/tools/tools.css';
+      link.href = verUrl('/tools/tools.css');
       link.onload = resolve;
       link.onerror = resolve;
       document.head.appendChild(link);
@@ -375,9 +381,10 @@
   function ensureShell() {
     if (window.WebIDEToolboxShell) return Promise.resolve(window.WebIDEToolboxShell);
     if (shellPromise) return shellPromise;
+    const shellSrc = verUrl('/tools/shell.js');
     shellPromise = Promise.all([
       loadCssOnce(),
-      window.webideHost?.loadJs ? window.webideHost.loadJs('/tools/shell.js') : loadScriptFallback('/tools/shell.js'),
+      window.webideHost?.loadJs ? window.webideHost.loadJs(shellSrc) : loadScriptFallback(shellSrc),
     ]).then(() => window.WebIDEToolboxShell);
     return shellPromise;
   }

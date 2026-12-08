@@ -58,17 +58,32 @@ const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'sel
 // stay on the user's own machine; this server still executes nothing.
 const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; frame-ancestors 'none'";
 const pageCache = new Map(); // `${file}|${origin}` -> { mtimeMs, raw, gz }
+function toolsVersion() {
+  try {
+    const dir = path.join(ROOT, 'web', 'tools');
+    const files = fs.readdirSync(dir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name).sort();
+    const h = crypto.createHash('sha256');
+    for (const f of files) {
+      const c = staticPayload(path.join(dir, f));
+      h.update(f).update('\0').update(c.raw).update('\0');
+    }
+    return h.digest('hex').slice(0, 12);
+  } catch { return '0'; }
+}
 function getPagePayload(file, origin) {
   const abs = path.join(ROOT, file);
   const key = `${file}|${origin}`;
   const st = fs.statSync(abs);
   // The app shell pins its own bundles by version (?v=<etag>): a new index.html can never pair with a stale
   // app.js/app.css held by a browser or CDN cache (that mismatch left new buttons without handlers).
-  const assets = file === 'web/index.html' ? ['app.js', 'app.css', 'tools/manifest.js'].map(a => [a, assetVersion(a)]) : [];
-  const stamp = st.mtimeMs + assets.map(([, v]) => '|' + v).join('');
+  const isIdx = file === 'web/index.html';
+  const assets = isIdx ? ['app.js', 'app.css', 'tools/manifest.js'].map(a => [a, assetVersion(a)]) : [];
+  const tv = isIdx ? toolsVersion() : '';
+  const stamp = st.mtimeMs + assets.map(([, v]) => '|' + v).join('') + (tv ? '|' + tv : '');
   let c = pageCache.get(key);
   if (!c || c.stamp !== stamp) {
     let text = fs.readFileSync(abs, 'utf8').replaceAll('%ORIGIN%', origin);
+    if (isIdx) text = text.replaceAll('%TOOLS_V%', tv);
     for (const [a, v] of assets) text = text.replaceAll(`"/${a}"`, `"/${a}?v=${v}"`);
     const raw = Buffer.from(text);
     c = { stamp, raw, gz: zlib.gzipSync(raw, { level: 6 }) };

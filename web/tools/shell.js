@@ -106,8 +106,10 @@
 
   function loadCategoryModule(cat, toolId) {
     window.WebIDEToolModules = window.WebIDEToolModules || {};
-    const src = TOOL_MODULE_PATHS[toolId] || MODULE_PATHS[cat];
-    if (!src) return Promise.reject(new Error('Unknown tool module: ' + cat));
+    const baseSrc = TOOL_MODULE_PATHS[toolId] || MODULE_PATHS[cat];
+    if (!baseSrc) return Promise.reject(new Error('Unknown tool module: ' + cat));
+    const tv = document.querySelector('meta[name="webide-tools-v"]')?.content || '';
+    const src = (tv && tv !== '%TOOLS_V%') ? `${baseSrc}?v=${encodeURIComponent(tv)}` : baseSrc;
     if (loadedModules.has(src)) return loadedModules.get(src);
     const p = (host?.loadJs ? host.loadJs(src) : new Promise((res, rej) => {
       const s = document.createElement('script');
