@@ -2254,6 +2254,40 @@ async function attachTerm(x) {
   const term = new Terminal({ fontFamily, fontSize: 12, lineHeight: 1.2, cursorBlink: true, scrollback: 5000, theme: TERM_THEME });
   const fit = new FitAddon.FitAddon();
   term.loadAddon(fit); term.open(box); fit.fit();
+  term.attachCustomKeyEventHandler(e => {
+    if (e.type !== 'keydown') return true;
+    const k = (e.key || '').toLowerCase();
+    if (((!isMac && e.ctrlKey && !e.altKey && !e.metaKey && k === 'c')
+      || (isMac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && k === 'c'))
+      && term.hasSelection()) {
+      e.preventDefault();
+      copy(term.getSelection());
+      term.clearSelection();
+      return false;
+    }
+    if (!isMac) {
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && k === 'v') return false;
+      if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Insert') return false;
+      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && k === 'v') {
+        e.preventDefault();
+        navigator.clipboard?.readText?.().then(t => { if (t) term.paste(t); term.focus(); }).catch(() => {});
+        return false;
+      }
+    } else if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && k === 'v') {
+      return false;
+    }
+    return true;
+  });
+  box.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (term.hasSelection()) {
+      copy(term.getSelection());
+      term.clearSelection();
+      term.focus();
+    } else {
+      navigator.clipboard?.readText?.().then(t => { if (t) term.paste(t); term.focus(); }).catch(() => {});
+    }
+  });
   Object.assign(x, { term, fit, box, attached: true, busy: false });
   for (const t of terms) if (t.attached) { t.box.hidden = t !== x; if (t === x) t.box.style.visibility = ''; }
   requestAnimationFrame(() => { fit.fit(); term.focus(); });
@@ -2275,14 +2309,6 @@ async function attachTerm(x) {
     ws.onerror = () => { if (x.attached) term.write('\r\n\x1b[31m[companion connection error — is it still running?]\x1b[0m\r\n'); };
     term.onData(d => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'i', d })); });
     term.onResize(({ cols, rows }) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'r', c: cols, r: rows })); });
-    term.attachCustomKeyEventHandler(e => {
-      if (e.type !== 'keydown') return true;
-      if (!isMac && e.ctrlKey && !e.altKey && !e.shiftKey) {
-        if (e.key === 'c' && term.hasSelection()) { navigator.clipboard.writeText(term.getSelection()); term.clearSelection(); return false; }
-        if (e.key === 'v') return false;
-      }
-      return true;
-    });
     return;
   }
   term.write('\x1b[38;5;245mWebIDE Browser-Local Shell — all commands stay inside this browser.\x1b[0m\r\nType \x1b[36mhelp\x1b[0m for commands.');

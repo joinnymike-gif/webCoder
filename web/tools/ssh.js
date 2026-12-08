@@ -157,10 +157,11 @@
     const fontMinus = el('button', 'tb-btn sec sm', 'A-');
     const fontPlus = el('button', 'tb-btn sec sm', 'A+');
     const reconnBtn = el('button', 'tb-btn sec sm', zh ? '↻ 重连' : '↻ Reconnect');
+    const pasteBtn = el('button', 'tb-btn sec sm', zh ? '📋 粘贴' : '📋 Paste');
     const snipSel = el('select', 'tb-sel'); snipSel.style.maxWidth = '210px';
     const sendSnipBtn = el('button', 'tb-btn sec sm', zh ? '发送命令' : 'Send');
     const connBadge = el('span', 'tb-badge ok', comp.native ? 'Native Bridge' : 'Node Companion');
-    foot.append(fontMinus, fontPlus, reconnBtn, snipSel, sendSnipBtn, el('span', 'sp'), connBadge);
+    foot.append(fontMinus, fontPlus, reconnBtn, pasteBtn, snipSel, sendSnipBtn, el('span', 'sp'), connBadge);
 
     right.append(tabBar, formCard, termHost, foot);
     shell.append(left, right);
@@ -366,6 +367,20 @@
       renderTabs();
     }
 
+    const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent);
+    async function pasteToTerm(term) {
+      if (!term) return;
+      try {
+        const txt = await navigator.clipboard?.readText?.();
+        if (txt) term.paste(txt);
+      } catch {
+        ctx.host?.toast?.(zh
+          ? '请允许剪贴板读取权限，或直接在终端内按 Ctrl+V / Cmd+V 粘贴'
+          : 'Allow clipboard read permission or press Ctrl+V / Cmd+V in terminal', 'warn');
+      }
+      try { term.focus(); } catch {}
+    }
+
     async function openSession(cfg) {
       formCard.hidden = true;
       await ensureXterm(ctx.host);
@@ -386,6 +401,42 @@
       const fit = new window.FitAddon.FitAddon();
       term.loadAddon(fit);
       term.open(pane);
+
+      // Enable clipboard paste/copy in xterm (without blocking browser native paste events for Ctrl+V/Cmd+V)
+      term.attachCustomKeyEventHandler(e => {
+        if (e.type !== 'keydown') return true;
+        const k = (e.key || '').toLowerCase();
+        if (((!isMac && e.ctrlKey && !e.altKey && !e.metaKey && k === 'c')
+          || (isMac && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && k === 'c'))
+          && term.hasSelection()) {
+          e.preventDefault();
+          copyText(term.getSelection());
+          term.clearSelection();
+          return false;
+        }
+        if (!isMac) {
+          if (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && k === 'v') return false;
+          if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Insert') return false;
+          if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && k === 'v') {
+            e.preventDefault();
+            pasteToTerm(term);
+            return false;
+          }
+        } else if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && k === 'v') {
+          return false;
+        }
+        return true;
+      });
+      pane.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        if (term.hasSelection()) {
+          copyText(term.getSelection());
+          term.clearSelection();
+          try { term.focus(); } catch {}
+        } else {
+          pasteToTerm(term);
+        }
+      });
 
       const sid = 'sess_' + Date.now() + '_' + Math.random().toString(16).slice(2, 6);
       const sess = {
@@ -432,7 +483,7 @@
       term.writeln(`\x1b[38;5;245mConnecting to ${cfg.user ? cfg.user + '@' : ''}${cfg.host}:${cfg.port || 22} via local bridge...\x1b[0m`);
 
       ws.onopen = () => {
-        try { fit.fit(); } catch {}
+        try { fit.fit(); term.focus(); } catch {}
         sess.status = 'ok';
         renderTabs();
         ws.send(JSON.stringify({
@@ -541,6 +592,10 @@
     reconnBtn.onclick = () => {
       const s = sessions.find(x => x.id === activeSid);
       if (s) connectSocket(s);
+    };
+    pasteBtn.onclick = () => {
+      const s = sessions.find(x => x.id === activeSid);
+      if (s) pasteToTerm(s.term);
     };
     sendSnipBtn.onclick = () => {
       const s = sessions.find(x => x.id === activeSid);
