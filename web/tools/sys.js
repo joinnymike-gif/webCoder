@@ -223,69 +223,7 @@
     scan(pathInp.value);
   };
 
-  // ---------- 5. SSH & Cloudflare Tunnel Manager ----------
-  M.tunnels = function (root, ctx) {
-    if (!ctx.renderCompanionGate(root, { toolNameZh: 'SSH / CF 内网穿透', toolNameEn: 'Tunnel Manager' })) return;
-    const zh = ctx.isZh();
-    const { el } = ctx;
-
-    const form = el('div', 'tb-card');
-    const row = el('div', 'tb-row');
-    const kindSel = el('select', 'tb-sel'); kindSel.style.width = '140px';
-    kindSel.append(el('option', '', 'cloudflared'), el('option', '', 'ssh'));
-    const modeSel = el('select', 'tb-sel'); modeSel.style.width = '80px'; modeSel.hidden = true;
-    for (const m of ['-L', '-R', '-D']) modeSel.append(el('option', '', m));
-    const specInp = el('input', 'tb-inp tb-mono'); specInp.style.flex = '1'; specInp.value = 'http://127.0.0.1:47321';
-    const hostInp = el('input', 'tb-inp tb-mono'); hostInp.style.width = '170px'; hostInp.placeholder = 'user@host'; hostInp.hidden = true;
-    const startBtn = el('button', 'tb-btn sm', zh ? '启动隧道' : 'Start Tunnel');
-    const refBtn = el('button', 'tb-btn sec sm', zh ? '刷新' : 'Refresh');
-    row.append(kindSel, modeSel, specInp, hostInp, startBtn, refBtn);
-    form.append(el('div', 'tb-lbl', zh ? '新建隧道（Cloudflare Quick Tunnel 或 SSH 端口转发）' : 'New Tunnel (Cloudflare Quick Tunnel or SSH)'), row);
-
-    const list = el('div', 'tb-col');
-    root.append(form, list);
-
-    kindSel.onchange = () => {
-      const ssh = kindSel.value === 'ssh';
-      modeSel.hidden = !ssh; hostInp.hidden = !ssh;
-      specInp.value = ssh ? '8080:127.0.0.1:3000' : 'http://127.0.0.1:47321';
-    };
-
-    async function refresh() {
-      try {
-        const d = await ctx.host.compApi('/sys/tunnels');
-        list.replaceChildren(...(d.tunnels || []).map(t => {
-          const c = el('div', 'tb-card');
-          const top = el('div', 'tb-row');
-          top.append(el('span', 'tb-badge ' + (t.status === 'running' ? 'ok' : ''), t.status), el('strong', 'tb-mono', t.label), el('span', 'sp'));
-          if (t.publicUrl) {
-            const a = el('a', 'tb-btn sec sm', t.publicUrl); a.href = t.publicUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.style.textDecoration = 'none';
-            top.append(a);
-          }
-          const stopB = el('button', 'tb-btn danger sm', zh ? '停止' : 'Stop');
-          stopB.onclick = async () => { await ctx.host.compApi('/sys/tunnels/stop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: t.id }) }); refresh(); };
-          top.append(stopB);
-          c.append(top);
-          if (t.logs?.length) c.append(el('pre', 'tb-pre', t.logs.slice(-10).join('\n')));
-          return c;
-        }));
-      } catch (e) { list.replaceChildren(el('div', 'tb-card', e.message)); }
-    }
-
-    startBtn.onclick = async () => {
-      try {
-        const body = kindSel.value === 'ssh'
-          ? { kind: 'ssh', mode: modeSel.value, spec: specInp.value.trim(), host: hostInp.value.trim() }
-          : { kind: 'cloudflared', localUrl: specInp.value.trim() };
-        await ctx.host.compApi('/sys/tunnels/start', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-        setTimeout(refresh, 700);
-      } catch (e) { ctx.host.toast(e.message, 'warn'); }
-    };
-    refBtn.onclick = refresh;
-    refresh();
-  };
-
-  // ---------- 6. LAN Quick Share (with QR + PIN) ----------
+  // ---------- 5. LAN Quick Share (with QR + PIN) ----------
   M.lanshare = function (root, ctx) {
     if (!ctx.renderCompanionGate(root, { toolNameZh: '局域网扫码快传', toolNameEn: 'LAN Quick Share' })) return;
     const zh = ctx.isZh();

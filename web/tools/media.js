@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — 5 Files & Media Tools (Tier A) */
+/* WebIDE Developer Toolbox — 6 Files & Media Tools (Tier A) */
 (function () {
   'use strict';
 
@@ -702,5 +702,640 @@
       downloadBlob(lastBlob, `webide-recording-${Date.now()}.${ext}`);
     };
     ctx.onUnmount(cleanup);
+  };
+
+  // ---------- 6. Screen Capture & Annotation Studio (getDisplayMedia + Paste + Crop + Mosaic + Draw) ----------
+  M.screenshot = function (root, ctx) {
+    const zh = ctx.isZh();
+    const { el, downloadBlob } = ctx;
+
+    const COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#38bdf8', '#a855f7', '#ffffff'];
+    let mode = 'rect';
+    let color = COLORS[0];
+    let lineWidth = 4;
+    let origCanvas = null;
+    let baseCanvas = null;
+    let undoStack = [];
+    let cropSel = null;
+    let dragState = null; // { startX, startY, curX, curY, pts: [...] }
+    let activeStream = null;
+    let countdownId = null;
+
+    // --- Capture Bar ---
+    const capBar = el('div', 'tb-row');
+    const delaySel = el('select', 'tb-sel');
+    delaySel.style.width = 'auto';
+    for (const [sec, lbl] of [
+      ['0', zh ? '立即捕获' : 'Instant'],
+      ['3', zh ? '延迟 3 秒' : '3s Delay'],
+      ['5', zh ? '延迟 5 秒' : '5s Delay'],
+    ]) {
+      const o = el('option', '', lbl);
+      o.value = sec;
+      delaySel.append(o);
+    }
+    const captureBtn = el('button', 'tb-btn sm', zh ? '📸 捕获屏幕 / 窗口' : '📸 Capture Screen / Window');
+    const pasteBtn = el('button', 'tb-btn sec sm', zh ? '📋 粘贴图片' : '📋 Paste Image');
+    const fileBtn = el('button', 'tb-btn sec sm', zh ? '📂 导入图片' : '📂 Open Image');
+    const fileInp = el('input');
+    fileInp.type = 'file';
+    fileInp.accept = 'image/*';
+    fileInp.hidden = true;
+    const sizeBadge = el('span', 'tb-badge', zh ? '等待截图或粘贴图片' : 'Ready');
+    capBar.append(delaySel, captureBtn, pasteBtn, fileBtn, fileInp, el('span', 'sp'), sizeBadge);
+
+    // --- Edit & Export Toolbar ---
+    const editBar = el('div', 'tb-row');
+    const modeBtns = new Map();
+    const MODES = [
+      ['crop', zh ? '✂ 裁剪' : '✂ Crop'],
+      ['rect', zh ? '□ 矩形' : '□ Rect'],
+      ['arrow', zh ? '↗ 箭头' : '↗ Arrow'],
+      ['pen', zh ? '✏ 画笔' : '✏ Pen'],
+      ['mosaic', zh ? '▦ 马赛克' : '▦ Mosaic'],
+      ['text', zh ? 'T 文字' : 'T Text'],
+    ];
+    for (const [id, lbl] of MODES) {
+      const b = el('button', 'tb-tab' + (id === mode ? ' on' : ''), lbl);
+      b.type = 'button';
+      b.disabled = true;
+      b.onclick = () => setMode(id);
+      modeBtns.set(id, b);
+      editBar.append(b);
+    }
+
+    const applyCropBtn = el('button', 'tb-btn sm', zh ? '✓ 应用裁剪' : '✓ Apply Crop');
+    const cancelCropBtn = el('button', 'tb-btn sec sm', zh ? '✕ 取消' : '✕ Cancel');
+    applyCropBtn.type = cancelCropBtn.type = 'button';
+    applyCropBtn.hidden = cancelCropBtn.hidden = true;
+
+    const swWrap = el('div', 'tb-row');
+    swWrap.style.gap = '5px';
+    const swatchBtns = COLORS.map(c => {
+      const b = el('button', 'shot-swatch' + (c === color ? ' on' : ''));
+      b.type = 'button';
+      b.style.background = c;
+      b.title = c;
+      b.disabled = true;
+      b.onclick = () => {
+        color = c;
+        swatchBtns.forEach((x, idx) => x.classList.toggle('on', COLORS[idx] === color));
+      };
+      return b;
+    });
+    swWrap.append(...swatchBtns);
+
+    const widthSel = el('select', 'tb-sel');
+    widthSel.style.width = 'auto';
+    widthSel.disabled = true;
+    for (const w of [2, 4, 6, 10]) {
+      const o = el('option', '', `${w}px`);
+      o.value = String(w);
+      if (w === lineWidth) o.selected = true;
+      widthSel.append(o);
+    }
+    widthSel.onchange = () => { lineWidth = Number(widthSel.value) || 4; };
+
+    const undoBtn = el('button', 'tb-btn sec sm', zh ? '↩ 撤销' : '↩ Undo');
+    const resetBtn = el('button', 'tb-btn sec sm', zh ? '↺ 重置' : '↺ Reset');
+    const fmtSel = el('select', 'tb-sel');
+    fmtSel.style.width = 'auto';
+    for (const [mime, lbl] of [['image/png', 'PNG'], ['image/jpeg', 'JPEG'], ['image/webp', 'WebP']]) {
+      const o = el('option', '', lbl);
+      o.value = mime;
+      fmtSel.append(o);
+    }
+    const copyImgBtn = el('button', 'tb-btn sm', zh ? '📋 复制图片' : '📋 Copy Image');
+    const dlBtn = el('button', 'tb-btn sec sm', zh ? '⬇ 下载' : '⬇ Download');
+    for (const b of [undoBtn, resetBtn, fmtSel, copyImgBtn, dlBtn]) b.disabled = true;
+
+    editBar.append(
+      applyCropBtn, cancelCropBtn,
+      swWrap, widthSel,
+      undoBtn, resetBtn,
+      el('span', 'sp'),
+      fmtSel, copyImgBtn, dlBtn
+    );
+
+    // --- Canvas Stage ---
+    const stage = el('div', 'shot-stage');
+    const viewCanvas = el('canvas', 'shot-canvas');
+    viewCanvas.hidden = true;
+    const emptyBox = el('div', 'shot-empty');
+    emptyBox.append(
+      el('div', 'tb-head-title', zh ? '截图 / 粘贴 / 拖入图片即可编辑标注' : 'Capture, Paste, or Drop an Image to Annotate'),
+      el('div', 'tb-lbl', zh
+        ? '支持捕获整个屏幕、应用窗口或浏览器标签页；也可直接按 Ctrl+V / Cmd+V 粘贴系统截图（Win+Shift+S / Cmd+Shift+4），所有处理 100% 本地完成。'
+        : 'Capture screen, window or tab, or press Ctrl+V / Cmd+V to paste system screenshots. 100% browser-local.')
+    );
+    emptyBox.querySelectorAll('.tb-lbl').forEach(n => { n.style.whiteSpace = 'normal'; n.style.justifyContent = 'center'; n.style.lineHeight = '1.5'; });
+    stage.append(emptyBox, viewCanvas);
+
+    root.append(capBar, editBar, stage);
+
+    function cloneCanvas(src) {
+      const c = document.createElement('canvas');
+      c.width = src.width;
+      c.height = src.height;
+      c.getContext('2d').drawImage(src, 0, 0);
+      return c;
+    }
+
+    function updateCropButtons() {
+      const hasCrop = !!(baseCanvas && mode === 'crop' && cropSel && cropSel.w >= 4 && cropSel.h >= 4);
+      applyCropBtn.hidden = !hasCrop;
+      cancelCropBtn.hidden = !hasCrop;
+    }
+
+    function syncControls() {
+      const has = !!baseCanvas;
+      for (const b of modeBtns.values()) b.disabled = !has;
+      for (const b of swatchBtns) b.disabled = !has;
+      widthSel.disabled = !has;
+      undoBtn.disabled = !has || !undoStack.length;
+      resetBtn.disabled = !has || !undoStack.length;
+      fmtSel.disabled = !has;
+      copyImgBtn.disabled = !has;
+      dlBtn.disabled = !has;
+      viewCanvas.hidden = !has;
+      emptyBox.hidden = has;
+      if (has) {
+        sizeBadge.className = 'tb-badge ok';
+        sizeBadge.textContent = `${baseCanvas.width} × ${baseCanvas.height} px`;
+      } else {
+        sizeBadge.className = 'tb-badge';
+        sizeBadge.textContent = zh ? '等待截图或粘贴图片' : 'Ready';
+      }
+      updateCropButtons();
+    }
+
+    function setMode(next) {
+      mode = next;
+      if (mode !== 'crop') cropSel = null;
+      for (const [id, b] of modeBtns) b.classList.toggle('on', id === mode);
+      updateCropButtons();
+      renderView();
+    }
+
+    function pushUndo() {
+      if (!baseCanvas) return;
+      undoStack.push(cloneCanvas(baseCanvas));
+      if (undoStack.length > 20) undoStack.shift();
+      syncControls();
+    }
+
+    function loadCanvas(srcCanvas) {
+      origCanvas = cloneCanvas(srcCanvas);
+      baseCanvas = cloneCanvas(srcCanvas);
+      undoStack = [];
+      cropSel = null;
+      dragState = null;
+      syncControls();
+      renderView();
+    }
+
+    function loadImageSource(srcEl, width, height) {
+      if (!width || !height) return;
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      c.getContext('2d').drawImage(srcEl, 0, 0, width, height);
+      loadCanvas(c);
+    }
+
+    async function loadBlob(blob) {
+      if (!blob || !blob.type?.startsWith('image/')) return;
+      if (typeof createImageBitmap === 'function') {
+        try {
+          const bmp = await createImageBitmap(blob);
+          try { loadImageSource(bmp, bmp.width, bmp.height); } finally { bmp.close?.(); }
+          return;
+        } catch {}
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => loadImageSource(img, img.naturalWidth, img.naturalHeight);
+        img.onerror = () => ctx.host?.toast?.(zh ? '图片解码失败' : 'Failed to decode image', 'warn');
+        img.src = String(reader.result || '');
+      };
+      reader.onerror = () => ctx.host?.toast?.(zh ? '图片读取失败' : 'Failed to read image', 'warn');
+      reader.readAsDataURL(blob);
+    }
+
+    function normRect(x1, y1, x2, y2) {
+      const rx = Math.max(0, Math.min(baseCanvas.width, Math.min(x1, x2)));
+      const ry = Math.max(0, Math.min(baseCanvas.height, Math.min(y1, y2)));
+      const rx2 = Math.max(0, Math.min(baseCanvas.width, Math.max(x1, x2)));
+      const ry2 = Math.max(0, Math.min(baseCanvas.height, Math.max(y1, y2)));
+      return { x: Math.round(rx), y: Math.round(ry), w: Math.round(rx2 - rx), h: Math.round(ry2 - ry) };
+    }
+
+    function drawArrow(c2d, x1, y1, x2, y2, lw, strokeColor) {
+      const dx = x2 - x1, dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 2) return;
+      const ang = Math.atan2(dy, dx);
+      const head = Math.max(12, lw * 3.8);
+      c2d.save();
+      c2d.strokeStyle = strokeColor;
+      c2d.fillStyle = strokeColor;
+      c2d.lineWidth = lw;
+      c2d.lineCap = 'round';
+      c2d.beginPath();
+      c2d.moveTo(x1, y1);
+      c2d.lineTo(x2 - Math.cos(ang) * head * 0.6, y2 - Math.sin(ang) * head * 0.6);
+      c2d.stroke();
+      c2d.beginPath();
+      c2d.moveTo(x2, y2);
+      c2d.lineTo(x2 - head * Math.cos(ang - Math.PI / 7), y2 - head * Math.sin(ang - Math.PI / 7));
+      c2d.lineTo(x2 - head * Math.cos(ang + Math.PI / 7), y2 - head * Math.sin(ang + Math.PI / 7));
+      c2d.closePath();
+      c2d.fill();
+      c2d.restore();
+    }
+
+    function applyMosaic(c2d, rx, ry, rw, rh) {
+      if (rw < 2 || rh < 2) return;
+      const x0 = Math.max(0, Math.floor(rx));
+      const y0 = Math.max(0, Math.floor(ry));
+      const x1 = Math.min(baseCanvas.width, Math.ceil(rx + rw));
+      const y1 = Math.min(baseCanvas.height, Math.ceil(ry + rh));
+      const w = x1 - x0, h = y1 - y0;
+      if (w <= 0 || h <= 0) return;
+      const blk = Math.max(10, Math.round(Math.min(baseCanvas.width, baseCanvas.height) / 75));
+      const imgData = c2d.getImageData(x0, y0, w, h);
+      const data = imgData.data;
+      for (let by = 0; by < h; by += blk) {
+        const bh = Math.min(blk, h - by);
+        for (let bx = 0; bx < w; bx += blk) {
+          const bw = Math.min(blk, w - bx);
+          let r = 0, g = 0, b = 0, cnt = 0;
+          for (let py = by; py < by + bh; py++) {
+            const rowOff = py * w * 4;
+            for (let px = bx; px < bx + bw; px++) {
+              const idx = rowOff + px * 4;
+              r += data[idx];
+              g += data[idx + 1];
+              b += data[idx + 2];
+              cnt++;
+            }
+          }
+          if (!cnt) continue;
+          c2d.fillStyle = `rgb(${Math.round(r / cnt)},${Math.round(g / cnt)},${Math.round(b / cnt)})`;
+          c2d.fillRect(x0 + bx, y0 + by, bw, bh);
+        }
+      }
+    }
+
+    function renderView() {
+      if (!baseCanvas) return;
+      if (viewCanvas.width !== baseCanvas.width || viewCanvas.height !== baseCanvas.height) {
+        viewCanvas.width = baseCanvas.width;
+        viewCanvas.height = baseCanvas.height;
+      }
+      const c2d = viewCanvas.getContext('2d');
+      c2d.clearRect(0, 0, viewCanvas.width, viewCanvas.height);
+      c2d.drawImage(baseCanvas, 0, 0);
+
+      const scaleLw = Math.max(2, Math.round(lineWidth * Math.max(1, Math.min(viewCanvas.width, viewCanvas.height) / 720)));
+
+      if (mode === 'crop' && cropSel && cropSel.w >= 2 && cropSel.h >= 2) {
+        c2d.save();
+        c2d.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        c2d.fillRect(0, 0, viewCanvas.width, viewCanvas.height);
+        c2d.drawImage(baseCanvas, cropSel.x, cropSel.y, cropSel.w, cropSel.h, cropSel.x, cropSel.y, cropSel.w, cropSel.h);
+        c2d.strokeStyle = '#38bdf8';
+        c2d.lineWidth = Math.max(2, Math.round(scaleLw * 0.7));
+        c2d.setLineDash([8, 5]);
+        c2d.strokeRect(cropSel.x, cropSel.y, cropSel.w, cropSel.h);
+        c2d.restore();
+      }
+
+      if (!dragState) return;
+      const { startX, startY, curX, curY, pts } = dragState;
+      const r = normRect(startX, startY, curX, curY);
+      if (mode === 'rect') {
+        c2d.save();
+        c2d.strokeStyle = color;
+        c2d.lineWidth = scaleLw;
+        c2d.strokeRect(r.x, r.y, r.w, r.h);
+        c2d.restore();
+      } else if (mode === 'arrow') {
+        drawArrow(c2d, startX, startY, curX, curY, scaleLw, color);
+      } else if (mode === 'pen' && pts?.length > 1) {
+        c2d.save();
+        c2d.strokeStyle = color;
+        c2d.lineWidth = scaleLw;
+        c2d.lineCap = 'round';
+        c2d.lineJoin = 'round';
+        c2d.beginPath();
+        c2d.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) c2d.lineTo(pts[i][0], pts[i][1]);
+        c2d.stroke();
+        c2d.restore();
+      } else if (mode === 'mosaic') {
+        c2d.save();
+        c2d.strokeStyle = '#38bdf8';
+        c2d.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        c2d.lineWidth = 2;
+        c2d.setLineDash([6, 4]);
+        c2d.fillRect(r.x, r.y, r.w, r.h);
+        c2d.strokeRect(r.x, r.y, r.w, r.h);
+        c2d.restore();
+      }
+    }
+
+    function pointerPos(e) {
+      const rect = viewCanvas.getBoundingClientRect();
+      const sx = rect.width ? (viewCanvas.width / rect.width) : 1;
+      const sy = rect.height ? (viewCanvas.height / rect.height) : 1;
+      return [
+        Math.max(0, Math.min(viewCanvas.width, (e.clientX - rect.left) * sx)),
+        Math.max(0, Math.min(viewCanvas.height, (e.clientY - rect.top) * sy)),
+      ];
+    }
+
+    viewCanvas.addEventListener('pointerdown', e => {
+      if (!baseCanvas || e.button !== 0) return;
+      const [x, y] = pointerPos(e);
+      if (mode === 'text') {
+        const txt = window.prompt(zh ? '输入标注文字：' : 'Enter annotation text:');
+        if (!txt) return;
+        pushUndo();
+        const b2d = baseCanvas.getContext('2d');
+        const fontSize = Math.max(18, Math.round(Math.min(baseCanvas.width, baseCanvas.height) / 28) + lineWidth * 2);
+        b2d.save();
+        b2d.font = `700 ${fontSize}px system-ui, -apple-system, sans-serif`;
+        b2d.textBaseline = 'top';
+        b2d.lineWidth = Math.max(3, Math.round(fontSize / 7));
+        b2d.strokeStyle = 'rgba(0,0,0,0.75)';
+        b2d.strokeText(txt, x, y);
+        b2d.fillStyle = color;
+        b2d.fillText(txt, x, y);
+        b2d.restore();
+        renderView();
+        syncControls();
+        return;
+      }
+      viewCanvas.setPointerCapture?.(e.pointerId);
+      dragState = { startX: x, startY: y, curX: x, curY: y, pts: [[x, y]] };
+      if (mode === 'crop') {
+        cropSel = { x: Math.round(x), y: Math.round(y), w: 0, h: 0 };
+        updateCropButtons();
+      }
+      renderView();
+    });
+
+    viewCanvas.addEventListener('pointermove', e => {
+      if (!dragState || !baseCanvas) return;
+      const [x, y] = pointerPos(e);
+      dragState.curX = x;
+      dragState.curY = y;
+      if (mode === 'pen') dragState.pts.push([x, y]);
+      if (mode === 'crop') {
+        cropSel = normRect(dragState.startX, dragState.startY, x, y);
+        updateCropButtons();
+      }
+      renderView();
+    });
+
+    function commitDrag(e) {
+      if (!dragState || !baseCanvas) return;
+      try { viewCanvas.releasePointerCapture?.(e.pointerId); } catch {}
+      const { startX, startY, curX, curY, pts } = dragState;
+      dragState = null;
+
+      if (mode === 'crop') {
+        cropSel = normRect(startX, startY, curX, curY);
+        if (cropSel.w < 4 || cropSel.h < 4) cropSel = null;
+        updateCropButtons();
+        renderView();
+        return;
+      }
+
+      const r = normRect(startX, startY, curX, curY);
+      const b2d = baseCanvas.getContext('2d');
+      const scaleLw = Math.max(2, Math.round(lineWidth * Math.max(1, Math.min(baseCanvas.width, baseCanvas.height) / 720)));
+      if (mode === 'rect' && r.w >= 3 && r.h >= 3) {
+        pushUndo();
+        b2d.save();
+        b2d.strokeStyle = color;
+        b2d.lineWidth = scaleLw;
+        b2d.strokeRect(r.x, r.y, r.w, r.h);
+        b2d.restore();
+      } else if (mode === 'arrow' && Math.hypot(curX - startX, curY - startY) >= 4) {
+        pushUndo();
+        drawArrow(b2d, startX, startY, curX, curY, scaleLw, color);
+      } else if (mode === 'pen' && pts.length > 1) {
+        pushUndo();
+        b2d.save();
+        b2d.strokeStyle = color;
+        b2d.lineWidth = scaleLw;
+        b2d.lineCap = 'round';
+        b2d.lineJoin = 'round';
+        b2d.beginPath();
+        b2d.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) b2d.lineTo(pts[i][0], pts[i][1]);
+        b2d.stroke();
+        b2d.restore();
+      } else if (mode === 'mosaic' && r.w >= 4 && r.h >= 4) {
+        pushUndo();
+        applyMosaic(b2d, r.x, r.y, r.w, r.h);
+      }
+      renderView();
+      syncControls();
+    }
+    viewCanvas.addEventListener('pointerup', commitDrag);
+    viewCanvas.addEventListener('pointercancel', commitDrag);
+
+    function applyCrop() {
+      if (!baseCanvas || !cropSel || cropSel.w < 4 || cropSel.h < 4) return;
+      pushUndo();
+      const c = document.createElement('canvas');
+      c.width = cropSel.w;
+      c.height = cropSel.h;
+      c.getContext('2d').drawImage(baseCanvas, cropSel.x, cropSel.y, cropSel.w, cropSel.h, 0, 0, cropSel.w, cropSel.h);
+      baseCanvas = c;
+      cropSel = null;
+      syncControls();
+      renderView();
+    }
+    applyCropBtn.onclick = applyCrop;
+    cancelCropBtn.onclick = () => { cropSel = null; updateCropButtons(); renderView(); };
+
+    function undo() {
+      if (!undoStack.length) return;
+      baseCanvas = undoStack.pop();
+      cropSel = null;
+      syncControls();
+      renderView();
+    }
+    undoBtn.onclick = undo;
+    resetBtn.onclick = () => {
+      if (!origCanvas) return;
+      loadCanvas(origCanvas);
+    };
+
+    function stopStream() {
+      clearInterval(countdownId);
+      countdownId = null;
+      activeStream?.getTracks().forEach(t => t.stop());
+      activeStream = null;
+    }
+
+    async function grabScreenNow() {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        return ctx.host?.toast?.(zh ? '当前浏览器不支持 getDisplayMedia 截屏' : 'getDisplayMedia not supported', 'warn');
+      }
+      try {
+        stopStream();
+        captureBtn.disabled = true;
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: { cursor: 'always' }, audio: false });
+        activeStream = stream;
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.srcObject = stream;
+        await new Promise((resolve, reject) => {
+          v.onloadeddata = resolve;
+          v.onerror = () => reject(new Error('Video capture failed'));
+        });
+        await v.play().catch(() => {});
+        // Wait 1 animation frame so compositor presents full-resolution track dimensions
+        await new Promise(r => requestAnimationFrame(r));
+        loadImageSource(v, v.videoWidth, v.videoHeight);
+        v.srcObject = null;
+        stopStream();
+        ctx.host?.toast?.(zh ? '已捕获截图，可直接打码或标注' : 'Screenshot captured');
+      } catch (e) {
+        stopStream();
+        if (e?.name !== 'AbortError' && e?.name !== 'NotAllowedError') {
+          ctx.host?.toast?.(e?.message || 'Capture failed', 'warn');
+        }
+      } finally {
+        captureBtn.disabled = false;
+        captureBtn.textContent = zh ? '📸 捕获屏幕 / 窗口' : '📸 Capture Screen / Window';
+      }
+    }
+
+    captureBtn.onclick = () => {
+      if (countdownId) {
+        clearInterval(countdownId);
+        countdownId = null;
+        captureBtn.textContent = zh ? '📸 捕获屏幕 / 窗口' : '📸 Capture Screen / Window';
+        return;
+      }
+      let rem = Number(delaySel.value) || 0;
+      if (rem <= 0) { grabScreenNow(); return; }
+      captureBtn.textContent = zh ? `⏱ ${rem}s 后捕获 (点击取消)` : `⏱ Capturing in ${rem}s`;
+      countdownId = setInterval(() => {
+        rem--;
+        if (rem <= 0) {
+          clearInterval(countdownId);
+          countdownId = null;
+          captureBtn.textContent = zh ? '📸 捕获屏幕 / 窗口' : '📸 Capture Screen / Window';
+          grabScreenNow();
+        } else {
+          captureBtn.textContent = zh ? `⏱ ${rem}s 后捕获 (点击取消)` : `⏱ Capturing in ${rem}s`;
+        }
+      }, 1000);
+    };
+
+    pasteBtn.onclick = async () => {
+      if (!navigator.clipboard?.read) {
+        return ctx.host?.toast?.(zh ? '请直接按 Ctrl+V / Cmd+V 粘贴图片' : 'Press Ctrl+V / Cmd+V to paste image', 'warn');
+      }
+      try {
+        const items = await navigator.clipboard.read();
+        for (const it of items) {
+          const imgType = it.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            loadBlob(await it.getType(imgType));
+            return;
+          }
+        }
+        ctx.host?.toast?.(zh ? '剪贴板中没有图片' : 'No image found in clipboard', 'warn');
+      } catch {
+        ctx.host?.toast?.(zh ? '请允许剪贴板读取权限，或按 Ctrl+V / Cmd+V 粘贴' : 'Allow clipboard permission or press Ctrl+V / Cmd+V', 'warn');
+      }
+    };
+
+    fileBtn.onclick = () => fileInp.click();
+    fileInp.onchange = () => {
+      if (fileInp.files?.[0]) loadBlob(fileInp.files[0]);
+      fileInp.value = '';
+    };
+    stage.ondragover = e => { e.preventDefault(); stage.classList.add('drag'); };
+    stage.ondragleave = () => stage.classList.remove('drag');
+    stage.ondrop = e => {
+      e.preventDefault();
+      stage.classList.remove('drag');
+      if (e.dataTransfer?.files?.[0]) loadBlob(e.dataTransfer.files[0]);
+    };
+
+    copyImgBtn.onclick = async () => {
+      if (!baseCanvas) return;
+      try {
+        const blob = await new Promise(r => baseCanvas.toBlob(r, 'image/png'));
+        if (!blob || !window.ClipboardItem || !navigator.clipboard?.write) {
+          throw new Error(zh ? '当前环境不支持复制图片到剪贴板，请使用下载' : 'Clipboard image write unsupported');
+        }
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+        ctx.host?.toast?.(zh ? '已复制截图到剪贴板' : 'Screenshot copied to clipboard');
+      } catch (e) {
+        ctx.host?.toast?.(e?.message || (zh ? '复制失败，请使用下载' : 'Copy failed'), 'warn');
+      }
+    };
+
+    dlBtn.onclick = async () => {
+      if (!baseCanvas) return;
+      const mime = fmtSel.value || 'image/png';
+      const ext = mime === 'image/jpeg' ? 'jpg' : mime === 'image/webp' ? 'webp' : 'png';
+      const blob = await new Promise(r => baseCanvas.toBlob(r, mime, 0.92));
+      if (blob) downloadBlob(blob, `webide-screenshot-${Date.now()}.${ext}`);
+    };
+
+    const isPaneActive = () => root.isConnected && !root.closest('[hidden]');
+    const onDocPaste = e => {
+      if (!isPaneActive()) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const it of items) {
+        if (it.type?.startsWith('image/')) {
+          e.preventDefault();
+          loadBlob(it.getAsFile());
+          return;
+        }
+      }
+    };
+    const onDocKeydown = e => {
+      if (!isPaneActive()) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && (e.key || '').toLowerCase() === 'z' && undoStack.length) {
+        e.preventDefault();
+        undo();
+      } else if (e.key === 'Enter' && mode === 'crop' && cropSel && cropSel.w >= 4 && cropSel.h >= 4) {
+        e.preventDefault();
+        applyCrop();
+      } else if (e.key === 'Escape' && mode === 'crop' && cropSel) {
+        e.preventDefault();
+        cropSel = null;
+        updateCropButtons();
+        renderView();
+      }
+    };
+    document.addEventListener('paste', onDocPaste);
+    document.addEventListener('keydown', onDocKeydown);
+
+    ctx.onUnmount(() => {
+      stopStream();
+      document.removeEventListener('paste', onDocPaste);
+      document.removeEventListener('keydown', onDocKeydown);
+    });
+    syncControls();
   };
 })();

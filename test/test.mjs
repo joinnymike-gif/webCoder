@@ -31,6 +31,8 @@ for (const tf of toolJsFiles) {
 }
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
 assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 42, 'toolbox manifest registers all 42 Tier A + B tools');
+assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
+assert.ok(!/id:\s*'tunnels'/.test(manifestSrc), 'toolbox manifest removes tunnels tool');
 assert.ok(html.includes('<script src="/app.js"></script>'), 'index.html loads /app.js');
 assert.ok(html.includes('<link rel="stylesheet" href="/app.css">'), 'index.html loads /app.css');
 assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/.test(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, '')), 'index.html has no inline executable script');

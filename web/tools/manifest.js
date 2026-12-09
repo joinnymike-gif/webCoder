@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (41 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (42 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -126,7 +126,7 @@
       descZh: '基于 Screen Wake Lock 防止当前屏幕休眠', descEn: 'Screen Wake Lock with countdown timer',
       kw: 'wake lock keep awake sleep screen' },
 
-    // --- Tier A: 5 Files & Media Tools ---
+    // --- Tier A: 6 Files & Media Tools ---
     { id: 'apiclient', cat: 'media', tier: 'A', icon: '🚀', color: '#3b82f6',
       zh: 'API 请求调试器', en: 'API Client',
       descZh: 'cURL 导入/生成、浏览直连或 Companion 无 CORS 代理', descEn: 'cURL import/export, fetch or Companion proxy',
@@ -147,8 +147,12 @@
       zh: '屏幕 / 标签页录屏', en: 'Screen Recorder',
       descZh: '倒计时录屏（可选麦克风）、预览与一键下载', descEn: 'Capture tab/window/screen with mic & download',
       kw: 'record screen video media capture' },
+    { id: 'screenshot', cat: 'media', tier: 'A', icon: '📸', color: '#38bdf8',
+      zh: '屏幕截图与标注', en: 'Screen Capture',
+      descZh: '抓取屏幕/窗口/标签页、框选裁剪、马赛克打码、标注与一键复制', descEn: 'Capture screen/window/tab, crop, mosaic blur, annotate & copy',
+      kw: 'screenshot capture snip screen crop blur mosaic annotate image' },
 
-    // --- Tier B: 10 Companion-Backed System & SSH Tools ---
+    // --- Tier B: 9 Companion-Backed System & SSH Tools ---
     { id: 'ssh', cat: 'sys', tier: 'B', icon: '>_', color: '#22d3ee',
       zh: 'SSH 终端', en: 'SSH Terminal',
       descZh: '仿 Tabby 多标签远程 VPS 终端（本地直连不上云）', descEn: 'Tabby-style multi-tab local SSH client (zero cloud)',
@@ -169,10 +173,6 @@
       zh: '磁盘空间透视', en: 'Disk Lens',
       descZh: '目录体积柱状排行下钻分析，定位占用元凶', descEn: 'Drill-down directory size bar breakdown',
       kw: 'disk space size folder storage' },
-    { id: 'tunnels', cat: 'sys', tier: 'B', icon: '🚇', color: '#06b6d4',
-      zh: 'SSH / CF 内网穿透', en: 'Tunnel Manager',
-      descZh: '管理 SSH -L/-R/-D 与 Cloudflare Tunnel 进程', descEn: 'SSH port forward & Cloudflare quick tunnels',
-      kw: 'ssh tunnel cloudflared port forward' },
     { id: 'lanshare', cat: 'sys', tier: 'B', icon: '📲', color: '#22d3ee',
       zh: '局域网扫码快传', en: 'LAN Quick Share',
       descZh: '二维码 + PIN 局域网网页双向互传文字与文件', descEn: 'QR + PIN LAN file & text exchange server',
