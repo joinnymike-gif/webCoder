@@ -27,6 +27,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 type sshHostEntry struct {
@@ -227,10 +228,36 @@ func expandHome(p string) string {
 	return p
 }
 
+func splitValidUTF8(data []byte) (string, []byte) {
+	if len(data) == 0 {
+		return "", nil
+	}
+	cut := len(data)
+	start := cut - 3
+	if start < 0 {
+		start = 0
+	}
+	for i := cut - 1; i >= start; i-- {
+		if (data[i] & 0xc0) != 0x80 {
+			if !utf8.FullRune(data[i:]) {
+				cut = i
+			}
+			break
+		}
+	}
+	if cut == len(data) {
+		return string(data), nil
+	}
+	rem := make([]byte, len(data)-cut)
+	copy(rem, data[cut:])
+	return string(data[:cut]), rem
+}
+
 type wsConn struct {
-	c  net.Conn
-	br *bufio.Reader
-	mu sync.Mutex
+	c      net.Conn
+	br     *bufio.Reader
+	mu     sync.Mutex
+	closed bool
 }
 
 func upgradeWS(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
@@ -246,6 +273,12 @@ func upgradeWS(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	if err != nil {
 		return nil, err
 	}
+	_ = conn.SetDeadline(time.Time{})
+	if tc, ok := conn.(*net.TCPConn); ok {
+		_ = tc.SetNoDelay(true)
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(15 * time.Second)
+	}
 	h := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
 	accept := base64.StdEncoding.EncodeToString(h[:])
 	resp := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\n\r\n"
@@ -256,37 +289,49 @@ func upgradeWS(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 	return &wsConn{c: conn, br: rw.Reader}, nil
 }
 
-func (ws *wsConn) sendFrame(opcode byte, payload []byte) {
+func (ws *wsConn) sendFrame(opcode byte, payload []byte) error {
 	ws.mu.Lock()
 	defer ws.mu.Unlock()
+	if ws.closed {
+		return io.ErrClosedPipe
+	}
 	l := len(payload)
-	var head []byte
+	hLen := 2
+	if l >= 65536 {
+		hLen = 10
+	} else if l >= 126 {
+		hLen = 4
+	}
+	frame := make([]byte, hLen+l)
+	frame[0] = 0x80 | opcode
 	if l < 126 {
-		head = []byte{0x80 | opcode, byte(l)}
+		frame[1] = byte(l)
 	} else if l < 65536 {
-		head = make([]byte, 4)
-		head[0] = 0x80 | opcode
-		head[1] = 126
-		binary.BigEndian.PutUint16(head[2:], uint16(l))
+		frame[1] = 126
+		binary.BigEndian.PutUint16(frame[2:], uint16(l))
 	} else {
-		head = make([]byte, 10)
-		head[0] = 0x80 | opcode
-		head[1] = 127
-		binary.BigEndian.PutUint64(head[2:], uint64(l))
+		frame[1] = 127
+		binary.BigEndian.PutUint64(frame[2:], uint64(l))
 	}
-	_, _ = ws.c.Write(head)
 	if l > 0 {
-		_, _ = ws.c.Write(payload)
+		copy(frame[hLen:], payload)
 	}
+	_ = ws.c.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	_, err := ws.c.Write(frame)
+	_ = ws.c.SetWriteDeadline(time.Time{})
+	return err
 }
 
 func (ws *wsConn) sendJSON(v any) {
 	b, _ := json.Marshal(v)
-	ws.sendFrame(1, b)
+	_ = ws.sendFrame(1, b)
 }
 
 func (ws *wsConn) close() {
-	ws.sendFrame(8, nil)
+	_ = ws.sendFrame(8, nil)
+	ws.mu.Lock()
+	ws.closed = true
+	ws.mu.Unlock()
 	_ = ws.c.Close()
 }
 
@@ -342,7 +387,7 @@ func (ws *wsConn) readMessage() (string, error) {
 		case 8:
 			return "", io.EOF
 		case 9:
-			ws.sendFrame(10, payload)
+			_ = ws.sendFrame(10, payload)
 			continue
 		case 10:
 			continue
@@ -372,13 +417,17 @@ type wsMsg struct {
 	D            string `json:"d"`
 	C            int    `json:"c"`
 	R            int    `json:"r"`
+	TS           int64  `json:"ts"`
 }
 
 func handleSSHSocket(ws *wsConn) {
 	var sess sshSession
 	var tmpKey string
+	var keyMu sync.Mutex
 	var once sync.Once
 	rmKey := func() {
+		keyMu.Lock()
+		defer keyMu.Unlock()
 		if tmpKey != "" {
 			_ = os.Remove(tmpKey)
 			tmpKey = ""
@@ -394,6 +443,24 @@ func handleSSHSocket(ws *wsConn) {
 	}
 	defer cleanup()
 
+	pingDone := make(chan struct{})
+	defer close(pingDone)
+	go func() {
+		tk := time.NewTicker(20 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-pingDone:
+				return
+			case <-tk.C:
+				if err := ws.sendFrame(9, nil); err != nil {
+					ws.close()
+					return
+				}
+			}
+		}
+	}()
+
 	for {
 		raw, err := ws.readMessage()
 		if err != nil {
@@ -401,6 +468,14 @@ func handleSSHSocket(ws *wsConn) {
 		}
 		var m wsMsg
 		if err := json.Unmarshal([]byte(raw), &m); err != nil {
+			continue
+		}
+		if m.T == "ping" {
+			ts := m.TS
+			if ts == 0 {
+				ts = time.Now().UnixMilli()
+			}
+			ws.sendJSON(map[string]any{"t": "pong", "ts": ts})
 			continue
 		}
 		if sess == nil {
@@ -437,7 +512,14 @@ func handleSSHSocket(ws *wsConn) {
 				return
 			}
 
-			sshArgs := []string{"-tt", "-o", "ServerAliveInterval=30", "-p", strconv.Itoa(port)}
+			sshArgs := []string{
+				"-tt",
+				"-o", "ServerAliveInterval=15",
+				"-o", "ServerAliveCountMax=6",
+				"-o", "TCPKeepAlive=yes",
+				"-o", "ConnectTimeout=15",
+				"-p", strconv.Itoa(port),
+			}
 			if strings.TrimSpace(m.PrivateKey) != "" {
 				f, err := os.CreateTemp("", "webide-ssh-*.key")
 				if err != nil {
@@ -452,9 +534,11 @@ func handleSSHSocket(ws *wsConn) {
 				}
 				_, _ = f.WriteString(k)
 				_ = f.Close()
+				keyMu.Lock()
 				tmpKey = f.Name()
+				keyMu.Unlock()
 				sshArgs = append(sshArgs, "-i", tmpKey, "-o", "IdentitiesOnly=yes")
-				time.AfterFunc(8*time.Second, rmKey)
+				time.AfterFunc(60*time.Second, rmKey)
 			} else if strings.TrimSpace(m.IdentityPath) != "" {
 				exp := expandHome(m.IdentityPath)
 				if exp == "" || strings.HasPrefix(exp, "-") || strings.ContainsAny(exp, "\x00\r\n") {

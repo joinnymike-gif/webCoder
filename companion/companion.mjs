@@ -21,6 +21,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { StringDecoder } from 'node:string_decoder';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf('--' + name); return i >= 0 && args[i + 1] ? args[i + 1] : dflt; };
@@ -106,12 +107,29 @@ function wsEncode(data, opcode = 1) {
   else { head = Buffer.alloc(10); head[0] = 0x80 | opcode; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
   return Buffer.concat([head, payload]);
 }
-function wsHandle(socket, handlers) {
+function wsHandle(socket, handlers, head = null) {
   const onMessage = text => handlers.onMessage?.(text);
   const onClose = () => handlers.onClose?.();
-  let buf = Buffer.alloc(0), frags = [], fragOp = 1;
-  const send = (data, opcode) => { try { socket.write(wsEncode(data, opcode)); } catch {} };
-  socket.on('data', chunk => {
+  let buf = Buffer.alloc(0), frags = [], fragOp = 1, closed = false, pingTimer = null;
+  function fireClose() {
+    if (closed) return;
+    closed = true;
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+    onClose();
+  }
+  const send = (data, opcode) => {
+    if (closed || socket.destroyed || !socket.writable) return false;
+    try { socket.write(wsEncode(data, opcode)); return true; }
+    catch { fireClose(); return false; }
+  };
+  pingTimer = setInterval(() => {
+    if (closed) { clearInterval(pingTimer); pingTimer = null; return; }
+    if (socket.writable) send('', 9);
+  }, 20000);
+  pingTimer.unref?.();
+
+  function onData(chunk) {
+    if (closed || !chunk || !chunk.length) return;
     buf = Buffer.concat([buf, chunk]);
     for (;;) {
       if (buf.length < 2) return;
@@ -122,19 +140,36 @@ function wsHandle(socket, handlers) {
       const maskAt = off; if (masked) off += 4;
       if (buf.length < off + len) return;
       let payload = buf.subarray(off, off + len);
-      if (masked) { const m = buf.subarray(maskAt, maskAt + 4); payload = Buffer.from(payload.map((b, i) => b ^ m[i % 4])); }
+      if (masked) {
+        const m = buf.subarray(maskAt, maskAt + 4);
+        const out = Buffer.allocUnsafe(len);
+        for (let i = 0; i < len; i++) out[i] = payload[i] ^ m[i % 4];
+        payload = out;
+      }
       buf = buf.subarray(off + len);
-      if (op === 8) { send('', 8); socket.end(); onClose?.(); return; }
+      if (op === 8) { send('', 8); socket.end(); fireClose(); return; }
       if (op === 9) { send(payload, 10); continue; }
       if (op === 10) continue;
       if (!fin) { if (!frags.length) fragOp = op; frags.push(payload); continue; }
       if (frags.length) { frags.push(payload); payload = Buffer.concat(frags); frags = []; op === 0 && (op = fragOp); }
       onMessage(payload.toString('utf8'));
     }
-  });
-  socket.on('error', () => onClose?.());
-  socket.on('close', () => onClose?.());
-  return { send: (text) => send(text, 1), close: () => { send('', 8); socket.end(); } };
+  }
+  socket.on('data', onData);
+  socket.on('end', fireClose);
+  socket.on('error', fireClose);
+  socket.on('close', fireClose);
+  if (head && head.length) {
+    const initChunk = Buffer.from(head);
+    queueMicrotask(() => onData(initChunk));
+  }
+  return {
+    send: (text) => send(text, 1),
+    close: () => {
+      if (!closed) { send('', 8); try { socket.end(); } catch {} fireClose(); }
+      else { try { socket.end(); } catch {} }
+    },
+  };
 }
 
 let ptyMod = null, ptyTried = false;
@@ -143,9 +178,9 @@ async function getPty() {
   return ptyMod;
 }
 
-async function handleTerm(socket, req) {
+async function handleTerm(socket, req, head = null) {
   const handlers = { onMessage: null, onClose: () => cleanup() };
-  const ws = wsHandle(socket, handlers);
+  const ws = wsHandle(socket, handlers, head);
   let cleaned = false, write = () => {}, kill = () => {}, resize = () => {};
   function cleanup() { if (!cleaned) { cleaned = true; kill(); } }
   const pty = await getPty();
@@ -172,11 +207,11 @@ async function handleTerm(socket, req) {
   };
 }
 
-function handleAcp(socket) {
+function handleAcp(socket, head = null) {
   if (!AGENT_CMD) { socket.destroy(); return; }
   const parts = AGENT_CMD.split(' ').filter(Boolean);
   const child = spawn(parts[0], parts.slice(1), { cwd: ROOT, env: process.env, shell: false });
-  const ws = wsHandle(socket, { onMessage: text => { try { child.stdin.write(text.endsWith('\n') ? text : text + '\n'); } catch {} }, onClose: () => { try { child.kill('SIGKILL'); } catch {} } });
+  const ws = wsHandle(socket, { onMessage: text => { try { child.stdin.write(text.endsWith('\n') ? text : text + '\n'); } catch {} }, onClose: () => { try { child.kill('SIGKILL'); } catch {} } }, head);
   let buf = '';
   child.stdout.on('data', d => {
     buf += d.toString('utf8');
@@ -267,31 +302,49 @@ function listLocalSshKeyPaths() {
 }
 
 const PY_PTY_BRIDGE = [
-  'import sys,os,pty,tty,fcntl,termios,struct,select,subprocess,json',
+  'import sys,os,pty,fcntl,termios,struct,select,subprocess,json,errno,signal',
+  'try: signal.signal(signal.SIGHUP, signal.SIG_IGN)',
+  'except Exception: pass',
   'cols,rows=int(sys.argv[1]),int(sys.argv[2]); cmd=sys.argv[3:]',
   'master,slave=pty.openpty()',
   'fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",rows,cols,0,0))',
   'p=subprocess.Popen(cmd,stdin=slave,stdout=slave,stderr=slave,start_new_session=True)',
   'os.close(slave)',
-  'buf=""',
+  'def write_all(fd,data):',
+  '  v=memoryview(data); off=0',
+  '  while off<len(v):',
+  '    try: n=os.write(fd,v[off:]); off+=n',
+  '    except OSError as e:',
+  '      if e.errno in (errno.EINTR, errno.EAGAIN): continue',
+  '      raise',
+  'rawbuf=b""',
   'while True:',
-  '  r,_,_=select.select([master,0],[],[],0.1)',
+  '  try: r,_,_=select.select([master,0],[],[],0.1)',
+  '  except InterruptedError: continue',
+  '  except OSError as e:',
+  '    if e.errno==errno.EINTR: continue',
+  '    break',
   '  if master in r:',
   '    try:',
   '      d=os.read(master,8192)',
   '      if not d: break',
   '      sys.stdout.buffer.write(d); sys.stdout.buffer.flush()',
-  '    except OSError: break',
+  '    except OSError as e:',
+  '      if e.errno in (errno.EINTR, errno.EAGAIN): continue',
+  '      break',
   '  if 0 in r:',
-  '    c=os.read(0,4096)',
+  '    try: c=os.read(0,4096)',
+  '    except OSError as e:',
+  '      if e.errno in (errno.EINTR, errno.EAGAIN): continue',
+  '      break',
   '    if not c: break',
-  '    buf+=c.decode("utf-8","ignore")',
-  '    while "\\n" in buf:',
-  '      line,buf=buf.split("\\n",1)',
+  '    rawbuf+=c',
+  '    while b"\\n" in rawbuf:',
+  '      line,rawbuf=rawbuf.split(b"\\n",1)',
   '      if not line: continue',
   '      try:',
-  '        m=json.loads(line)',
-  '        if m.get("t")=="i": os.write(master,m.get("d","").encode("utf-8"))',
+  '        m=json.loads(line.decode("utf-8","replace"))',
+  '        if m.get("t")=="i": write_all(master,m.get("d","").encode("utf-8"))',
   '        elif m.get("t")=="r": fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack("HHHH",int(m.get("r",24)),int(m.get("c",80)),0,0))',
   '      except Exception: pass',
   '  if p.poll() is not None and master not in r: break',
@@ -317,7 +370,7 @@ function expandHomePath(p) {
   return s;
 }
 
-async function handleSshWs(socket) {
+async function handleSshWs(socket, head = null) {
   let cleaned = false, writeFn = () => {}, resizeFn = () => {}, killFn = () => {}, tmpKeyPath = null, tmpKeyTimer = null;
   function rmTmpKey() {
     if (tmpKeyTimer) { clearTimeout(tmpKeyTimer); tmpKeyTimer = null; }
@@ -330,11 +383,15 @@ async function handleSshWs(socket) {
     rmTmpKey();
   }
   const handlers = { onMessage: null, onClose: cleanup };
-  const ws = wsHandle(socket, handlers);
-  let started = false;
+  const ws = wsHandle(socket, handlers, head);
+  let started = false, lastCols = 0, lastRows = 0;
 
   handlers.onMessage = async text => {
     let m; try { m = JSON.parse(text); } catch { return; }
+    if (m.t === 'ping') {
+      ws.send(JSON.stringify({ t: 'pong', ts: m.ts || Date.now() }));
+      return;
+    }
     if (!started) {
       if (m.t !== 'connect') return;
       if (!ENABLE_SSH) { ws.send(JSON.stringify({ t: 'o', d: '\r\n[SSH disabled on companion]\r\n' })); ws.close(); return; }
@@ -343,6 +400,8 @@ async function handleSshWs(socket) {
       const port = m.port ? Number(m.port) : 22;
       const cols = Math.min(400, Math.max(20, Number(m.cols) || 80));
       const rows = Math.min(200, Math.max(10, Number(m.rows) || 24));
+      lastCols = cols;
+      lastRows = rows;
       if (!host || host.startsWith('-') || !/^[a-zA-Z0-9._:\-]+$/.test(host)) {
         ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[31mInvalid SSH host.\x1b[0m\r\n' }));
         ws.send(JSON.stringify({ t: 'x', code: 1 }));
@@ -362,13 +421,20 @@ async function handleSshWs(socket) {
         return;
       }
 
-      const sshArgs = ['-tt', '-o', 'ServerAliveInterval=30', '-p', String(port)];
+      const sshArgs = [
+        '-tt',
+        '-o', 'ServerAliveInterval=15',
+        '-o', 'ServerAliveCountMax=6',
+        '-o', 'TCPKeepAlive=yes',
+        '-o', 'ConnectTimeout=15',
+        '-p', String(port),
+      ];
       if (m.privateKey && typeof m.privateKey === 'string' && m.privateKey.trim()) {
         tmpKeyPath = path.join(os.tmpdir(), 'webide-ssh-' + crypto.randomBytes(12).toString('hex') + '.key');
         const keyText = m.privateKey.endsWith('\n') ? m.privateKey : m.privateKey + '\n';
         fs.writeFileSync(tmpKeyPath, keyText, { mode: 0o600 });
         sshArgs.push('-i', tmpKeyPath, '-o', 'IdentitiesOnly=yes');
-        tmpKeyTimer = setTimeout(rmTmpKey, 8000);
+        tmpKeyTimer = setTimeout(rmTmpKey, 60000);
         tmpKeyTimer.unref?.();
       } else if (m.identityPath && typeof m.identityPath === 'string') {
         const exp = expandHomePath(m.identityPath);
@@ -398,10 +464,14 @@ async function handleSshWs(socket) {
           shell: false,
         });
         activeSshProcs.add(child);
-        child.stdout.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
-        child.stderr.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
+        const decOut = new StringDecoder('utf8');
+        const decErr = new StringDecoder('utf8');
+        child.stdout.on('data', d => { const s = decOut.write(d); if (s) ws.send(JSON.stringify({ t: 'o', d: s })); });
+        child.stderr.on('data', d => { const s = decErr.write(d); if (s) ws.send(JSON.stringify({ t: 'o', d: s })); });
         child.on('close', code => {
           activeSshProcs.delete(child);
+          const fOut = decOut.end() + decErr.end();
+          if (fOut) ws.send(JSON.stringify({ t: 'o', d: fOut }));
           rmTmpKey();
           ws.send(JSON.stringify({ t: 'x', code: code ?? -1 }));
           ws.close();
@@ -412,11 +482,15 @@ async function handleSshWs(socket) {
       } else {
         const child = spawn('ssh', sshArgs, { cwd: os.homedir(), env: process.env, shell: false });
         activeSshProcs.add(child);
+        const decOut = new StringDecoder('utf8');
+        const decErr = new StringDecoder('utf8');
         ws.send(JSON.stringify({ t: 'o', d: '\r\n\x1b[33m[pipe mode: interactive full-screen apps limited]\x1b[0m\r\n' }));
-        child.stdout.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
-        child.stderr.on('data', d => ws.send(JSON.stringify({ t: 'o', d: d.toString('utf8') })));
+        child.stdout.on('data', d => { const s = decOut.write(d); if (s) ws.send(JSON.stringify({ t: 'o', d: s })); });
+        child.stderr.on('data', d => { const s = decErr.write(d); if (s) ws.send(JSON.stringify({ t: 'o', d: s })); });
         child.on('close', code => {
           activeSshProcs.delete(child);
+          const fOut = decOut.end() + decErr.end();
+          if (fOut) ws.send(JSON.stringify({ t: 'o', d: fOut }));
           rmTmpKey();
           ws.send(JSON.stringify({ t: 'x', code: code ?? -1 }));
           ws.close();
@@ -427,7 +501,14 @@ async function handleSshWs(socket) {
       return;
     }
     if (m.t === 'i') writeFn(m.d || '');
-    else if (m.t === 'r') resizeFn(Math.min(400, Math.max(20, Number(m.c) || 80)), Math.min(200, Math.max(10, Number(m.r) || 24)));
+    else if (m.t === 'r') {
+      const nc = Math.min(400, Math.max(20, Number(m.c) || 80));
+      const nr = Math.min(200, Math.max(10, Number(m.r) || 24));
+      if (nc !== lastCols || nr !== lastRows) {
+        lastCols = nc; lastRows = nr;
+        resizeFn(nc, nr);
+      }
+    }
   };
 }
 
@@ -1043,15 +1124,18 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.on('upgrade', (req, socket) => {
+server.on('upgrade', (req, socket, head) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   if (!originOk(req.headers.origin || '') || !tokenOk(u.searchParams.get('token') || '')) { socket.destroy(); return; }
   const key = req.headers['sec-websocket-key'];
   if (!key) { socket.destroy(); return; }
+  socket.setTimeout(0);
+  socket.setNoDelay(true);
+  socket.setKeepAlive(true, 15000);
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + wsAccept(key) + '\r\n\r\n');
-  if (u.pathname === '/term') handleTerm(socket, req).catch(() => socket.destroy());
-  else if (u.pathname === '/sys/ssh') handleSshWs(socket).catch(() => socket.destroy());
-  else if (u.pathname === '/acp') handleAcp(socket);
+  if (u.pathname === '/term') handleTerm(socket, req, head).catch(() => socket.destroy());
+  else if (u.pathname === '/sys/ssh') handleSshWs(socket, head).catch(() => socket.destroy());
+  else if (u.pathname === '/acp') handleAcp(socket, head);
   else socket.destroy();
 });
 

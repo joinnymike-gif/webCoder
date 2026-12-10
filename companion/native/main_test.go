@@ -17,6 +17,20 @@ import (
 	"time"
 )
 
+func TestSplitValidUTF8(t *testing.T) {
+	// "中" is E4 B8 AD (3 bytes). Split after 2 bytes across reads.
+	raw := []byte("hi\xe4\xb8")
+	txt, carry := splitValidUTF8(raw)
+	if txt != "hi" || len(carry) != 2 || carry[0] != 0xe4 || carry[1] != 0xb8 {
+		t.Fatalf("unexpected split result: txt=%q carry=%x", txt, carry)
+	}
+	next := append(carry, []byte("\xad!")...)
+	txt2, carry2 := splitValidUTF8(next)
+	if txt2 != "中!" || len(carry2) != 0 {
+		t.Fatalf("expected clean reassembly of '中!', got txt=%q carry=%x", txt2, carry2)
+	}
+}
+
 func TestTokenAndOriginGuards(t *testing.T) {
 	if !tokenOK("abc123", "abc123") {
 		t.Fatal("expected matching token to pass")
@@ -293,7 +307,24 @@ func TestWebSocketSSHValidationAndSession(t *testing.T) {
 		}
 	}
 
-	// 3. Real ssh invocation against closed loopback port streams output and exits cleanly
+	// 3. Heartbeat frames: JSON ping->pong and RFC 6455 opcode 9->10
+	hbConn, hbBr := dialTestWS(t, addr, "/sys/ssh?token=ws-tok")
+	_ = hbConn.SetDeadline(time.Now().Add(5 * time.Second))
+	writeMaskedTextFrame(t, hbConn, []byte(`{"t":"ping","ts":42}`))
+	op, txt, err := readServerTextFrame(hbBr)
+	if err != nil || op != 1 || !strings.Contains(txt, `"t":"pong"`) || !strings.Contains(txt, `"ts":42`) {
+		hbConn.Close()
+		t.Fatalf("expected json pong frame, got op=%d txt=%q err=%v", op, txt, err)
+	}
+	var pm [4]byte
+	hbConn.Write([]byte{0x89, 0x82, pm[0], pm[1], pm[2], pm[3], 'h', 'i'})
+	op2, txt2, err2 := readServerTextFrame(hbBr)
+	hbConn.Close()
+	if err2 != nil || op2 != 10 || txt2 != "hi" {
+		t.Fatalf("expected RFC 6455 pong op=10 'hi', got op=%d txt=%q err=%v", op2, txt2, err2)
+	}
+
+	// 4. Real ssh invocation against closed loopback port streams output and exits cleanly
 	conn, br := dialTestWS(t, addr, "/sys/ssh?token=ws-tok")
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(8 * time.Second))

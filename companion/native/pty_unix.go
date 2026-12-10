@@ -11,31 +11,49 @@ import (
 	"sync"
 )
 
-const pyPTYBridge = `import sys,os,pty,fcntl,termios,struct,select,subprocess,json
+const pyPTYBridge = `import sys,os,pty,fcntl,termios,struct,select,subprocess,json,errno,signal
+try: signal.signal(signal.SIGHUP, signal.SIG_IGN)
+except Exception: pass
 cols,rows=int(sys.argv[1]),int(sys.argv[2]); cmd=sys.argv[3:]
 master,slave=pty.openpty()
 fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",rows,cols,0,0))
 p=subprocess.Popen(cmd,stdin=slave,stdout=slave,stderr=slave,start_new_session=True)
 os.close(slave)
-buf=""
+def write_all(fd,data):
+  v=memoryview(data); off=0
+  while off<len(v):
+    try: n=os.write(fd,v[off:]); off+=n
+    except OSError as e:
+      if e.errno in (errno.EINTR, errno.EAGAIN): continue
+      raise
+rawbuf=b""
 while True:
-  r,_,_=select.select([master,0],[],[],0.1)
+  try: r,_,_=select.select([master,0],[],[],0.1)
+  except InterruptedError: continue
+  except OSError as e:
+    if e.errno==errno.EINTR: continue
+    break
   if master in r:
     try:
       d=os.read(master,8192)
       if not d: break
       sys.stdout.buffer.write(d); sys.stdout.buffer.flush()
-    except OSError: break
+    except OSError as e:
+      if e.errno in (errno.EINTR, errno.EAGAIN): continue
+      break
   if 0 in r:
-    c=os.read(0,4096)
+    try: c=os.read(0,4096)
+    except OSError as e:
+      if e.errno in (errno.EINTR, errno.EAGAIN): continue
+      break
     if not c: break
-    buf+=c.decode("utf-8","ignore")
-    while "\n" in buf:
-      line,buf=buf.split("\n",1)
+    rawbuf+=c
+    while b"\n" in rawbuf:
+      line,rawbuf=rawbuf.split(b"\n",1)
       if not line: continue
       try:
-        m=json.loads(line)
-        if m.get("t")=="i": os.write(master,m.get("d","").encode("utf-8"))
+        m=json.loads(line.decode("utf-8","replace"))
+        if m.get("t")=="i": write_all(master,m.get("d","").encode("utf-8"))
         elif m.get("t")=="r": fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack("HHHH",int(m.get("r",24)),int(m.get("c",80)),0,0))
       except Exception: pass
   if p.poll() is not None and master not in r: break
@@ -44,10 +62,12 @@ except Exception: pass
 sys.exit(p.wait())`
 
 type unixSSHSession struct {
-	cmd   *exec.Cmd
-	stdin io.WriteCloser
-	mu    sync.Mutex
-	isPty bool
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	mu       sync.Mutex
+	isPty    bool
+	lastCols int
+	lastRows int
 }
 
 func startSSHSession(sshArgs []string, cols, rows int, onOut func(string), onExit func(int)) (sshSession, error) {
@@ -84,15 +104,27 @@ func startSSHSession(sshArgs []string, cols, rows int, onOut func(string), onExi
 		onOut("\r\n\x1b[33m[pipe mode: python3 not found — full-screen TUI limited]\x1b[0m\r\n")
 	}
 
-	s := &unixSSHSession{cmd: cmd, stdin: stdin, isPty: isPty}
+	s := &unixSSHSession{cmd: cmd, stdin: stdin, isPty: isPty, lastCols: cols, lastRows: rows}
 	pump := func(r io.Reader) {
 		buf := make([]byte, 8192)
+		var carry []byte
 		for {
 			n, err := r.Read(buf)
 			if n > 0 {
-				onOut(string(buf[:n]))
+				chunk := buf[:n]
+				if len(carry) > 0 {
+					chunk = append(carry, chunk...)
+				}
+				var txt string
+				txt, carry = splitValidUTF8(chunk)
+				if txt != "" {
+					onOut(txt)
+				}
 			}
 			if err != nil {
+				if len(carry) > 0 {
+					onOut(string(carry))
+				}
 				return
 			}
 		}
@@ -133,6 +165,11 @@ func (s *unixSSHSession) Resize(cols, rows int) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if cols == s.lastCols && rows == s.lastRows {
+		return
+	}
+	s.lastCols = cols
+	s.lastRows = rows
 	b, _ := json.Marshal(map[string]any{"t": "r", "c": cols, "r": rows})
 	_, _ = s.stdin.Write(append(b, '\n'))
 }

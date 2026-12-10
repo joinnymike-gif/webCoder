@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -417,6 +418,39 @@ try {
     assert.equal(h.sysTools, false, 'companion --enable-ssh keeps sysTools: false');
     assert.equal((await fetch(CSHB + '/sys/ssh/keys', { headers: ch })).status, 200, '--enable-ssh allows /sys/ssh/keys');
     assert.equal((await fetch(CSHB + '/sys/metrics', { headers: ch })).status, 403, '--enable-ssh keeps /sys/metrics disabled');
+    const compSrc = fs.readFileSync(companionFile, 'utf8');
+    assert.ok(compSrc.includes("'ServerAliveInterval=15'") && compSrc.includes("'ServerAliveCountMax=6'") && compSrc.includes("'TCPKeepAlive=yes'"), 'companion.mjs sets hardened SSH keepalive options');
+    // Verify WS /sys/ssh responds to JSON ping even when piggybacked in Upgrade head buffer
+    const pongRes = await new Promise((resolve, reject) => {
+      const sock = net.connect(COMP_SSH_PORT, '127.0.0.1');
+      const timer = setTimeout(() => { sock.destroy(); reject(new Error('ws ping test timed out')); }, 5000);
+      const payload = Buffer.from(JSON.stringify({ t: 'ping', ts: 123 }));
+      const mask = Buffer.from([1, 2, 3, 4]);
+      const wsFrame = Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), mask, Buffer.from(payload.map((b, i) => b ^ mask[i % 4]))]);
+      const reqHead = `GET /sys/ssh?token=${CT} HTTP/1.1\r\nHost: 127.0.0.1:${COMP_SSH_PORT}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ${Buffer.from('fedcba9876543210').toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`;
+      sock.on('connect', () => sock.write(Buffer.concat([Buffer.from(reqHead), wsFrame])));
+      let raw = Buffer.alloc(0), pastHttp = false;
+      sock.on('data', chunk => {
+        raw = Buffer.concat([raw, chunk]);
+        if (!pastHttp) {
+          const i = raw.indexOf('\r\n\r\n');
+          if (i < 0) return;
+          raw = raw.subarray(i + 4);
+          pastHttp = true;
+        }
+        if (raw.length >= 2) {
+          const len = raw[1] & 0x7f;
+          if (raw.length >= 2 + len) {
+            clearTimeout(timer);
+            const body = raw.subarray(2, 2 + len).toString('utf8');
+            sock.destroy();
+            resolve(body);
+          }
+        }
+      });
+      sock.on('error', reject);
+    });
+    assert.ok(pongRes.includes('"t":"pong"') && pongRes.includes('"ts":123'), 'WS /sys/ssh handles piggybacked ping frame and replies pong');
   } finally {
     sshOnlyProc.kill();
     fs.rmSync(compRoot, { recursive: true, force: true });

@@ -189,6 +189,13 @@
     nav.replaceChildren(...nodes);
   }
 
+  function compSigFor(toolId) {
+    const comp = host?.getComp?.();
+    if (!comp) return '';
+    const ready = toolId === 'ssh' ? !!(comp.ssh || comp.sysTools) : !!comp.sysTools;
+    return `${comp.base || ''}|${comp.token || ''}|${ready ? '1' : '0'}`;
+  }
+
   function renderPaneHeader(state) {
     const { tool, head, body } = state;
     const zh = isZh();
@@ -215,8 +222,14 @@
         compBtn.style.color = '#6ee7b7';
       }
       compBtn.onclick = async () => {
-        await host?.compConnect?.();
-        open(tool.id, { reload: true });
+        const before = compSigFor(tool.id);
+        const res = await host?.compConnect?.();
+        if (!res?.ok) return;
+        if (tool.id !== 'ssh' || compSigFor(tool.id) !== before) {
+          open(tool.id, { reload: true });
+        } else {
+          renderPaneHeader(state);
+        }
       };
       btns.push(compBtn);
     }
@@ -250,6 +263,7 @@
     const { tool, body } = state;
     const seq = ++state.seq;
     const zh = isZh();
+    state.compSig = compSigFor(tool.id);
 
     if (typeof state.unmount === 'function') {
       try { state.unmount(); } catch {}
@@ -320,7 +334,7 @@
       const head = el('div', 'tb-head');
       const body = el('div', FULL_HEIGHT_TOOLS.has(tool.id) ? 'tb-body tb-body-full' : 'tb-body');
       res.pane.replaceChildren(head, body);
-      state = { tool, pane: res.pane, head, body, seq: 0, unmount: null };
+      state = { tool, pane: res.pane, head, body, seq: 0, unmount: null, compSig: compSigFor(tool.id) };
       paneStates.set(tool.id, state);
       needMount = true;
     } else {
@@ -354,6 +368,8 @@
     for (const state of paneStates.values()) {
       if (state.tool.tier === 'B') {
         renderPaneHeader(state);
+        const nextSig = compSigFor(state.tool.id);
+        if (state.tool.id === 'ssh' && nextSig === state.compSig) continue;
         mountToolInPane(state);
       }
     }

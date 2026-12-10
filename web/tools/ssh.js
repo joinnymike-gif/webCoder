@@ -157,11 +157,18 @@
     const fontMinus = el('button', 'tb-btn sec sm', 'A-');
     const fontPlus = el('button', 'tb-btn sec sm', 'A+');
     const reconnBtn = el('button', 'tb-btn sec sm', zh ? '↻ 重连' : '↻ Reconnect');
+    let autoReconnect = true;
+    const autoReconnBtn = el('button', 'tb-btn sec sm on', zh ? '自动重连' : 'Auto-Reconnect');
+    autoReconnBtn.title = zh ? '异常断连时自动重连并恢复会话' : 'Automatically reconnect dropped sessions';
+    autoReconnBtn.onclick = () => {
+      autoReconnect = !autoReconnect;
+      autoReconnBtn.classList.toggle('on', autoReconnect);
+    };
     const pasteBtn = el('button', 'tb-btn sec sm', zh ? '📋 粘贴' : '📋 Paste');
     const snipSel = el('select', 'tb-sel'); snipSel.style.maxWidth = '210px';
     const sendSnipBtn = el('button', 'tb-btn sec sm', zh ? '发送命令' : 'Send');
     const connBadge = el('span', 'tb-badge ok', comp.native ? 'Native Bridge' : 'Node Companion');
-    foot.append(fontMinus, fontPlus, reconnBtn, pasteBtn, snipSel, sendSnipBtn, el('span', 'sp'), connBadge);
+    foot.append(fontMinus, fontPlus, reconnBtn, autoReconnBtn, pasteBtn, snipSel, sendSnipBtn, el('span', 'sp'), connBadge);
 
     right.append(tabBar, formCard, termHost, foot);
     shell.append(left, right);
@@ -344,13 +351,28 @@
       }
     }
 
+    function safeFitAndResize(sess, force = false) {
+      if (!sess?.pane || sess.pane.hidden || sess.pane.offsetWidth < 40 || sess.pane.offsetHeight < 40) return;
+      try {
+        sess.fit.fit();
+        const cols = sess.term.cols || 80;
+        const rows = sess.term.rows || 24;
+        if (cols >= 20 && rows >= 10 && (force || cols !== sess.lastCols || rows !== sess.lastRows)) {
+          sess.lastCols = cols;
+          sess.lastRows = rows;
+          if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ t: 'r', c: cols, r: rows }));
+        }
+      } catch {}
+    }
+
     function focusSession(sid) {
       activeSid = sid;
       renderTabs();
       const s = sessions.find(x => x.id === sid);
       if (s) {
         requestAnimationFrame(() => {
-          try { s.fit?.fit(); s.term?.focus(); } catch {}
+          safeFitAndResize(s);
+          try { s.term?.focus(); } catch {}
         });
       }
     }
@@ -359,6 +381,10 @@
       const idx = sessions.findIndex(x => x.id === sid);
       if (idx < 0) return;
       const [s] = sessions.splice(idx, 1);
+      s.manualClose = true;
+      if (s.pingTimer) { clearInterval(s.pingTimer); s.pingTimer = null; }
+      if (s.reconnTimer) { clearTimeout(s.reconnTimer); s.reconnTimer = null; }
+      if (s.resizeTimer) { clearTimeout(s.resizeTimer); s.resizeTimer = null; }
       try { s.ro?.disconnect(); } catch {}
       try { s.ws?.close(); } catch {}
       try { s.term?.dispose(); } catch {}
@@ -449,41 +475,89 @@
         fit,
         pane,
         ro: null,
+        pingTimer: null,
+        reconnTimer: null,
+        resizeTimer: null,
+        reconnAttempts: 0,
+        manualClose: false,
+        gotExitFrame: false,
+        exitCode: null,
+        connectedOk: false,
+        openedAt: 0,
+        lastRx: 0,
+        pongSupported: false,
+        lastCols: 0,
+        lastRows: 0,
       };
       sessions.push(sess);
       activeSid = sid;
       renderTabs();
-      requestAnimationFrame(() => { try { fit.fit(); term.focus(); } catch {} });
+      requestAnimationFrame(() => { safeFitAndResize(sess); try { term.focus(); } catch {} });
 
       connectSocket(sess);
 
       term.onData(d => {
-        if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ t: 'i', d }));
+        if (sess.ws && sess.ws.readyState === 1) {
+          sess.ws.send(JSON.stringify({ t: 'i', d }));
+        } else if (sess.status === 'err' && (d === '\r' || d === '\n')) {
+          if (sess.reconnTimer) { clearTimeout(sess.reconnTimer); sess.reconnTimer = null; }
+          sess.reconnAttempts = 0;
+          connectSocket(sess);
+        }
       });
       const ro = new ResizeObserver(() => {
         if (activeSid !== sess.id) return;
-        try {
-          fit.fit();
-          if (sess.ws && sess.ws.readyState === 1) sess.ws.send(JSON.stringify({ t: 'r', c: term.cols, r: term.rows }));
-        } catch {}
+        if (sess.resizeTimer) clearTimeout(sess.resizeTimer);
+        sess.resizeTimer = setTimeout(() => {
+          sess.resizeTimer = null;
+          safeFitAndResize(sess);
+        }, 80);
       });
       ro.observe(pane);
       sess.ro = ro;
     }
 
-    function connectSocket(sess) {
-      try { sess.ws?.close(); } catch {}
+    function connectSocket(sess, { isAuto = false } = {}) {
+      if (sess.pingTimer) { clearInterval(sess.pingTimer); sess.pingTimer = null; }
+      if (sess.reconnTimer) { clearTimeout(sess.reconnTimer); sess.reconnTimer = null; }
+      const oldWs = sess.ws;
+      sess.ws = null;
+      try { oldWs?.close(); } catch {}
+
+      sess.manualClose = false;
+      sess.gotExitFrame = false;
+      sess.exitCode = null;
+      sess.connectedOk = false;
+      sess.pongSupported = false;
+      sess.lastRx = Date.now();
+      sess.lastCols = 0;
+      sess.lastRows = 0;
       sess.status = 'wait';
       renderTabs();
+
       const c = ctx.host.getComp();
+      if (!c?.base || !c?.token) {
+        sess.status = 'err';
+        renderTabs();
+        sess.term.writeln('\r\n\x1b[31m[Companion not connected]\x1b[0m');
+        return;
+      }
       const wsBase = c.base.replace(/^http/, 'ws');
       const ws = new WebSocket(`${wsBase}/sys/ssh?token=${encodeURIComponent(c.token)}`);
       sess.ws = ws;
       const { cfg, term, fit } = sess;
-      term.writeln(`\x1b[38;5;245mConnecting to ${cfg.user ? cfg.user + '@' : ''}${cfg.host}:${cfg.port || 22} via local bridge...\x1b[0m`);
+      term.writeln(`\x1b[38;5;245m${isAuto ? 'Reconnecting to' : 'Connecting to'} ${cfg.user ? cfg.user + '@' : ''}${cfg.host}:${cfg.port || 22} via local bridge...\x1b[0m`);
 
       ws.onopen = () => {
-        try { fit.fit(); term.focus(); } catch {}
+        if (sess.ws !== ws) return;
+        sess.connectedOk = true;
+        sess.openedAt = Date.now();
+        sess.lastRx = sess.openedAt;
+        try { if (!sess.pane.hidden && sess.pane.offsetWidth >= 40) fit.fit(); term.focus(); } catch {}
+        const initCols = Math.max(20, term.cols || 80);
+        const initRows = Math.max(10, term.rows || 24);
+        sess.lastCols = initCols;
+        sess.lastRows = initRows;
         sess.status = 'ok';
         renderTabs();
         ws.send(JSON.stringify({
@@ -493,26 +567,71 @@
           user: cfg.user || '',
           identityPath: cfg.authType === 'local' ? (cfg.identityPath || '') : '',
           privateKey: cfg.authType === 'pem' ? (cfg.pemKey || '') : '',
-          cols: term.cols || 80,
-          rows: term.rows || 24,
+          cols: initCols,
+          rows: initRows,
         }));
+        sess.pingTimer = setInterval(() => {
+          if (sess.ws !== ws || ws.readyState !== 1) return;
+          const now = Date.now();
+          if (sess.connectedOk && now - sess.openedAt > 10000) sess.reconnAttempts = 0;
+          if (sess.pongSupported && now - sess.lastRx > 65000) {
+            try { ws.close(4000, 'heartbeat timeout'); } catch {}
+            return;
+          }
+          try { ws.send(JSON.stringify({ t: 'ping', ts: now })); } catch {}
+        }, 20000);
       };
       ws.onmessage = ev => {
+        if (sess.ws !== ws) return;
+        sess.lastRx = Date.now();
         let m; try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.t === 'pong') { sess.pongSupported = true; return; }
         if (m.t === 'o' && m.d) term.write(m.d);
         else if (m.t === 'x') {
+          sess.gotExitFrame = true;
+          sess.exitCode = m.code;
           sess.status = 'err';
           renderTabs();
           term.writeln(`\r\n\x1b[38;5;245m[SSH exited with code ${m.code}]\x1b[0m`);
         }
       };
-      ws.onclose = () => {
+      ws.onclose = ev => {
+        if (sess.ws !== ws) return;
+        if (sess.pingTimer) { clearInterval(sess.pingTimer); sess.pingTimer = null; }
+        if (sess.manualClose) return;
         if (sess.status !== 'err') {
           sess.status = 'err';
           renderTabs();
         }
+        if (!sess.gotExitFrame) {
+          const reason = ev?.reason ? ` (${ev.reason})` : '';
+          term.writeln(`\r\n\x1b[33m[WebSocket closed: code ${ev?.code ?? 1006}${reason}]\x1b[0m`);
+        }
+        const cleanUserExit = sess.gotExitFrame && sess.exitCode === 0;
+        if (!cleanUserExit) {
+          term.writeln(zh
+            ? '\x1b[38;5;245m[连接已断开 — 按 Enter 或点击 ↻ 重连]\x1b[0m'
+            : '\x1b[38;5;245m[Disconnected — press Enter or click ↻ Reconnect]\x1b[0m');
+        }
+        const allowAuto = autoReconnect && !cleanUserExit
+          && (!sess.gotExitFrame || (sess.connectedOk && (Date.now() - sess.openedAt >= 8000)))
+          && sess.reconnAttempts < 3;
+        if (allowAuto) {
+          const waitMs = 2000 * Math.pow(2, sess.reconnAttempts);
+          sess.reconnAttempts++;
+          term.writeln(zh
+            ? `\x1b[33m[将于 ${waitMs / 1000}s 后自动重连 (${sess.reconnAttempts}/3)…]\x1b[0m`
+            : `\x1b[33m[Auto-reconnecting in ${waitMs / 1000}s (${sess.reconnAttempts}/3)...]\x1b[0m`);
+          sess.reconnTimer = setTimeout(async () => {
+            sess.reconnTimer = null;
+            if (sess.manualClose || sess.status !== 'err') return;
+            try { await fetch(c.base + '/health'); } catch {}
+            if (!sess.manualClose && sess.status === 'err') connectSocket(sess, { isAuto: true });
+          }, waitMs);
+        }
       };
       ws.onerror = () => {
+        if (sess.ws !== ws || sess.manualClose) return;
         sess.status = 'err';
         renderTabs();
         term.writeln('\r\n\x1b[31m[WebSocket error — check local Companion]\x1b[0m');
@@ -583,15 +702,19 @@
 
     fontMinus.onclick = () => {
       termFontSize = Math.max(10, termFontSize - 1);
-      for (const s of sessions) { s.term.options.fontSize = termFontSize; try { s.fit.fit(); } catch {} }
+      for (const s of sessions) { s.term.options.fontSize = termFontSize; safeFitAndResize(s); }
     };
     fontPlus.onclick = () => {
       termFontSize = Math.min(22, termFontSize + 1);
-      for (const s of sessions) { s.term.options.fontSize = termFontSize; try { s.fit.fit(); } catch {} }
+      for (const s of sessions) { s.term.options.fontSize = termFontSize; safeFitAndResize(s); }
     };
     reconnBtn.onclick = () => {
       const s = sessions.find(x => x.id === activeSid);
-      if (s) connectSocket(s);
+      if (s) {
+        if (s.reconnTimer) { clearTimeout(s.reconnTimer); s.reconnTimer = null; }
+        s.reconnAttempts = 0;
+        connectSocket(s);
+      }
     };
     pasteBtn.onclick = () => {
       const s = sessions.find(x => x.id === activeSid);
@@ -605,8 +728,29 @@
       }
     };
 
+    const pingOpenSessions = () => {
+      const cur = sessions.find(x => x.id === activeSid);
+      if (cur) requestAnimationFrame(() => safeFitAndResize(cur));
+      const now = Date.now();
+      for (const s of sessions) {
+        if (s.ws && s.ws.readyState === 1) {
+          try { s.ws.send(JSON.stringify({ t: 'ping', ts: now })); } catch {}
+        }
+      }
+    };
+    const onToolActive = e => { if (e?.detail?.toolId === 'ssh') pingOpenSessions(); };
+    const onVisChange = () => { if (!document.hidden) pingOpenSessions(); };
+    window.addEventListener('webide:tool-active', onToolActive);
+    document.addEventListener('visibilitychange', onVisChange);
+
     ctx.onUnmount(() => {
+      window.removeEventListener('webide:tool-active', onToolActive);
+      document.removeEventListener('visibilitychange', onVisChange);
       for (const s of [...sessions]) {
+        s.manualClose = true;
+        if (s.pingTimer) clearInterval(s.pingTimer);
+        if (s.reconnTimer) clearTimeout(s.reconnTimer);
+        if (s.resizeTimer) clearTimeout(s.resizeTimer);
         try { s.ro?.disconnect(); } catch {}
         try { s.ws?.close(); } catch {}
         try { s.term?.dispose(); } catch {}

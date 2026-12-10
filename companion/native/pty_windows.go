@@ -28,6 +28,7 @@ var (
 	procInitProcThreadAttrList  = kernel32DLL.NewProc("InitializeProcThreadAttributeList")
 	procUpdateProcThreadAttr    = kernel32DLL.NewProc("UpdateProcThreadAttribute")
 	procDeleteProcThreadAttr    = kernel32DLL.NewProc("DeleteProcThreadAttributeList")
+	winTermEnvOnce              sync.Once
 )
 
 type startupInfoEx struct {
@@ -55,10 +56,12 @@ func startSSHSession(sshArgs []string, cols, rows int, onOut func(string), onExi
 type conPTYSession struct {
 	hPC      syscall.Handle
 	inWrite  syscall.Handle
-	outRead  syscall.Handle
 	procH    syscall.Handle
 	threadH  syscall.Handle
+	lastCols int
+	lastRows int
 	mu       sync.Mutex
+	writeMu  sync.Mutex
 	once     sync.Once
 }
 
@@ -147,9 +150,11 @@ func startConPTYSession(sshArgs []string, cols, rows int, onOut func(string), on
 		return nil, callErr
 	}
 
-	if os.Getenv("TERM") == "" {
-		_ = os.Setenv("TERM", "xterm-256color")
-	}
+	winTermEnvOnce.Do(func() {
+		if os.Getenv("TERM") == "" {
+			_ = os.Setenv("TERM", "xterm-256color")
+		}
+	})
 
 	argv := make([]string, 0, len(sshArgs)+1)
 	argv = append(argv, syscall.EscapeArg(sshBin))
@@ -202,23 +207,37 @@ func startConPTYSession(sshArgs []string, cols, rows int, onOut func(string), on
 	}
 
 	sess := &conPTYSession{
-		hPC:     hPC,
-		inWrite: ptyInWrite,
-		outRead: ptyOutRead,
-		procH:   pi.Process,
-		threadH: pi.Thread,
+		hPC:      hPC,
+		inWrite:  ptyInWrite,
+		procH:    pi.Process,
+		threadH:  pi.Thread,
+		lastCols: cols,
+		lastRows: rows,
 	}
 
 	pumpDone := make(chan struct{})
 	go func() {
 		defer close(pumpDone)
+		defer func() { _ = syscall.CloseHandle(ptyOutRead) }()
 		buf := make([]byte, 8192)
+		var carry []byte
 		for {
 			n, rerr := syscall.Read(ptyOutRead, buf)
 			if n > 0 {
-				onOut(string(buf[:n]))
+				chunk := buf[:n]
+				if len(carry) > 0 {
+					chunk = append(carry, chunk...)
+				}
+				var txt string
+				txt, carry = splitValidUTF8(chunk)
+				if txt != "" {
+					onOut(txt)
+				}
 			}
 			if rerr != nil || n == 0 {
+				if len(carry) > 0 {
+					onOut(string(carry))
+				}
 				return
 			}
 		}
@@ -242,14 +261,18 @@ func (s *conPTYSession) closeHandles(killProc bool) {
 		proc := s.procH
 		thr := s.threadH
 		hpc := s.hPC
-		inW := s.inWrite
-		outR := s.outRead
 		s.procH = 0
 		s.threadH = 0
 		s.hPC = 0
-		s.inWrite = 0
-		s.outRead = 0
 		s.mu.Unlock()
+
+		s.writeMu.Lock()
+		inW := s.inWrite
+		s.inWrite = 0
+		if inW != 0 {
+			_ = syscall.CloseHandle(inW)
+		}
+		s.writeMu.Unlock()
 
 		if killProc && proc != 0 {
 			_ = syscall.TerminateProcess(proc, 1)
@@ -260,24 +283,22 @@ func (s *conPTYSession) closeHandles(killProc bool) {
 		if proc != 0 {
 			_ = syscall.CloseHandle(proc)
 		}
-		if inW != 0 {
-			_ = syscall.CloseHandle(inW)
-		}
 		if hpc != 0 {
-			// Closing the pseudo console flushes remaining output and signals EOF on outRead
+			// Closing the pseudo console flushes remaining output and signals EOF to ptyOutRead.
+			// ptyOutRead itself is closed by the pump goroutine's defer once reading completes.
 			_, _, _ = procClosePseudoConsole.Call(uintptr(hpc))
-		}
-		if outR != 0 {
-			_ = syscall.CloseHandle(outR)
 		}
 	})
 }
 
 func (s *conPTYSession) WriteInput(d string) {
-	s.mu.Lock()
+	if d == "" {
+		return
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	h := s.inWrite
-	s.mu.Unlock()
-	if h == 0 || d == "" {
+	if h == 0 {
 		return
 	}
 	b := []byte(d)
@@ -292,12 +313,13 @@ func (s *conPTYSession) WriteInput(d string) {
 
 func (s *conPTYSession) Resize(cols, rows int) {
 	s.mu.Lock()
-	h := s.hPC
-	s.mu.Unlock()
-	if h == 0 {
+	defer s.mu.Unlock()
+	if s.hPC == 0 || (cols == s.lastCols && rows == s.lastRows) {
 		return
 	}
-	_, _, _ = procResizePseudoConsole.Call(uintptr(h), packCoord(cols, rows))
+	s.lastCols = cols
+	s.lastRows = rows
+	_, _, _ = procResizePseudoConsole.Call(uintptr(s.hPC), packCoord(cols, rows))
 }
 
 func (s *conPTYSession) Close() {
@@ -337,12 +359,24 @@ func startPipeSSHSession(sshArgs []string, onOut func(string), onExit func(int))
 	s := &winPipeSSHSession{cmd: cmd, stdin: stdin}
 	pump := func(r io.Reader) {
 		buf := make([]byte, 8192)
+		var carry []byte
 		for {
 			n, err := r.Read(buf)
 			if n > 0 {
-				onOut(string(buf[:n]))
+				chunk := buf[:n]
+				if len(carry) > 0 {
+					chunk = append(carry, chunk...)
+				}
+				var txt string
+				txt, carry = splitValidUTF8(chunk)
+				if txt != "" {
+					onOut(txt)
+				}
 			}
 			if err != nil {
+				if len(carry) > 0 {
+					onOut(string(carry))
+				}
 				return
 			}
 		}
