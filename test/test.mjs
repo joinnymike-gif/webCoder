@@ -22,7 +22,7 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'sys.js', 'ssh.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
@@ -30,8 +30,11 @@ for (const tf of toolJsFiles) {
   assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(src), `no eval/new Function in web/tools/${tf}`);
 }
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 42, 'toolbox manifest registers all 42 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 46, 'toolbox manifest registers all 46 Tier A + B tools');
 assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
+for (const docId of ['wordview', 'excelview', 'pptview', 'pdfview']) {
+  assert.ok(new RegExp(`id:\\s*'${docId}',\\s*cat:\\s*'media'`).test(manifestSrc), `toolbox manifest registers ${docId} under media`);
+}
 assert.ok(!/id:\s*'tunnels'/.test(manifestSrc), 'toolbox manifest removes tunnels tool');
 assert.ok(html.includes('<script src="/app.js"></script>'), 'index.html loads /app.js');
 assert.ok(html.includes('<link rel="stylesheet" href="/app.css">'), 'index.html loads /app.css');
@@ -52,6 +55,7 @@ const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
 const companionFile = path.join(rootDir, 'companion', 'companion.mjs');
 assert.equal(spawnSync(process.execPath, ['--check', companionFile]).status, 0, 'companion parses');
 assert.ok(bridgeSrc.includes('ws://127.0.0.1:*') && bridgeSrc.includes('http://localhost:*'), 'app CSP connect-src allows loopback companion only');
+assert.ok(bridgeSrc.includes("object-src 'self' blob:"), 'app CSP allows blob object-src for local PDF preview');
 assert.ok(!/connect-src[^;]*https:\/\/\*/.test(bridgeSrc), 'connect-src has no wildcard hosts');
 assert.ok(appJs.includes('webideCompToken') && appJs.includes("sessionStorage.getItem('webideCompToken')"), 'companion token kept in sessionStorage');
 assert.ok(!appJs.includes('localStorage.webideComp'), 'companion token never touches localStorage');

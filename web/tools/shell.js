@@ -17,7 +17,12 @@
   };
   const TOOL_MODULE_PATHS = {
     ssh: '/tools/ssh.js',
+    wordview: '/tools/docs.js',
+    excelview: '/tools/docs.js',
+    pptview: '/tools/docs.js',
+    pdfview: '/tools/docs.js',
   };
+  const FULL_HEIGHT_TOOLS = new Set(['ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
 
   function isZh() {
     return (host?.getLang?.() || 'en') === 'zh';
@@ -263,7 +268,7 @@
       setTimeout(renderSidebar, 0);
     });
 
-    body.className = tool.id === 'ssh' ? 'tb-body tb-body-full' : 'tb-body';
+    body.className = FULL_HEIGHT_TOOLS.has(tool.id) ? 'tb-body tb-body-full' : 'tb-body';
     body.replaceChildren(el('div', 'tb-card', zh ? '正在加载工具模块…' : 'Loading tool module…'));
 
     try {
@@ -313,7 +318,7 @@
     let needMount = false;
     if (!state || state.pane !== res.pane) {
       const head = el('div', 'tb-head');
-      const body = el('div', tool.id === 'ssh' ? 'tb-body tb-body-full' : 'tb-body');
+      const body = el('div', FULL_HEIGHT_TOOLS.has(tool.id) ? 'tb-body tb-body-full' : 'tb-body');
       res.pane.replaceChildren(head, body);
       state = { tool, pane: res.pane, head, body, seq: 0, unmount: null };
       paneStates.set(tool.id, state);

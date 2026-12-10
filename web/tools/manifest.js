@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (42 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (46 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -126,7 +126,7 @@
       descZh: '基于 Screen Wake Lock 防止当前屏幕休眠', descEn: 'Screen Wake Lock with countdown timer',
       kw: 'wake lock keep awake sleep screen' },
 
-    // --- Tier A: 6 Files & Media Tools ---
+    // --- Tier A: 10 Files & Media Tools ---
     { id: 'apiclient', cat: 'media', tier: 'A', icon: '🚀', color: '#3b82f6',
       zh: 'API 请求调试器', en: 'API Client',
       descZh: 'cURL 导入/生成、浏览直连或 Companion 无 CORS 代理', descEn: 'cURL import/export, fetch or Companion proxy',
@@ -151,6 +151,22 @@
       zh: '屏幕截图与标注', en: 'Screen Capture',
       descZh: '抓取屏幕/窗口/标签页、框选裁剪、马赛克打码、标注与一键复制', descEn: 'Capture screen/window/tab, crop, mosaic blur, annotate & copy',
       kw: 'screenshot capture snip screen crop blur mosaic annotate image' },
+    { id: 'wordview', cat: 'media', tier: 'A', icon: '📘', color: '#2563eb',
+      zh: 'Word 在线查看', en: 'Word Viewer',
+      descZh: '纯浏览器本地预览 .docx 文档（大纲、表格、图片与纸张模式）', descEn: 'Read-only browser-local .docx preview with outline, tables & images',
+      kw: 'word docx doc document preview viewer office' },
+    { id: 'excelview', cat: 'media', tier: 'A', icon: '📗', color: '#10b981',
+      zh: 'Excel 在线查看', en: 'Excel Viewer',
+      descZh: '纯浏览器本地预览 .xlsx / .csv 多工作表、合并单元格与筛选', descEn: 'Read-only browser-local .xlsx / .csv viewer with sheets, merges & filter',
+      kw: 'excel xlsx xls csv spreadsheet table preview viewer office' },
+    { id: 'pptview', cat: 'media', tier: 'A', icon: '📙', color: '#f97316',
+      zh: 'PPT 在线查看', en: 'PPT Viewer',
+      descZh: '纯浏览器本地预览 .pptx 幻灯片、缩略图、备注与全屏放映', descEn: 'Read-only browser-local .pptx slide viewer with thumbnails, notes & fullscreen',
+      kw: 'ppt pptx powerpoint slide presentation preview viewer office' },
+    { id: 'pdfview', cat: 'media', tier: 'A', icon: '📕', color: '#ef4444',
+      zh: 'PDF 在线查看', en: 'PDF Viewer',
+      descZh: '纯浏览器本地高清预览 PDF 文档、目录检索与页码跳转', descEn: 'Read-only browser-local native PDF viewer with zoom, search & print',
+      kw: 'pdf preview viewer reader document office' },
 
     // --- Tier B: 9 Companion-Backed System & SSH Tools ---
     { id: 'ssh', cat: 'sys', tier: 'B', icon: '>_', color: '#22d3ee',
