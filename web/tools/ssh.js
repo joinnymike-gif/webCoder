@@ -4,6 +4,8 @@
 
   const M = (window.WebIDEToolModules = window.WebIDEToolModules || {});
   const VAULT_KEY = 'webide.toolbox.ssh.hosts.v1';
+  const PW_VAULT_KEY = 'webide.toolbox.ssh.passwords.v1';
+  const PW_AUTO_ENTER_KEY = 'webide.toolbox.ssh.pw.autoenter.v1';
   const SNIP_KEY = 'webide.toolbox.snippets.v1';
   const RELEASE_BASE = 'https://github.com/joinnymike-gif/webCoder/releases/latest/download';
 
@@ -29,11 +31,99 @@
   // ---------- Optional Local Master Password Vault (PBKDF2 + AES-GCM-256) ----------
   let vaultPass = null; // kept in memory only for this session
 
-  function readVaultRaw() {
-    try { return JSON.parse(localStorage.getItem(VAULT_KEY) || 'null'); } catch { return null; }
+  function readVaultRaw(key = VAULT_KEY) {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
   }
-  function writeVaultRaw(v) {
-    try { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); } catch {}
+  function writeVaultRaw(v, key = VAULT_KEY) {
+    try { localStorage.setItem(key, JSON.stringify(v)); } catch {}
+  }
+
+  async function copySilent(text) {
+    const val = String(text ?? '');
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(val);
+        return true;
+      }
+    } catch {}
+    const prev = document.activeElement;
+    const ta = document.createElement('textarea');
+    ta.value = val;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;inset-block-start:0;inset-inline-start:-9999px;opacity:0;';
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    try { prev?.focus?.({ preventScroll: true }); } catch {}
+    return ok;
+  }
+
+  function parseImportedPasswords(rawText, prefix = 'Password', startIdx = 1) {
+    const src = String(rawText || '').trim();
+    if (!src) return [];
+    const out = [];
+    const ts = Date.now();
+    const pushItem = (name, password) => {
+      const pw = String(password ?? '');
+      if (!pw) return;
+      const n = String(name || '').trim() || `${prefix} ${startIdx + out.length}`;
+      out.push({ id: `pw_${ts}_${out.length}_${Math.random().toString(16).slice(2, 6)}`, name: n, password: pw });
+    };
+    if (src.startsWith('[') || src.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(src);
+        if (Array.isArray(parsed)) {
+          for (const it of parsed) {
+            if (typeof it === 'string') pushItem('', it);
+            else if (Array.isArray(it) && it.length >= 2) pushItem(it[0], it[1]);
+            else if (it && typeof it === 'object') {
+              pushItem(it.name ?? it.label ?? it.title ?? it.host, it.password ?? it.pass ?? it.pwd ?? it.value);
+            }
+          }
+          return out;
+        }
+        if (parsed && typeof parsed === 'object') {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === 'string' || typeof v === 'number') pushItem(k, String(v));
+          }
+          return out;
+        }
+      } catch {}
+    }
+    for (const rawLine of src.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      let label = '', pwd = '';
+      const tabIdx = line.indexOf('\t');
+      if (tabIdx > 0 && tabIdx < line.length - 1) {
+        label = line.slice(0, tabIdx);
+        pwd = line.slice(tabIdx + 1);
+      } else {
+        let matched = false;
+        for (const sep of [':', '=']) {
+          const idx = line.indexOf(sep);
+          if (idx > 0 && idx < line.length - 1) {
+            label = line.slice(0, idx);
+            pwd = line.slice(idx + 1);
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) {
+          const parts = line.split(',');
+          if (parts.length === 2 && parts[0].trim() && parts[1]) {
+            label = parts[0];
+            pwd = parts[1];
+          } else {
+            pwd = line;
+          }
+        }
+      }
+      pushItem(label, pwd);
+    }
+    return out;
   }
 
   const b64E = u8 => btoa(String.fromCharCode(...u8));
@@ -84,20 +174,27 @@
     }
 
     // Check if vault is encrypted and locked
-    const rawVault = readVaultRaw();
+    const rawVault = readVaultRaw(VAULT_KEY);
+    const rawPwVault = readVaultRaw(PW_VAULT_KEY);
     let hosts = [];
-    let isEncrypted = !!(rawVault && rawVault.enc);
+    let passwords = [];
+    let isEncrypted = !!((rawVault && rawVault.enc) || (rawPwVault && rawPwVault.enc));
     if (isEncrypted) {
       if (vaultPass) {
-        try { hosts = await decryptHosts(rawVault, vaultPass); }
-        catch { vaultPass = null; }
+        try {
+          hosts = rawVault?.enc ? await decryptHosts(rawVault, vaultPass) : (Array.isArray(rawVault) ? rawVault : []);
+          passwords = rawPwVault?.enc ? await decryptHosts(rawPwVault, vaultPass) : (Array.isArray(rawPwVault) ? rawPwVault : []);
+        } catch {
+          vaultPass = null;
+        }
       }
       if (!vaultPass) {
-        renderUnlockGate(root, ctx, rawVault, zh, el);
+        renderUnlockGate(root, ctx, rawVault?.enc ? rawVault : rawPwVault, zh, el);
         return;
       }
-    } else if (Array.isArray(rawVault)) {
-      hosts = rawVault;
+    } else {
+      if (Array.isArray(rawVault)) hosts = rawVault;
+      if (Array.isArray(rawPwVault)) passwords = rawPwVault;
     }
 
     let localKeys = [];
@@ -108,9 +205,16 @@
 
     const saveHosts = async () => {
       if (isEncrypted && vaultPass) {
-        writeVaultRaw(await encryptHosts(hosts, vaultPass));
+        writeVaultRaw(await encryptHosts(hosts, vaultPass), VAULT_KEY);
       } else {
-        writeVaultRaw(hosts);
+        writeVaultRaw(hosts, VAULT_KEY);
+      }
+    };
+    const savePasswords = async () => {
+      if (isEncrypted && vaultPass) {
+        writeVaultRaw(await encryptHosts(passwords, vaultPass), PW_VAULT_KEY);
+      } else {
+        writeVaultRaw(passwords, PW_VAULT_KEY);
       }
     };
 
@@ -143,7 +247,32 @@
     toolRow.append(addBtn, impBtn, vaultBtn);
 
     const hostList = el('div', 'ssh-list');
-    left.append(quickForm, searchInp, toolRow, hostList);
+
+    // --- Quick Password Paste Sidebar Module ---
+    const pwBox = el('div', 'ssh-pw-box');
+    const pwHead = el('div', 'ssh-pw-head');
+    const pwTitle = el('span', 'ssh-pw-title');
+    const pwHeadActs = el('div', 'ssh-pw-head-acts');
+    const addPwBtn = el('button', 'tb-btn sec sm', zh ? '+ 添加' : '+ Add');
+    addPwBtn.type = 'button';
+    const impPwBtn = el('button', 'tb-btn sec sm', zh ? '导入' : 'Import');
+    impPwBtn.type = 'button';
+    pwHeadActs.append(addPwBtn, impPwBtn);
+    pwHead.append(pwTitle, pwHeadActs);
+
+    const autoEnterRow = el('label', 'ssh-pw-opt');
+    const autoEnterCb = document.createElement('input');
+    autoEnterCb.type = 'checkbox';
+    try { autoEnterCb.checked = localStorage.getItem(PW_AUTO_ENTER_KEY) !== '0'; }
+    catch { autoEnterCb.checked = true; }
+    autoEnterRow.append(autoEnterCb, document.createTextNode(zh ? '点击复制并输入 + 自动回车' : 'Click: copy, type & Enter'));
+
+    const pwForm = el('div', 'ssh-pw-form');
+    pwForm.hidden = true;
+    const pwList = el('div', 'ssh-pw-list');
+    pwBox.append(pwHead, autoEnterRow, pwForm, pwList);
+
+    left.append(quickForm, searchInp, toolRow, hostList, pwBox);
 
     // --- Right: Tabby Multi-Tab Workspace ---
     const right = el('div', 'ssh-right');
@@ -195,6 +324,211 @@
       }));
     }
     loadSnippetOptions();
+
+    function updatePwTitle() {
+      const base = zh ? '🔑 密码快速粘贴' : '🔑 Quick Passwords';
+      pwTitle.textContent = passwords.length ? `${base} (${passwords.length})` : base;
+    }
+
+    async function quickPastePassword(item, row) {
+      const copied = await copySilent(item.password);
+      const s = sessions.find(x => x.id === activeSid);
+      if (s?.ws && s.ws.readyState === 1) {
+        s.ws.send(JSON.stringify({ t: 'i', d: item.password }));
+        if (autoEnterCb.checked) {
+          const targetWs = s.ws;
+          setTimeout(() => {
+            if (s.ws === targetWs && targetWs.readyState === 1) {
+              targetWs.send(JSON.stringify({ t: 'i', d: '\r' }));
+            }
+          }, 30);
+        }
+        try { s.term?.focus(); } catch {}
+        row.setAttribute('data-sent', '');
+        clearTimeout(row._sentTimer);
+        row._sentTimer = setTimeout(() => row.removeAttribute('data-sent'), 900);
+        ctx.host?.toast?.(zh
+          ? `已${copied ? '复制并' : ''}输入「${item.name}」${autoEnterCb.checked ? '并自动回车' : ''}`
+          : `${copied ? 'Copied & sent' : 'Sent'} "${item.name}"${autoEnterCb.checked ? ' + Enter' : ''}`);
+      } else {
+        ctx.host?.toast?.(copied
+          ? (zh ? `已复制「${item.name}」到剪贴板（请先连接 SSH 终端）` : `Copied "${item.name}" to clipboard (connect an SSH session first)`)
+          : (zh ? '无法读取或写入剪贴板' : 'Clipboard write failed'), 'warn');
+      }
+    }
+
+    function openPwAddForm(existing = null) {
+      pwForm.hidden = false;
+      const lblInp = el('input', 'tb-inp');
+      lblInp.placeholder = zh ? '名称 / 主机备注 (如 prod-root)' : 'Label (e.g. prod-root)';
+      lblInp.autocomplete = 'off';
+      lblInp.value = existing?.name || '';
+
+      const pwRow = el('div', 'tb-row');
+      pwRow.style.gap = '4px';
+      const secInp = el('input', 'tb-inp tb-mono');
+      secInp.type = 'password';
+      secInp.autocomplete = 'new-password';
+      secInp.placeholder = zh ? '输入 SSH / sudo 密码…' : 'SSH / sudo password…';
+      secInp.style.flex = '1';
+      secInp.value = existing?.password || '';
+      const eyeBtn = el('button', 'tb-btn sec sm', '👁');
+      eyeBtn.type = 'button';
+      eyeBtn.setAttribute('aria-label', zh ? '显示或隐藏密码' : 'Show or hide password');
+      eyeBtn.onclick = () => {
+        const show = secInp.type === 'password';
+        secInp.type = show ? 'text' : 'password';
+        eyeBtn.textContent = show ? '🙈' : '👁';
+      };
+      pwRow.append(secInp, eyeBtn);
+
+      const actRow = el('div', 'tb-row');
+      const saveB = el('button', 'tb-btn sm', zh ? '保存' : 'Save');
+      saveB.type = 'button';
+      const cancelB = el('button', 'tb-btn sec sm', zh ? '取消' : 'Cancel');
+      cancelB.type = 'button';
+      actRow.append(saveB, cancelB);
+
+      const submit = async () => {
+        const pw = secInp.value;
+        if (!pw) return ctx.host?.toast?.(zh ? '请输入密码' : 'Password required', 'warn');
+        const name = lblInp.value.trim() || (zh ? `密码 ${passwords.length + 1}` : `Password ${passwords.length + 1}`);
+        if (existing) {
+          const i = passwords.findIndex(x => x.id === existing.id);
+          if (i >= 0) passwords[i] = { ...existing, name, password: pw };
+        } else {
+          passwords.push({ id: `pw_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`, name, password: pw });
+        }
+        await savePasswords();
+        pwForm.hidden = true;
+        renderPasswordList();
+      };
+      saveB.onclick = submit;
+      cancelB.onclick = () => { pwForm.hidden = true; };
+      secInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } };
+
+      pwForm.replaceChildren(
+        el('div', 'tb-lbl', existing ? (zh ? '编辑快捷密码' : 'Edit Password') : (zh ? '新增快捷密码（仅存本机）' : 'Add Password (Local Only)')),
+        lblInp, pwRow, actRow
+      );
+      lblInp.focus();
+    }
+
+    function openPwImportForm() {
+      pwForm.hidden = false;
+      const ta = el('textarea', 'tb-ta tb-mono');
+      ta.rows = 4;
+      ta.style.minHeight = '76px';
+      ta.style.fontSize = '11px';
+      ta.placeholder = zh
+        ? '每行一条，支持：\n名称:密码\n名称,密码\n或纯密码（也可导入 TXT/CSV/JSON 文件）'
+        : 'One per line: label:password, label,password, raw password, or JSON';
+
+      const fileInp = document.createElement('input');
+      fileInp.type = 'file';
+      fileInp.accept = '.txt,.csv,.json,text/plain';
+      fileInp.hidden = true;
+
+      const fileBtn = el('button', 'tb-btn sec sm', zh ? '📂 文件' : '📂 File');
+      fileBtn.type = 'button';
+      fileBtn.onclick = () => fileInp.click();
+      fileInp.onchange = async () => {
+        const f = fileInp.files?.[0];
+        if (!f) return;
+        ta.value = await f.text();
+        fileInp.value = '';
+      };
+
+      const doImpBtn = el('button', 'tb-btn sm', zh ? '确认导入' : 'Import');
+      doImpBtn.type = 'button';
+      const cancelB = el('button', 'tb-btn sec sm', zh ? '取消' : 'Cancel');
+      cancelB.type = 'button';
+      cancelB.onclick = () => { pwForm.hidden = true; };
+      doImpBtn.onclick = async () => {
+        const imported = parseImportedPasswords(ta.value, zh ? '密码' : 'Password', passwords.length + 1);
+        if (!imported.length) return ctx.host?.toast?.(zh ? '未识别到有效密码条目' : 'No valid passwords found', 'warn');
+        passwords.push(...imported);
+        await savePasswords();
+        pwForm.hidden = true;
+        renderPasswordList();
+        ctx.host?.toast?.(zh ? `已导入 ${imported.length} 条密码（仅存本机）` : `Imported ${imported.length} passwords locally`);
+      };
+
+      const actRow = el('div', 'tb-row');
+      actRow.append(fileBtn, fileInp, doImpBtn, cancelB);
+      pwForm.replaceChildren(el('div', 'tb-lbl', zh ? '批量导入密码（仅存当前浏览器）' : 'Batch Import Passwords (Local)'), ta, actRow);
+      ta.focus();
+    }
+
+    function renderPasswordList() {
+      updatePwTitle();
+      if (!passwords.length) {
+        const hint = el('div', 'tb-lbl', zh
+          ? '点击「+ 添加」或「导入」保存常用密码；点击条目即可复制、写入命令行并自动回车。'
+          : 'Add or import passwords locally. Click an item to copy, type into SSH & press Enter.');
+        hint.style.whiteSpace = 'normal';
+        pwList.replaceChildren(hint);
+        return;
+      }
+      const enterMark = autoEnterCb.checked ? ' ↵' : '';
+      const nodes = passwords.map(item => {
+        const row = el('div', 'ssh-pw-item');
+        const mainBtn = el('button', 'ssh-pw-main');
+        mainBtn.type = 'button';
+        mainBtn.title = zh
+          ? (autoEnterCb.checked ? `点击复制并输入「${item.name}」+ 自动回车` : `点击复制并输入「${item.name}」`)
+          : `Copy & send "${item.name}"`;
+        mainBtn.append(
+          el('div', 'ssh-pw-name', item.name),
+          el('div', 'ssh-pw-mask', '••••••••' + enterMark)
+        );
+        mainBtn.onclick = () => quickPastePassword(item, row);
+
+        const acts = el('div', 'ssh-pw-acts');
+        const cpBtn = el('button', 'tb-btn sec sm', '📋');
+        cpBtn.type = 'button';
+        cpBtn.title = zh ? '仅复制' : 'Copy only';
+        cpBtn.setAttribute('aria-label', zh ? `仅复制 ${item.name}` : `Copy ${item.name}`);
+        cpBtn.onclick = async e => {
+          e.stopPropagation();
+          const ok = await copySilent(item.password);
+          if (ok) {
+            cpBtn.textContent = '✓';
+            clearTimeout(cpBtn._t);
+            cpBtn._t = setTimeout(() => { cpBtn.textContent = '📋'; }, 1200);
+            ctx.host?.toast?.(zh ? `已复制「${item.name}」` : `Copied "${item.name}"`);
+          } else {
+            ctx.host?.toast?.(zh ? '复制失败' : 'Copy failed', 'warn');
+          }
+        };
+        const edBtn = el('button', 'tb-btn sec sm', '✎');
+        edBtn.type = 'button';
+        edBtn.title = zh ? '编辑' : 'Edit';
+        edBtn.setAttribute('aria-label', zh ? `编辑 ${item.name}` : `Edit ${item.name}`);
+        edBtn.onclick = e => { e.stopPropagation(); openPwAddForm(item); };
+        const delBtn = el('button', 'tb-btn danger sm', '✕');
+        delBtn.type = 'button';
+        delBtn.title = zh ? '删除' : 'Delete';
+        delBtn.setAttribute('aria-label', zh ? `删除 ${item.name}` : `Delete ${item.name}`);
+        delBtn.onclick = async e => {
+          e.stopPropagation();
+          passwords = passwords.filter(x => x.id !== item.id);
+          await savePasswords();
+          renderPasswordList();
+        };
+        acts.append(cpBtn, edBtn, delBtn);
+        row.append(mainBtn, acts);
+        return row;
+      });
+      pwList.replaceChildren(...nodes);
+    }
+
+    autoEnterCb.onchange = () => {
+      try { localStorage.setItem(PW_AUTO_ENTER_KEY, autoEnterCb.checked ? '1' : '0'); } catch {}
+      renderPasswordList();
+    };
+    addPwBtn.onclick = () => openPwAddForm(null);
+    impPwBtn.onclick = () => openPwImportForm();
 
     function renderHostList() {
       const needle = searchQ.trim().toLowerCase();
@@ -696,8 +1030,9 @@
       vaultPass = p1;
       isEncrypted = true;
       await saveHosts();
+      await savePasswords();
       vaultBtn.textContent = zh ? '🔒 已加密' : '🔒 Encrypted';
-      ctx.host?.toast?.(zh ? '已使用 AES-GCM 加密本地主机保险库' : 'Host vault encrypted locally');
+      ctx.host?.toast?.(zh ? '已使用 AES-GCM 加密本地主机与密码保险库' : 'Host & password vault encrypted locally');
     };
 
     fontMinus.onclick = () => {
@@ -758,6 +1093,7 @@
     });
 
     renderHostList();
+    renderPasswordList();
     renderTabs();
   };
 
@@ -784,8 +1120,9 @@
     btn.onclick = unlock;
     inp.onkeydown = e => { if (e.key === 'Enter') unlock(); };
     resetBtn.onclick = () => {
-      if (!window.confirm(zh ? '确定清空本地保存的加密 SSH 主机？不可恢复。' : 'Clear encrypted local SSH hosts?')) return;
+      if (!window.confirm(zh ? '确定清空本地保存的加密 SSH 主机与快捷密码？不可恢复。' : 'Clear encrypted local SSH hosts & passwords?')) return;
       localStorage.removeItem(VAULT_KEY);
+      localStorage.removeItem(PW_VAULT_KEY);
       vaultPass = null;
       ctx.openTool('ssh', { reload: true });
     };
