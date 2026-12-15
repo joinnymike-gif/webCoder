@@ -583,6 +583,18 @@ function toolBaseForHost(hostName, toolHit) {
   return h.replace(/^www\./, '');
 }
 
+function parseCompanionInstallerPath(p, toolHit) {
+  if (p === '/companion/install.sh') return { fname: 'install.sh', mode: 'ssh', tool: 'ssh' };
+  if (p === '/companion/install.ps1') return { fname: 'install.ps1', mode: 'ssh', tool: 'ssh' };
+  if (p === '/companion/install-sys.sh') return { fname: 'install.sh', mode: 'sys', tool: toolHit?.tool?.id || 'sysmon' };
+  if (p === '/companion/install-sys.ps1') return { fname: 'install.ps1', mode: 'sys', tool: toolHit?.tool?.id || 'sysmon' };
+  const m = p.match(/^\/companion\/install-sys\/([a-z0-9-]+)\.(sh|ps1)$/);
+  if (m && TOOL_BY_SUB.has(m[1])) {
+    return { fname: m[2] === 'sh' ? 'install.sh' : 'install.ps1', mode: 'sys', tool: m[1] };
+  }
+  return null;
+}
+
 function isAllowedHost(hostName) {
   const h = String(hostName || '').toLowerCase();
   if (!/^[a-z0-9.-]+$/.test(h)) return false; // Host is echoed into HTML/XML; `*` must not let markup through
@@ -825,8 +837,9 @@ const server = http.createServer(async (req, res) => {
     const page = req.method === 'GET' || req.method === 'HEAD' ? PAGES[p] : null;
     const isLlmsFull = (req.method === 'GET' || req.method === 'HEAD') && p === '/llms-full.txt';
     const isPublic = !!page || isLlmsFull || p === '/sitemap.xml';
+    const compInst = (req.method === 'GET' || req.method === 'HEAD') ? parseCompanionInstallerPath(p, toolHit) : null;
     const isCompanionDist = (req.method === 'GET' || req.method === 'HEAD')
-      && (p === '/companion/companion.mjs' || p === '/companion/install.sh' || p === '/companion/install.ps1');
+      && (p === '/companion/companion.mjs' || !!compInst);
 
     // Block automated scrapers / crawlers (known search / AI engines may read public pages;
     // CLI installers like curl/wget/PowerShell must still fetch /companion/*)
@@ -891,10 +904,12 @@ const server = http.createServer(async (req, res) => {
       return reply(res, 200, req.method === 'HEAD' ? '' : body, 'application/javascript; charset=utf-8', hdrs);
     }
 
-    if ((p === '/companion/install.sh' || p === '/companion/install.ps1') && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (compInst) {
       if (!enforceRate(res, `static:${ip}`, RL.pageMax, 60_000)) return;
-      const fname = p === '/companion/install.sh' ? 'install.sh' : 'install.ps1';
-      const body = fs.readFileSync(path.join(ROOT, 'companion', fname), 'utf8').replaceAll('%ORIGIN%', origin0);
+      const body = fs.readFileSync(path.join(ROOT, 'companion', compInst.fname), 'utf8')
+        .replaceAll('%ORIGIN%', origin0)
+        .replaceAll('%COMP_MODE%', compInst.mode)
+        .replaceAll('%COMP_TOOL%', compInst.tool);
       return reply(res, 200, req.method === 'HEAD' ? '' : body, 'text/plain; charset=utf-8', { 'cache-control': 'no-cache' });
     }
 

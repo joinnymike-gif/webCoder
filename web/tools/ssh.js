@@ -1214,6 +1214,7 @@
       ['macOS (Apple Silicon)', 'webide-ssh-bridge-darwin-arm64'],
       ['macOS (Intel)', 'webide-ssh-bridge-darwin-amd64'],
       ['Linux x64', 'webide-ssh-bridge-linux-amd64'],
+      ['Linux ARM64', 'webide-ssh-bridge-linux-arm64'],
       ['Windows x64 (.exe)', 'webide-ssh-bridge-windows-amd64.exe'],
     ]) {
       const a = el('a', 'tb-btn sec sm', lbl);

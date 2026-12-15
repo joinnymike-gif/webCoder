@@ -5,6 +5,10 @@
 set -eu
 
 ORIGIN="%ORIGIN%"
+MODE="%COMP_MODE%"
+TOOL="%COMP_TOOL%"
+case "$MODE" in sys|ssh) ;; *) MODE="ssh" ;; esac
+case "$TOOL" in *[!a-z0-9-]*|"") TOOL="ssh" ;; esac
 BIN_BASE="${WEBCODER_BIN_BASE:-https://github.com/joinnymike-gif/webCoder/releases/latest/download}"
 DIR="${HOME}/.webcoder"
 mkdir -p "$DIR"
@@ -30,7 +34,11 @@ fetch_file() {
 if have_node18; then
   echo "[WebIDE] Node.js >= 18 detected — downloading lightweight companion.mjs (~28 KB)..."
   fetch_file "${ORIGIN}/companion/companion.mjs" "${DIR}/companion.mjs"
-  exec node "${DIR}/companion.mjs" --enable-ssh --origins "$ORIGIN" --webide "$ORIGIN" --open
+  if [ "$MODE" = "sys" ]; then
+    exec node "${DIR}/companion.mjs" --enable-sys-tools --tool "$TOOL" --origins "$ORIGIN" --webide "$ORIGIN" --open
+  else
+    exec node "${DIR}/companion.mjs" --enable-ssh --origins "$ORIGIN" --webide "$ORIGIN" --open
+  fi
 else
   os="$(uname -s | tr '[:upper:]' '[:lower:]')"
   arch="$(uname -m)"
@@ -49,5 +57,9 @@ else
   echo "[WebIDE] Node.js not found — downloading standalone ${bin_name}..."
   fetch_file "${BIN_BASE}/${bin_name}" "$dst"
   chmod +x "$dst"
-  exec "$dst" --origins "$ORIGIN" --webide "$ORIGIN" --open
+  if [ "$MODE" = "sys" ]; then
+    exec "$dst" --enable-sys-tools --tool "$TOOL" --origins "$ORIGIN" --webide "$ORIGIN" --open
+  else
+    exec "$dst" --origins "$ORIGIN" --webide "$ORIGIN" --open
+  fi
 fi

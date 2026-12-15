@@ -6,10 +6,12 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -346,5 +348,186 @@ func TestWebSocketSSHValidationAndSession(t *testing.T) {
 	}
 	if !sawExit {
 		t.Fatal("expected ssh exit frame {t:'x'} when connecting to closed port")
+	}
+}
+
+func TestSysToolsDisabledByDefault(t *testing.T) {
+	srv := httptest.NewServer(newHandler("tok-def", nil))
+	defer srv.Close()
+
+	req, _ := http.NewRequest("GET", srv.URL+"/sys/metrics", nil)
+	req.Header.Set("Authorization", "Bearer tok-def")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 on /sys/metrics when --enable-sys-tools is off, got %d", res.StatusCode)
+	}
+}
+
+func TestSysToolsEndpoints(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "sample.txt"), []byte("hello world"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "nested.bin"), []byte("12345"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	h, sys := newHandlerWithOpts("sys-tok", nil, true, root)
+	defer sys.cleanup()
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	doReq := func(method, path string, body string) *http.Response {
+		var rdr io.Reader
+		if body != "" {
+			rdr = strings.NewReader(body)
+		}
+		req, err := http.NewRequest(method, srv.URL+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer sys-tok")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	// 1. /health reports sysTools: true
+	hr, err := http.Get(srv.URL + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var health map[string]any
+	_ = json.NewDecoder(hr.Body).Decode(&health)
+	hr.Body.Close()
+	if health["sysTools"] != true || health["ssh"] != true || health["native"] != true {
+		t.Fatalf("unexpected health with sysTools enabled: %+v", health)
+	}
+
+	// 2. /sys/metrics
+	mr := doReq("GET", "/sys/metrics", "")
+	var met map[string]any
+	_ = json.NewDecoder(mr.Body).Decode(&met)
+	mr.Body.Close()
+	if mr.StatusCode != 200 || met["cpuCores"].(float64) < 1 || met["hostname"] == "" {
+		t.Fatalf("unexpected /sys/metrics response (%d): %+v", mr.StatusCode, met)
+	}
+
+	// 3. /sys/ports
+	pr := doReq("GET", "/sys/ports", "")
+	var pts map[string]any
+	_ = json.NewDecoder(pr.Body).Decode(&pts)
+	pr.Body.Close()
+	if pr.StatusCode != 200 {
+		t.Fatalf("expected 200 on /sys/ports, got %d", pr.StatusCode)
+	}
+	if _, ok := pts["ports"].([]any); !ok {
+		t.Fatalf("expected ports array, got %+v", pts)
+	}
+
+	// 4. /sys/disk-lens inside root and escape blocked
+	dlr := doReq("GET", "/sys/disk-lens", "")
+	var dl map[string]any
+	_ = json.NewDecoder(dlr.Body).Decode(&dl)
+	dlr.Body.Close()
+	if dlr.StatusCode != 200 || dl["totalBytes"].(float64) < 16 {
+		t.Fatalf("unexpected /sys/disk-lens response (%d): %+v", dlr.StatusCode, dl)
+	}
+	esc := doReq("GET", "/sys/disk-lens?path="+url.QueryEscape("/etc"), "")
+	esc.Body.Close()
+	if esc.StatusCode != 403 {
+		t.Fatalf("expected 403 for disk-lens outside root/home, got %d", esc.StatusCode)
+	}
+
+	// 5. /sys/http-proxy
+	pxr := doReq("POST", "/sys/http-proxy", fmt.Sprintf(`{"method":"GET","url":%q}`, srv.URL+"/health"))
+	var px map[string]any
+	_ = json.NewDecoder(pxr.Body).Decode(&px)
+	pxr.Body.Close()
+	if pxr.StatusCode != 200 || int(px["status"].(float64)) != 200 || !strings.Contains(px["body"].(string), `"sysTools":true`) {
+		t.Fatalf("unexpected /sys/http-proxy response (%d): %+v", pxr.StatusCode, px)
+	}
+
+	// 6. /sys/caches & /sys/hosts & /sys/services & /sys/updates
+	cr := doReq("GET", "/sys/caches", "")
+	var ch map[string]any
+	_ = json.NewDecoder(cr.Body).Decode(&ch)
+	cr.Body.Close()
+	if cr.StatusCode != 200 || len(ch["caches"].([]any)) == 0 {
+		t.Fatalf("expected non-empty caches list, got %+v", ch)
+	}
+
+	hsr := doReq("GET", "/sys/hosts", "")
+	var hs map[string]any
+	_ = json.NewDecoder(hsr.Body).Decode(&hs)
+	hsr.Body.Close()
+	if hsr.StatusCode != 200 {
+		t.Fatalf("expected 200 on /sys/hosts, got %d", hsr.StatusCode)
+	}
+	if _, ok := hs["content"].(string); !ok {
+		t.Fatalf("expected string content on /sys/hosts, got %+v", hs)
+	}
+
+	svr := doReq("GET", "/sys/services", "")
+	svr.Body.Close()
+	if svr.StatusCode != 200 {
+		t.Fatalf("expected 200 on /sys/services, got %d", svr.StatusCode)
+	}
+
+	upr := doReq("GET", "/sys/updates", "")
+	upr.Body.Close()
+	if upr.StatusCode != 200 {
+		t.Fatalf("expected 200 on /sys/updates, got %d", upr.StatusCode)
+	}
+
+	// 7. /sys/kill validation rejects PID 1
+	kr := doReq("POST", "/sys/kill", `{"pid":1,"signal":"SIGTERM"}`)
+	kr.Body.Close()
+	if kr.StatusCode != 400 {
+		t.Fatalf("expected 400 on /sys/kill pid 1, got %d", kr.StatusCode)
+	}
+
+	// 8. /sys/lan-share lifecycle (start -> text -> file -> download -> stop)
+	lsStart := doReq("POST", "/sys/lan-share/start", `{"lang":"zh"}`)
+	var ls map[string]any
+	_ = json.NewDecoder(lsStart.Body).Decode(&ls)
+	lsStart.Body.Close()
+	if lsStart.StatusCode != 200 || ls["running"] != true || len(ls["pin"].(string)) != 6 {
+		t.Fatalf("unexpected lan-share start: %+v", ls)
+	}
+	lt := doReq("POST", "/sys/lan-share/text", `{"text":"hello lan"}`)
+	lt.Body.Close()
+	if lt.StatusCode != 200 {
+		t.Fatalf("expected 200 on lan-share text, got %d", lt.StatusCode)
+	}
+	lf := doReq("POST", "/sys/lan-share/file", fmt.Sprintf(`{"name":"a.txt","content":%q}`, base64.StdEncoding.EncodeToString([]byte("file-ok"))))
+	var lfRes map[string]any
+	_ = json.NewDecoder(lf.Body).Decode(&lfRes)
+	lf.Body.Close()
+	if lf.StatusCode != 200 || lfRes["id"] == "" {
+		t.Fatalf("expected 200 on lan-share file, got %d", lf.StatusCode)
+	}
+	ld := doReq("GET", "/sys/lan-share/download/"+lfRes["id"].(string), "")
+	dlBytes, _ := io.ReadAll(ld.Body)
+	ld.Body.Close()
+	if ld.StatusCode != 200 || string(dlBytes) != "file-ok" {
+		t.Fatalf("expected file-ok download, got %d %q", ld.StatusCode, string(dlBytes))
+	}
+	lstop := doReq("POST", "/sys/lan-share/stop", `{}`)
+	lstop.Body.Close()
+	if lstop.StatusCode != 200 {
+		t.Fatalf("expected 200 on lan-share stop, got %d", lstop.StatusCode)
 	}
 }

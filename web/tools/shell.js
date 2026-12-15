@@ -76,36 +76,174 @@
     const comp = host?.getComp?.();
     if (comp && comp.sysTools) return true;
 
-    const card = el('div', 'tb-card');
-    const title = el('div', 'tb-head-title', zh
-      ? `${toolNameZh || '该工具'}需要本机 Companion (--enable-sys-tools)`
-      : `${toolNameEn || 'This tool'} requires local Companion (--enable-sys-tools)`);
-    const desc = el('p', '', zh
-      ? '为保障浏览器沙箱安全，WebIDE 服务端永不执行本机命令。请在本地终端手动启动 Companion 并开启系统工具开关，然后点击连接：'
-      : 'WebIDE server stays stateless and executes nothing. Run the local Companion manually on your machine with --enable-sys-tools, then connect:');
-    desc.style.margin = '0';
-    desc.style.color = 'var(--dim)';
-    desc.style.fontSize = '12.5px';
+    const tid = toolId || host?.getActiveToolId?.() || 'sysmon';
+    const origin = location.origin;
+    const RELEASE_BASE = 'https://github.com/joinnymike-gif/webCoder/releases/latest/download';
+    let osMode = /win/i.test(navigator.userAgent || navigator.platform || '') ? 'win' : 'unix';
 
-    const cmd = 'node companion/companion.mjs --root . --enable-sys-tools';
-    const pre = el('pre', 'tb-pre', cmd);
-    const row = el('div', 'tb-row');
-    const copyBtn = el('button', 'tb-btn sec', zh ? '复制启动命令' : 'Copy Command');
-    copyBtn.type = 'button';
-    copyBtn.onclick = () => copyText(cmd);
+    const wrap = el('div', 'ssh-onboard');
 
-    const connBtn = el('button', 'tb-btn', comp && !comp.sysTools
-      ? (zh ? '已连接但未开启 --enable-sys-tools，重新连接…' : 'Reconnect with --enable-sys-tools…')
-      : (zh ? '连接 Companion…' : 'Connect Companion…'));
-    connBtn.type = 'button';
-    connBtn.onclick = async () => {
-      await host?.compConnect?.();
-      const targetId = toolId || host?.getActiveToolId?.();
-      if (targetId) open(targetId, { reload: true });
+    if (!window.isSecureContext) {
+      const pnaCard = el('div', 'tb-card');
+      pnaCard.style.borderColor = 'var(--warn, #e5a93c)';
+      const pnaMsg = el('div', 'tb-lbl', zh
+        ? '现代 Chrome / Edge 在非 HTTPS 页面（例如直接用 http://<VPS-IP> 打开）向本机 http://127.0.0.1:47399 发起请求时，会因 Private Network Access 策略直接拦截并报错 "Failed to fetch"。请为 WebIDE 配置 HTTPS 域名，或通过 localhost 访问后再配对。'
+        : 'Modern Chrome/Edge blocks requests from non-HTTPS origins to 127.0.0.1 (Private Network Access → "Failed to fetch"). Serve WebIDE over HTTPS or open it via localhost.');
+      pnaMsg.style.whiteSpace = 'normal';
+      pnaMsg.style.lineHeight = '1.5';
+      pnaCard.append(el('div', 'tb-head-title', zh ? '⚠ 当前网页不是 HTTPS 安全上下文' : '⚠ Non-HTTPS Origin Detected'), pnaMsg);
+      wrap.append(pnaCard);
+    }
+
+    // Auto-probe localhost:47399 so if user already launched the companion/binary, pairing is 1-click
+    const probeCard = el('div', 'tb-card');
+    probeCard.hidden = true;
+    const probeTitle = el('div', 'tb-head-title', zh ? '● 检测到本机系统运维桥接已运行' : '● Local System Companion Detected');
+    const probeNote = el('div', 'tb-lbl', '');
+    probeNote.hidden = true;
+    probeNote.style.whiteSpace = 'normal';
+    const probeTok = el('input', 'tb-inp tb-mono');
+    probeTok.placeholder = zh ? '粘贴终端显示的 Pairing token…' : 'Paste Pairing token from terminal…';
+    probeTok.style.flex = '1';
+    const probeBtn = el('button', 'tb-btn sm', zh ? '立即配对' : 'Pair Now');
+    probeBtn.type = 'button';
+    const probeRow = el('div', 'tb-row');
+    probeRow.append(probeTok, probeBtn);
+    probeCard.append(probeTitle, probeNote, probeRow);
+
+    const connectWithReload = async (baseUrl, tok) => {
+      const res = await host?.compConnectWith?.(baseUrl, tok);
+      if (res?.ok) open(tid, { reload: true });
     };
-    row.append(copyBtn, connBtn);
-    card.append(title, desc, pre, row);
-    container.replaceChildren(card);
+    const pairDetected = () => connectWithReload('http://127.0.0.1:47399', probeTok.value);
+    probeBtn.onclick = pairDetected;
+    probeTok.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairDetected(); } };
+
+    async function probeLocal() {
+      try {
+        const h = await (await fetch('http://127.0.0.1:47399/health')).json();
+        if (h?.ok && h.sysTools) {
+          probeCard.hidden = false;
+          probeCard.style.borderColor = '#34d39955';
+          probeTitle.textContent = zh
+            ? `● 检测到本机系统运维桥接 (${h.native ? 'Native' : 'Node'} · 127.0.0.1:47399)`
+            : `● Local System Companion Ready (${h.native ? 'Native' : 'Node'} · 127.0.0.1:47399)`;
+          probeNote.hidden = true;
+          probeRow.hidden = false;
+        } else if (h?.ok && !h.sysTools) {
+          probeCard.hidden = false;
+          probeCard.style.borderColor = 'var(--warn, #e5a93c)';
+          probeTitle.textContent = zh
+            ? `⚠ 检测到 127.0.0.1:47399 仅开启了 SSH 模式 (${h.native ? 'Native' : 'Node'})`
+            : `⚠ Companion on 127.0.0.1:47399 is running in SSH-only mode`;
+          probeNote.hidden = false;
+          probeNote.textContent = zh
+            ? '当前进程未开启 --enable-sys-tools。请先按 Ctrl+C 停止旧进程，再运行下方命令重启。'
+            : 'Current instance lacks --enable-sys-tools. Stop it with Ctrl+C and run the smart launch command below.';
+          probeRow.hidden = true;
+        }
+      } catch {}
+    }
+
+    const smartCmdFor = (mode) => (mode === 'win'
+      ? `irm ${origin}/companion/install-sys/${tid}.ps1 | iex`
+      : `curl -fsSL ${origin}/companion/install-sys/${tid}.sh | sh`);
+    const nativeCmdFor = (mode) => (mode === 'win'
+      ? `.\\webide-ssh-bridge-windows-amd64.exe --enable-sys-tools --tool ${tid} --webide ${origin} --open`
+      : `chmod +x webide-ssh-bridge-* && ./webide-ssh-bridge-* --enable-sys-tools --tool ${tid} --webide ${origin} --open`);
+    const nodeCmd = `node webide-companion.mjs --root . --enable-sys-tools --tool ${tid} --webide ${origin} --open`;
+    const manCmdText = (mode) => `# ${zh ? '免 Node 原生程序启动' : 'Native binary (no Node)'}:\n${nativeCmdFor(mode)}\n\n# ${zh ? '或 Node.js ≥ 18 启动' : 'Or with Node.js >= 18'}:\n${nodeCmd}`;
+
+    const startCard = el('div', 'tb-card');
+    const tLabel = zh ? (toolNameZh || '系统运维工具') : (toolNameEn || 'System Tool');
+    const desc = el('div', 'tb-lbl', zh
+      ? '为保障浏览器沙箱安全，WebIDE 服务端永不执行本机命令。此命令会自动检测本机环境：有 Node.js ≥ 18 仅下载 ~28 KB 脚本，无 Node 则自动下载轻量原生程序并开启 --enable-sys-tools，随后自动回跳配对；所有操作仅在本机回环运行。'
+      : 'WebIDE server stays stateless and executes nothing. This command auto-detects Node.js >= 18 (downloads only ~28 KB companion.mjs if present, else a standalone native binary with --enable-sys-tools) and auto-pairs locally.');
+    desc.style.whiteSpace = 'normal';
+    desc.style.lineHeight = '1.5';
+    const cmdPre = el('pre', 'tb-pre', smartCmdFor(osMode));
+    const manPre = el('pre', 'tb-pre', manCmdText(osMode));
+    const actRow = el('div', 'tb-row');
+    const cpCmd = el('button', 'tb-btn sm', zh ? '复制智能启动命令' : 'Copy Smart Launch Command');
+    cpCmd.type = 'button';
+    cpCmd.onclick = () => copyText(smartCmdFor(osMode));
+    const reProbe = el('button', 'tb-btn sec sm', zh ? '↻ 重新探测本机' : '↻ Re-detect');
+    reProbe.type = 'button';
+    reProbe.onclick = probeLocal;
+    const osBtn = el('button', 'tb-btn sec sm', osMode === 'win'
+      ? (zh ? '切换 macOS / Linux' : 'Switch to macOS / Linux')
+      : (zh ? '切换 Windows 命令' : 'Switch to Windows'));
+    osBtn.type = 'button';
+    osBtn.onclick = () => {
+      osMode = osMode === 'win' ? 'unix' : 'win';
+      cmdPre.textContent = smartCmdFor(osMode);
+      manPre.textContent = manCmdText(osMode);
+      osBtn.textContent = osMode === 'win'
+        ? (zh ? '切换 macOS / Linux' : 'Switch to macOS / Linux')
+        : (zh ? '切换 Windows 命令' : 'Switch to Windows');
+    };
+    actRow.append(cpCmd, reProbe, osBtn);
+    startCard.append(
+      el('div', 'tb-head-title', zh
+        ? `一步启用「${tLabel}」（自动探测 Node / 免 Node 原生兜底）`
+        : `One-Step ${tLabel} Setup (Auto-Detect Node / Node-Free Fallback)`),
+      desc, cmdPre, actRow
+    );
+
+    // Manual download links + manual launch commands
+    const dlCard = el('div', 'tb-card');
+    const dlRow = el('div', 'tb-row');
+    const dlMjs = el('a', 'tb-btn sec sm', zh ? '下载 companion.mjs (~28 KB, 需 Node)' : 'Download companion.mjs (~28 KB)');
+    dlMjs.href = '/companion/companion.mjs?dl=1';
+    dlMjs.download = 'webide-companion.mjs';
+    dlMjs.style.textDecoration = 'none';
+    dlRow.append(dlMjs);
+    for (const [lbl, fname] of [
+      ['macOS (Apple Silicon)', 'webide-ssh-bridge-darwin-arm64'],
+      ['macOS (Intel)', 'webide-ssh-bridge-darwin-amd64'],
+      ['Linux x64', 'webide-ssh-bridge-linux-amd64'],
+      ['Linux ARM64', 'webide-ssh-bridge-linux-arm64'],
+      ['Windows x64 (.exe)', 'webide-ssh-bridge-windows-amd64.exe'],
+    ]) {
+      const a = el('a', 'tb-btn sec sm', lbl);
+      a.href = `${RELEASE_BASE}/${fname}`;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.style.textDecoration = 'none';
+      dlRow.append(a);
+    }
+    const manRow = el('div', 'tb-row');
+    const cpNative = el('button', 'tb-btn sec sm', zh ? '复制原生启动命令' : 'Copy Native Command');
+    cpNative.type = 'button';
+    cpNative.onclick = () => copyText(nativeCmdFor(osMode));
+    const cpNode = el('button', 'tb-btn sec sm', zh ? '复制 Node 启动命令' : 'Copy Node Command');
+    cpNode.type = 'button';
+    cpNode.onclick = () => copyText(nodeCmd);
+    manRow.append(cpNative, cpNode);
+    dlCard.append(el('div', 'tb-lbl', zh ? '手动下载方案（适合离线、免 Node 或自定义参数）' : 'Manual Downloads (Offline / Node-Free / Custom)'), dlRow, manPre, manRow);
+
+    // Manual pair form
+    const pairCard = el('div', 'tb-card');
+    const pRow = el('div', 'tb-row');
+    const urlInp = el('input', 'tb-inp tb-mono'); urlInp.value = 'http://127.0.0.1:47399'; urlInp.style.width = '200px';
+    const tokInp = el('input', 'tb-inp tb-mono'); tokInp.placeholder = 'Pairing token'; tokInp.style.flex = '1';
+    const connBtn = el('button', 'tb-btn sm', zh ? '连接' : 'Connect');
+    connBtn.type = 'button';
+    const pairManual = () => connectWithReload(urlInp.value, tokInp.value);
+    connBtn.onclick = pairManual;
+    tokInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairManual(); } };
+    const dlgBtn = el('button', 'tb-btn sec sm', zh ? '弹窗配对…' : 'Connect Dialog…');
+    dlgBtn.type = 'button';
+    dlgBtn.onclick = async () => {
+      await host?.compConnect?.();
+      open(tid, { reload: true });
+    };
+    pRow.append(urlInp, tokInp, connBtn, dlgBtn);
+    pairCard.append(el('div', 'tb-lbl', zh ? '手动配对连接' : 'Manual Pair'), pRow);
+
+    wrap.append(probeCard, startCard, dlCard, pairCard);
+    container.replaceChildren(wrap);
+    probeLocal();
     return false;
   }
 

@@ -47,6 +47,7 @@ type sshSession interface {
 var (
 	hostRe = regexp.MustCompile(`^[a-zA-Z0-9._:\-]+$`)
 	userRe = regexp.MustCompile(`^[a-zA-Z0-9._\-]+$`)
+	toolRe = regexp.MustCompile(`^[a-z0-9-]+$`)
 )
 
 func randomHex(n int) string {
@@ -601,6 +602,12 @@ func openBrowserURL(u string) {
 }
 
 func newHandler(token string, extraOrigins []string) http.Handler {
+	h, _ := newHandlerWithOpts(token, extraOrigins, false, "")
+	return h
+}
+
+func newHandlerWithOpts(token string, extraOrigins []string, enableSysTools bool, rootDir string) (http.Handler, *sysState) {
+	sys := newSysState(rootDir)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
@@ -626,10 +633,11 @@ func newHandler(token string, extraOrigins []string) http.Handler {
 				"name":     "webide-companion",
 				"version":  1,
 				"ssh":      true,
-				"sysTools": false,
+				"sysTools": enableSysTools,
 				"native":   true,
 				"platform": runtime.GOOS,
 				"arch":     runtime.GOARCH,
+				"root":     sys.rootDir,
 			})
 			return
 		}
@@ -660,10 +668,18 @@ func newHandler(token string, extraOrigins []string) http.Handler {
 		case "/sys/ssh/keys":
 			sendJSON(w, http.StatusOK, map[string]any{"keys": listSSHKeys()})
 		default:
-			sendJSON(w, http.StatusNotFound, map[string]string{"error": "Endpoint not supported in minimal SSH bridge."})
+			if strings.HasPrefix(r.URL.Path, "/sys/") {
+				if !enableSysTools {
+					sendJSON(w, http.StatusForbidden, map[string]string{"error": "System tools disabled. Restart companion with --enable-sys-tools."})
+					return
+				}
+				sys.handleSysRoute(w, r)
+				return
+			}
+			sendJSON(w, http.StatusNotFound, map[string]string{"error": "Endpoint not supported in native bridge."})
 		}
 	})
-	return mux
+	return mux, sys
 }
 
 func main() {
@@ -672,12 +688,19 @@ func main() {
 	originsFlag := flag.String("origins", "", "comma-separated allowed origins")
 	webideFlag := flag.String("webide", "", "WebIDE URL to print/open auto-pair link")
 	openFlag := flag.Bool("open", false, "open browser to auto-pair URL")
+	enableSysFlag := flag.Bool("enable-sys-tools", false, "enable all 9 local system tools alongside SSH")
+	rootFlag := flag.String("root", "", "root directory for Disk Lens (default current working dir)")
+	toolFlag := flag.String("tool", "ssh", "tool ID to open on auto-pair")
 	_ = flag.Bool("enable-ssh", true, "enable Web SSH (always enabled in native bridge)")
 	flag.Parse()
 
 	token := *tokenFlag
 	if token == "" {
 		token = randomHex(24)
+	}
+	pairTool := strings.ToLower(strings.TrimSpace(*toolFlag))
+	if !toolRe.MatchString(pairTool) {
+		pairTool = "ssh"
 	}
 	var extraOrigins []string
 	for _, s := range strings.Split(*originsFlag, ",") {
@@ -692,12 +715,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Failed to listen on %s: %v\n", addr, err)
 		os.Exit(1)
 	}
-	srv := &http.Server{Handler: newHandler(token, extraOrigins)}
+	handler, sys := newHandlerWithOpts(token, extraOrigins, *enableSysFlag, *rootFlag)
+	srv := &http.Server{Handler: handler}
 
-	fmt.Printf("WebIDE native SSH bridge listening on http://%s\n", addr)
+	fmt.Printf("WebIDE native companion listening on http://%s\n", addr)
 	fmt.Printf("Pairing token: %s\n", token)
+	if *enableSysFlag {
+		fmt.Println("System tools : ENABLED (--enable-sys-tools)")
+	}
 	if *webideFlag != "" {
-		pairURL := strings.TrimRight(*webideFlag, "/") + "/#comp=" + url.QueryEscape("http://"+addr) + "~" + token + "~ssh"
+		pairURL := strings.TrimRight(*webideFlag, "/") + "/#comp=" + url.QueryEscape("http://"+addr) + "~" + token + "~" + url.QueryEscape(pairTool)
 		fmt.Printf("Auto-pair URL: %s\n", pairURL)
 		if *openFlag {
 			openBrowserURL(pairURL)
@@ -709,6 +736,7 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-sigCh
+		sys.cleanup()
 		_ = srv.Close()
 		os.Exit(0)
 	}()

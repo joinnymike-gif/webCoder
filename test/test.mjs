@@ -174,6 +174,26 @@ try {
   assert.equal(instPsRes.status, 200, 'PowerShell user-agent can fetch /companion/install.ps1');
   const instPs = await instPsRes.text();
   assert.ok(instPs.includes(`$Origin = '${B}'`) && instPs.includes('Get-Command node'), 'install.ps1 fills origin and checks Node');
+  assert.ok(instSh.includes('MODE="ssh"') && !instSh.includes('%COMP_MODE%') && !instSh.includes('%COMP_TOOL%'), 'install.sh replaces mode and tool placeholders');
+
+  // Sys-tools smart auto-detect bootstrapper routes (/companion/install-sys.sh, /companion/install-sys/<tool>.sh/.ps1)
+  const sysShRes = await f('/companion/install-sys.sh', { headers: { 'user-agent': 'curl/8.7.1' } });
+  assert.equal(sysShRes.status, 200, 'curl user-agent can fetch /companion/install-sys.sh');
+  const sysSh = await sysShRes.text();
+  assert.ok(sysSh.includes('MODE="sys"') && sysSh.includes('--enable-sys-tools') && !sysSh.includes('%COMP_MODE%'), 'install-sys.sh enables sys-tools for Node and Node-free native fallback');
+  const sysMonShRes = await f('/companion/install-sys/sysmon.sh', { headers: { 'user-agent': 'curl/8.7.1' } });
+  assert.equal(sysMonShRes.status, 200, 'serves /companion/install-sys/sysmon.sh');
+  const sysMonSh = await sysMonShRes.text();
+  assert.ok(sysMonSh.includes('TOOL="sysmon"') && sysMonSh.includes('--enable-sys-tools'), 'install-sys/sysmon.sh sets TOOL=sysmon');
+  const portsPsRes = await f('/companion/install-sys/ports.ps1', { headers: { 'user-agent': 'Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.19041.4412' } });
+  assert.equal(portsPsRes.status, 200, 'PowerShell user-agent can fetch /companion/install-sys/ports.ps1');
+  const portsPs = await portsPsRes.text();
+  assert.ok(portsPs.includes("$Mode = 'sys'") && portsPs.includes("$Tool = 'ports'") && portsPs.includes('--enable-sys-tools'), 'install-sys/ports.ps1 enables sys-tools with Tool=ports');
+  assert.equal((await f('/companion/install-sys/unknown.sh', { headers: { 'user-agent': 'curl/8.7.1' } })).status, 403, 'unknown tool installer blocked for curl UA');
+
+  // Toolbox shell.js includes Node-free auto-probe and 5-platform manual download onboarding for sys tools
+  const shellSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'shell.js'), 'utf8');
+  assert.ok(shellSrc.includes('/companion/install-sys/') && shellSrc.includes('webide-ssh-bridge-darwin-arm64') && shellSrc.includes('webide-ssh-bridge-linux-arm64') && shellSrc.includes('127.0.0.1:47399/health'), 'shell.js provides smart auto-detect + manual downloads for all sys tools');
   const compCliRes = await f('/companion/companion.mjs', { headers: { 'user-agent': 'curl/8.7.1' } });
   assert.equal(compCliRes.status, 200, 'curl user-agent can fetch /companion/companion.mjs');
   assert.notEqual((await f('/companion/../bridge.mjs')).status, 200, 'companion traversal outside companion/ is never served');
@@ -278,7 +298,7 @@ try {
   assert.equal((await f('/proxy/ext/search?q=test', { headers: { authorization: 'Bearer ' + token, 'user-agent': 'Mozilla/5.0 DifferentBrowser/2.0' } })).status, 401, 'rejects token with mismatched UA');
 
   // Ensure server-side storage / FS / shell / agent / git / ext endpoints are completely gone
-  for (const gone of ['/root', '/projects', '/fs/browse', '/fs/tree', '/fs/file?path=x', '/fs/search?q=a', '/git/status', '/ext/installed', '/agents']) {
+  for (const gone of ['/root', '/projects', '/fs/browse', '/fs/tree', '/fs/file?path=x', '/fs/search?q=a', '/git/status', '/ext/installed', '/agents', '/companion/install-sys/unknown.sh']) {
     assert.equal((await f(gone, { headers: H })).status, 404, `removed server endpoint ${gone}`);
   }
   for (const gonePost of ['/term', '/agent/start', '/ext/install', '/git/clone', '/root']) {

@@ -5,6 +5,10 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $Origin = '%ORIGIN%'
+$Mode = '%COMP_MODE%'
+$Tool = '%COMP_TOOL%'
+if ($Mode -notin @('ssh', 'sys')) { $Mode = 'ssh' }
+if ($Tool -notmatch '^[a-z0-9-]+$') { $Tool = 'ssh' }
 $BinBase = if ($env:WEBCODER_BIN_BASE) { $env:WEBCODER_BIN_BASE } else { 'https://github.com/joinnymike-gif/webCoder/releases/latest/download' }
 $Dir = Join-Path $env:USERPROFILE '.webcoder'
 New-Item -ItemType Directory -Force -Path $Dir | Out-Null
@@ -19,7 +23,11 @@ try {
 }
 
 if ($UseNative -and (Test-Path $BinDst)) {
-  & $BinDst --origins $Origin --webide $Origin --open
+  if ($Mode -eq 'sys') {
+    & $BinDst --enable-sys-tools --tool $Tool --origins $Origin --webide $Origin --open
+  } else {
+    & $BinDst --origins $Origin --webide $Origin --open
+  }
   exit $LASTEXITCODE
 }
 
@@ -36,7 +44,11 @@ if ($UseNode) {
   Write-Host '[WebIDE] Falling back to lightweight Node companion.mjs (~28 KB)...'
   $Dst = Join-Path $Dir 'companion.mjs'
   Invoke-WebRequest -Uri "$Origin/companion/companion.mjs" -OutFile $Dst
-  & node $Dst --enable-ssh --origins $Origin --webide $Origin --open
+  if ($Mode -eq 'sys') {
+    & node $Dst --enable-sys-tools --tool $Tool --origins $Origin --webide $Origin --open
+  } else {
+    & node $Dst --enable-ssh --origins $Origin --webide $Origin --open
+  }
 } else {
   Write-Error 'Failed to download Windows SSH bridge and Node.js >= 18 was not found.'
 }

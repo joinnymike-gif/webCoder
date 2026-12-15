@@ -35,6 +35,7 @@ const ENABLE_SYS_TOOLS = args.includes('--enable-sys-tools');
 const ENABLE_SSH = ENABLE_SYS_TOOLS || args.includes('--enable-ssh');
 const WEBIDE_URL = opt('webide', '');
 const AUTO_OPEN = args.includes('--open');
+const PAIR_TOOL = /^[a-z0-9-]+$/i.test(opt('tool', '')) ? opt('tool', '').toLowerCase() : 'ssh';
 const MAX_READ = 10 * 1024 * 1024, MAX_WRITE = 20 * 1024 * 1024, MAX_OUT = 4 * 1024 * 1024;
 
 if (!fs.statSync(ROOT).isDirectory()) { console.error(`--root is not a directory: ${ROOT}`); process.exit(1); }
@@ -1154,7 +1155,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log('Pairing token: ' + TOKEN);
   if (ENABLE_SSH) console.log('Web SSH      : ENABLED' + (ENABLE_SYS_TOOLS ? ' (+ --enable-sys-tools)' : ' (--enable-ssh)'));
   if (WEBIDE_URL) {
-    const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(`http://127.0.0.1:${PORT}`)}~${TOKEN}~ssh`;
+    const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(`http://127.0.0.1:${PORT}`)}~${TOKEN}~${PAIR_TOOL}`;
     console.log('Auto-pair URL: ' + pairUrl);
     if (AUTO_OPEN) openBrowserUrl(pairUrl);
   }
