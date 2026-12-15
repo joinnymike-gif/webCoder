@@ -210,6 +210,53 @@
   const TOOL_MAP = new Map(TOOLS.map(t => [t.id, t]));
   const DEFAULT_ORDER = new Map(DEFAULT_TOP5.map((id, i) => [id, i]));
 
+  function toolSubdomain(tool) {
+    const t = typeof tool === 'string' ? TOOL_MAP.get(tool) : tool;
+    return String(t?.sub || t?.id || '').toLowerCase();
+  }
+
+  function getBaseDomain() {
+    const meta = document.querySelector('meta[name="webide-tool-base"]')?.content?.trim() || '';
+    if (meta && meta !== '%TOOL_BASE%') return meta.toLowerCase();
+    const h = (location.hostname || '').toLowerCase();
+    if (!h || h === '127.0.0.1' || h === 'localhost' || h.endsWith('.localhost')) return 'localhost';
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return '';
+    const dot = h.indexOf('.');
+    if (dot > 0) {
+      const sub = h.slice(0, dot);
+      if (TOOLS.some(t => toolSubdomain(t) === sub)) return h.slice(dot + 1);
+    }
+    return h.replace(/^www\./, '');
+  }
+
+  function getToolHost(tool) {
+    const t = typeof tool === 'string' ? TOOL_MAP.get(tool) : tool;
+    const sub = toolSubdomain(t);
+    const base = getBaseDomain();
+    return sub && base ? `${sub}.${base}` : '';
+  }
+
+  function getToolUrl(tool) {
+    const host = getToolHost(tool);
+    if (!host) return '';
+    const port = location.port ? ':' + location.port : '';
+    return `${location.protocol}//${host}${port}/`;
+  }
+
+  function detectInitialTool() {
+    const meta = document.querySelector('meta[name="webide-tool"]')?.content?.trim() || '';
+    if (meta && meta !== '%TOOL_ID%' && TOOL_MAP.has(meta)) return meta;
+    const h = (location.hostname || '').toLowerCase();
+    const dot = h.indexOf('.');
+    if (dot > 0) {
+      const sub = h.slice(0, dot);
+      const rest = h.slice(dot + 1);
+      const hit = TOOLS.find(t => toolSubdomain(t) === sub);
+      if (hit && (rest === 'localhost' || rest === getBaseDomain())) return hit.id;
+    }
+    return '';
+  }
+
   let expanded = false;
   let activeCat = 'all';
   let query = '';
@@ -261,10 +308,13 @@
   }
 
   function makeCard(tool, zh) {
-    const btn = el('button', 'home-tb-card');
-    btn.type = 'button';
+    const btn = el('div', 'home-tb-card');
+    btn.setAttribute('role', 'button');
+    btn.tabIndex = 0;
     btn.dataset.toolId = tool.id;
-    btn.title = zh ? `${tool.zh} — ${tool.descZh}` : `${tool.en} — ${tool.descEn}`;
+    const subHost = getToolHost(tool);
+    const subUrl = getToolUrl(tool);
+    btn.title = (zh ? `${tool.zh} — ${tool.descZh}` : `${tool.en} — ${tool.descEn}`) + (subHost ? `\n${subHost}` : '');
 
     const top = el('div', 'home-tb-card-top');
     const ic = el('span', 'home-tb-ic', tool.icon);
@@ -273,7 +323,23 @@
     top.append(ic, name);
     const desc = el('div', 'home-tb-desc', zh ? tool.descZh : tool.descEn);
     btn.append(top, desc);
+    if (subUrl) {
+      const link = el('a', 'home-tb-sublink', subHost);
+      link.href = subUrl;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.title = zh ? `直接打开独立子域名 ${subUrl}` : `Open dedicated subdomain ${subUrl}`;
+      link.addEventListener('click', (e) => e.stopPropagation());
+      link.addEventListener('keydown', (e) => e.stopPropagation());
+      btn.append(link);
+    }
     btn.addEventListener('click', () => openTool(tool.id));
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openTool(tool.id);
+      }
+    });
     return btn;
   }
 
@@ -471,10 +537,20 @@
     isExpanded: () => expanded,
     ensureSidebar,
     open: openTool,
+    getToolSubdomain: toolSubdomain,
+    getToolHost,
+    getToolUrl,
+    getBaseDomain,
+    detectInitialTool,
   };
 
   function bootHomeAndSidebar() {
     renderHomeToolbox();
+    const initId = detectInitialTool();
+    if (initId && TOOL_MAP.has(initId)) {
+      openTool(initId);
+      return;
+    }
     const vt = document.getElementById('view-tools');
     if (vt && !vt.hidden) ensureSidebar();
   }

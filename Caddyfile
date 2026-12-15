@@ -5,3 +5,22 @@
 		header_up X-Real-IP {remote_host}
 	}
 }
+
+# Optional: enable per-tool subdomains (e.g. json.example.com, ssh.example.com) with
+# wildcard DNS (*.example.com -> server IP) and Caddy On-Demand TLS:
+#
+# {
+# 	on_demand_tls {
+# 		ask http://webide:47321/tls-ask
+# 	}
+# }
+#
+# *.{$WEBIDE_TOOL_DOMAIN:example.com} {
+# 	tls {
+# 		on_demand
+# 	}
+# 	encode gzip
+# 	reverse_proxy webide:47321 {
+# 		header_up X-Real-IP {remote_host}
+# 	}
+# }

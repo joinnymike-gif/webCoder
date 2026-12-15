@@ -51,7 +51,7 @@ const originOk = origin => {
   try {
     const u = new URL(clean);
     const h = u.hostname.toLowerCase();
-    if ((h === '127.0.0.1' || h === 'localhost' || h === '[::1]') && (u.protocol === 'http:' || u.protocol === 'https:')) return true;
+    if ((h === '127.0.0.1' || h === 'localhost' || h.endsWith('.localhost') || h === '[::1]') && (u.protocol === 'http:' || u.protocol === 'https:')) return true;
     // Allow HTTPS WebIDE origins by default when --origins is not passed (e.g. direct/manual start);
     // all protected endpoints still require the 192-bit pairing token, while untrusted http:// origins stay blocked.
     if (EXTRA_ORIGINS.length === 0 && u.protocol === 'https:') return true;

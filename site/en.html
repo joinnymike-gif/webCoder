@@ -3,12 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebIDE — Free Online Code Editor &amp; VS Code-Style IDE in Your Browser</title>
-<meta name="description" content="WebIDE is a free, private, browser-based code editor. Open local folders or any public GitHub repo in a VS Code-style IDE with Monaco, extensions, search, diff and terminal. No install, no sign-up, files never leave your browser.">
+<title>WebIDE — Free Online Code Editor &amp; 46 Browser Developer Tools</title>
+<meta name="description" content="WebIDE is a free, private, browser-based VS Code-style IDE with 46 built-in developer mini-tools on dedicated subdomains: Monaco editor, local folders, GitHub/GitLab, JSON, JWT, Regex, Word/Excel/PPT/PDF viewers &amp; Web SSH.">
+<meta name="keywords" content="online code editor, browser IDE, VS Code online, Monaco editor, developer toolbox, JSON formatter, JWT inspector, regex tester, Word viewer, Excel viewer, PPT viewer, PDF viewer, web SSH, GitLab browser IDE">
 <link rel="canonical" href="%ORIGIN%/en">
 <link rel="alternate" hreflang="en" href="%ORIGIN%/en">
 <link rel="alternate" hreflang="zh-Hans" href="%ORIGIN%/zh">
 <link rel="alternate" hreflang="x-default" href="%ORIGIN%/en">
+<link rel="alternate" type="text/plain" title="LLMs.txt" href="%ORIGIN%/llms.txt">
+<link rel="alternate" type="text/plain" title="LLMs Full" href="%ORIGIN%/llms-full.txt">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="theme-color" content="#060608">
 <meta property="og:type" content="website">
@@ -19,6 +22,8 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
 <meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="WebIDE — Free Online Code Editor &amp; 46 Developer Tools">
+<meta name="twitter:description" content="Browser-local VS Code-style IDE + 46 developer mini-tools with dedicated subdomains. No install, no account, zero server storage.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -28,28 +33,51 @@
       "@id": "%ORIGIN%/#app",
       "name": "WebIDE",
       "url": "%ORIGIN%/",
-      "description": "Free, private, browser-based code editor and VS Code-style IDE. Open local folders or public GitHub repositories with Monaco Editor, VS Code extensions, full-text search, diff view and a sandbox terminal. All files stay in the browser.",
+      "description": "Free, private, browser-based code editor, VS Code-style IDE, and 46-tool Developer Toolbox. Open local folders, GitHub, or self-hosted GitLab repositories with Monaco Editor, sandboxed VS Code extensions, full-text search, diff view, in-browser Office/PDF viewers, and optional local Companion for real shell and Web SSH. All files stay in the browser.",
       "applicationCategory": "DeveloperApplication",
-      "applicationSubCategory": "Online code editor / IDE",
+      "applicationSubCategory": "Online code editor / Developer Toolbox",
       "operatingSystem": "Any (modern web browser)",
       "browserRequirements": "Requires JavaScript, IndexedDB. Chrome or Edge recommended for direct local folder read/write.",
       "inLanguage": ["en", "zh-Hans"],
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "featureList": ["Monaco editor (same core as VS Code)", "Open local folders via File System Access API or drag and drop", "Open any public GitHub repository in the browser", "VS Code extension marketplace (themes, grammars, snippets)", "Full-text search and Quick Open", "Browser-local source control, diff and file history", "Markdown live preview", "Prettier formatting and TypeScript go-to-definition", "Sandbox terminal", "Export workspace as ZIP", "Mobile code browsing"],
+      "featureList": [
+        "Monaco Editor 0.52.2 (same core as VS Code)",
+        "Open local folders via File System Access API or drag and drop",
+        "Open public or private GitHub & self-hosted GitLab repositories in the browser",
+        "Sandboxed VS Code Marketplace & Open VSX extension host",
+        "46 built-in developer mini-tools (37 pure browser-local + 9 local Companion)",
+        "Dedicated subdomain per tool (e.g. json, jwt, regex, wordview, ssh)",
+        "Browser-local source control, diff, local file history and ZIP export",
+        "Optional local Companion (Node.js or native Go) for real shell, git and Web SSH"
+      ],
       "sameAs": ["https://github.com/joinnymike-gif/webCoder"]
+    },
+    %TOOL_ITEMLIST_EN%,
+    {
+      "@type": "HowTo",
+      "@id": "%ORIGIN%/en#howto",
+      "name": "How to open a GitHub repository or developer tool in WebIDE",
+      "step": [
+        { "@type": "HowToStep", "position": 1, "name": "Open WebIDE or a tool subdomain", "text": "Visit %ORIGIN%/ for the full IDE, or open any tool directly at its dedicated subdomain such as json.%TOOL_BASE%." },
+        { "@type": "HowToStep", "position": 2, "name": "Choose a workspace", "text": "Click Open Local Repository, Open from GitHub, or Open from GitLab (self-hosted)." },
+        { "@type": "HowToStep", "position": 3, "name": "Edit or run tools locally", "text": "Edit code with Monaco and Prettier, or exchange text directly between the active editor and 16 text-I/O mini-tools." }
+      ]
     },
     {
       "@type": "FAQPage",
       "@id": "%ORIGIN%/en#faq",
       "mainEntity": [
         { "@type": "Question", "name": "Is WebIDE free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. WebIDE is free and open source. There is no account, sign-up or paid tier." } },
-        { "@type": "Question", "name": "Are my files uploaded to a server?", "acceptedAnswer": { "@type": "Answer", "text": "No. Local folders are read and written directly by your browser, and GitHub clones are stored in your browser's IndexedDB. The server only hosts the page and proxies public, read-only downloads; it stores nothing." } },
-        { "@type": "Question", "name": "How do I open a GitHub repository in the browser?", "acceptedAnswer": { "@type": "Answer", "text": "Open WebIDE, choose \"Open from GitHub\", and paste a repository such as owner/name or its github.com URL. WebIDE downloads the public ZIP archive and unpacks it in your browser so you can browse, search and edit the code." } },
-        { "@type": "Question", "name": "Can I edit local files without installing anything?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. In Chrome and Edge, \"Open Local Repository\" gives WebIDE read/write access to a folder you pick. In Safari and Firefox you can drag a folder in or pick it; files are imported into browser storage and can be exported as a ZIP." } },
-        { "@type": "Question", "name": "Does WebIDE support VS Code extensions?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE can install extensions from the VS Code Marketplace and Open VSX inside the browser. Color themes, language grammars, snippets and simple browser extensions work; extensions that need Node.js or a native process do not." } },
-        { "@type": "Question", "name": "Can I run code or a terminal?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE has a sandbox terminal with file commands such as ls, cd, cat, find and git status. It does not run arbitrary programs, because nothing executes on a server." } },
-        { "@type": "Question", "name": "Does it work on mobile?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. On narrow screens WebIDE switches to a touch-friendly code-browsing layout with a bottom dock, file drawer and full-width editor." } }
+        { "@type": "Question", "name": "Are my files uploaded to a server?", "acceptedAnswer": { "@type": "Answer", "text": "No. Local folders are read and written directly by your browser, and GitHub or GitLab clones are stored in your browser's IndexedDB and OPFS. The server only hosts static assets and proxies public, read-only downloads; it stores nothing." } },
+        { "@type": "Question", "name": "How do the 46 built-in mini-tools and dedicated subdomains work?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE includes 46 developer mini-tools across Dev, Productivity & AI, Files & Media, and System & SSH. Each tool has its own subdomain (<id>.%TOOL_BASE%), so opening a tool subdomain launches that tool directly in your browser." } },
+        { "@type": "Question", "name": "Do the Word, Excel, PowerPoint, and PDF viewers upload my documents?", "acceptedAnswer": { "@type": "Answer", "text": "No. wordview, excelview, pptview, and pdfview parse and preview .docx, .xlsx, .csv, .pptx, and .pdf files 100% locally inside your browser." } },
+        { "@type": "Question", "name": "How do I open private GitHub or self-hosted GitLab repositories?", "acceptedAnswer": { "@type": "Answer", "text": "Expand Private repository access in the clone dialog and enter a read-only GitHub token or GitLab read_api token. Tokens are kept only in tab sessionStorage and sent directly from your browser to GitHub or your GitLab server, never to the WebIDE server." } },
+        { "@type": "Question", "name": "How do Web SSH and System Operations work?", "acceptedAnswer": { "@type": "Answer", "text": "The 9 System & SSH tools connect directly from your browser over loopback (127.0.0.1) to an optional local Companion process you run on your own machine with --enable-ssh or --enable-sys-tools. The WebIDE server itself executes nothing." } },
+        { "@type": "Question", "name": "How do I open a public GitHub repository in the browser?", "acceptedAnswer": { "@type": "Answer", "text": "Open WebIDE, choose Open from GitHub, and paste owner/repo or a github.com URL. WebIDE downloads the ZIP archive and unpacks it in your browser so you can browse, search and edit immediately." } },
+        { "@type": "Question", "name": "Can I edit local files without installing anything?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. In Chrome and Edge, Open Local Repository grants read/write access to a folder you pick. In Safari and Firefox you can drag a folder in or pick it; files live in browser storage and can be exported as a ZIP." } },
+        { "@type": "Question", "name": "Does WebIDE support VS Code extensions?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Extensions from VS Code Marketplace and Open VSX are unpacked in the browser and executed in an opaque-origin sandboxed iframe. Color themes, grammars, snippets, and browser extensions work; extensions needing Node.js or native binaries do not." } },
+        { "@type": "Question", "name": "Does it work on mobile?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. On narrow screens WebIDE switches to a touch-friendly code-browsing layout with a bottom dock, file drawer, and full-width editor." } }
       ]
     }
   ]
@@ -78,6 +106,14 @@
   summary { cursor: pointer; color: var(--strong); font-weight: 600; }
   details p { margin: 10px 0 0; color: var(--dim); }
   table { width: 100%; border-collapse: collapse; font-size: 15px; } th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); } th { color: var(--strong); }
+  .tool-cat { margin: 28px 0; }
+  .tool-cat h3 { margin: 0 0 12px; font-size: 18px; color: var(--strong); }
+  .tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .tool-card { display: flex; flex-direction: column; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; text-decoration: none; color: var(--fg); transition: border-color .15s, background .15s; }
+  .tool-card:hover { border-color: #6366f170; background: #141422; }
+  .tool-card strong { color: var(--strong); font-size: 15px; }
+  .tool-sub { font: 12px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #7dd3fc; word-break: break-all; }
+  .tool-card p { margin: 2px 0 0; font-size: 13.5px; color: var(--dim); line-height: 1.45; }
   footer { color: var(--dim); font-size: 14px; padding: 48px 20px; }
 </style>
 </head>
@@ -86,6 +122,7 @@
   <nav aria-label="Primary">
     <a class="brand" href="/"><img src="/favicon.svg" width="28" height="28" alt="">WebIDE</a>
     <a href="#features">Features</a>
+    <a href="#tools">46 Tools</a>
     <a href="#faq">FAQ</a>
     <a href="/zh" hreflang="zh-Hans" lang="zh-Hans">中文</a>
   </nav>
@@ -135,19 +172,26 @@
     </tbody>
   </table>
 
+  <h2 id="tools">46 Built-in Developer Tools (Direct Subdomains)</h2>
+  <p>Every tool opens directly at its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>): 37 run 100% locally in your browser with zero uploads, and 9 System &amp; SSH tools connect locally to your own Companion process.</p>
+  %TOOL_DIRECTORY_EN%
+
   <h2 id="faq">Frequently asked questions</h2>
   <details open><summary>Is WebIDE free?</summary><p>Yes. WebIDE is free and open source. There is no account, sign-up or paid tier.</p></details>
-  <details><summary>Are my files uploaded to a server?</summary><p>No. Local folders are read and written directly by your browser, and GitHub clones are stored in your browser's IndexedDB. The server only hosts the page and proxies public, read-only downloads; it stores nothing.</p></details>
-  <details><summary>How do I open a GitHub repository in the browser?</summary><p>Open WebIDE, choose "Open from GitHub", and paste a repository such as owner/name or its github.com URL. WebIDE downloads the public ZIP archive and unpacks it in your browser so you can browse, search and edit the code.</p></details>
+  <details><summary>Are my files uploaded to a server?</summary><p>No. Local folders are read and written directly by your browser, and GitHub or GitLab clones are stored in your browser's IndexedDB and OPFS. The server only hosts static assets and proxies public, read-only downloads; it stores nothing.</p></details>
+  <details><summary>How do the 46 built-in mini-tools and dedicated subdomains work?</summary><p>WebIDE includes 46 developer mini-tools across Dev, Productivity &amp; AI, Files &amp; Media, and System &amp; SSH. Each tool has its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>), so opening a tool subdomain launches that tool directly in your browser.</p></details>
+  <details><summary>Do the Word, Excel, PowerPoint, and PDF viewers upload my documents?</summary><p>No. <code>wordview</code>, <code>excelview</code>, <code>pptview</code>, and <code>pdfview</code> parse and preview <code>.docx</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.pptx</code>, and <code>.pdf</code> files 100% locally inside your browser.</p></details>
+  <details><summary>How do I open private GitHub or self-hosted GitLab repositories?</summary><p>Expand <strong>Private repository access</strong> in the clone dialog and enter a read-only GitHub token or GitLab <code>read_api</code> token. Tokens are kept only in tab <code>sessionStorage</code> and sent directly from your browser to GitHub or your GitLab server, never to the WebIDE server.</p></details>
+  <details><summary>How do Web SSH and System Operations work?</summary><p>The 9 System &amp; SSH tools connect directly from your browser over loopback (<code>127.0.0.1</code>) to an optional local Companion process you run on your own machine with <code>--enable-ssh</code> or <code>--enable-sys-tools</code>. The WebIDE server itself executes nothing.</p></details>
+  <details><summary>How do I open a public GitHub repository in the browser?</summary><p>Open WebIDE, choose "Open from GitHub", and paste a repository such as <code>owner/name</code> or its github.com URL. WebIDE downloads the ZIP archive and unpacks it in your browser so you can browse, search and edit the code.</p></details>
   <details><summary>Can I edit local files without installing anything?</summary><p>Yes. In Chrome and Edge, "Open Local Repository" gives WebIDE read/write access to a folder you pick. In Safari and Firefox you can drag a folder in or pick it; files are imported into browser storage and can be exported as a ZIP.</p></details>
-  <details><summary>Does WebIDE support VS Code extensions?</summary><p>WebIDE can install extensions from the VS Code Marketplace and Open VSX inside the browser. Color themes, language grammars, snippets and simple browser extensions work; extensions that need Node.js or a native process do not.</p></details>
-  <details><summary>Can I run code or a terminal?</summary><p>WebIDE has a sandbox terminal with file commands such as ls, cd, cat, find and git status. It does not run arbitrary programs, because nothing executes on a server.</p></details>
+  <details><summary>Does WebIDE support VS Code extensions?</summary><p>WebIDE unpacks extensions from the VS Code Marketplace and Open VSX inside the browser and runs extension JS in an opaque-origin sandboxed iframe. Color themes, language grammars, snippets and browser extensions work; extensions that need Node.js or a native process do not.</p></details>
   <details><summary>Does it work on mobile?</summary><p>Yes. On narrow screens WebIDE switches to a touch-friendly code-browsing layout with a bottom dock, file drawer and full-width editor.</p></details>
 
   <a class="cta" href="/">Start coding in your browser</a>
 </main>
 <footer>
-  <p>WebIDE · Open. Private. Light. · <a href="/zh" hreflang="zh-Hans" lang="zh-Hans">中文</a> · <a href="https://github.com/joinnymike-gif/webCoder" rel="noopener">GitHub</a> · <a href="/llms.txt">llms.txt</a></p>
+  <p>WebIDE · Open. Private. Light. · <a href="/zh" hreflang="zh-Hans" lang="zh-Hans">中文</a> · <a href="https://github.com/joinnymike-gif/webCoder" rel="noopener">GitHub</a> · <a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a></p>
 </footer>
 </body>
 </html>

@@ -2,6 +2,8 @@
 
 **Open. Private. Light. · 开放 · 隐私 · 轻量**
 
+🌐 **在线体验 / Live App**: **[https://mywebide.com](https://mywebide.com/)** · [English Guide](https://mywebide.com/en) · [中文介绍](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)
+
 [中文文档](#中文文档) | [English Documentation](#english-documentation)
 
 ---
@@ -10,7 +12,9 @@
 
 ## 中文文档
 
-一个轻量的隐私优先本地浏览器 IDE：**所有用户数据、工作区文件、目录句柄、Git 快照与 VS Code 插件均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`，不再放行任何 CDN 域或 `'unsafe-inline'`。
+一个轻量的隐私优先本地浏览器 IDE 与 46 款开发者小工具合集：**所有用户数据、工作区文件、目录句柄、Git 快照与 VS Code 插件均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`，不再放行任何 CDN 域或 `'unsafe-inline'`。
+
+> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 46 款支持独立二级子域名直达的开发者小工具（37 款纯前端本地运行 + 9 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
 
 ### 目录结构
 
@@ -20,6 +24,7 @@
 | [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | WebIDE 前端单页应用（已从单文件拆分：HTML 只作薄壳，逻辑与样式为独立文件，由 bridge 以 ETag/静态缓存方式托管），内置 IndexedDB 虚拟文件系统（`webide-browser-v1`）、File System Access API 本地目录接入、纯前端 ZIP 解包/导出、极简首页、资源管理器、全文搜索、浏览器侧 Source Control、VS Code 插件市场与扩展宿主、多工程任务栏、Monaco 编辑器、Diff 视图与浏览器沙箱终端 |
 | [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | VS Code 插件代码的沙盒宿主：运行在 `<iframe sandbox="allow-scripts">`（不带 `allow-same-origin`，不透明源）中，插件代码无法触及主页面的 DOM、localStorage/sessionStorage、Cookie 与 IndexedDB，只能通过 postMessage RPC 使用父页面显式授予的能力（命令、补全/悬停/格式化/代码操作等语言服务、工作区文件读写、配置与状态同步） |
 | [web/vendor/](web/vendor/) | 自托管的第三方依赖（Monaco 0.52.2、xterm 5.5.0、markdown-it 14.1.0、Prettier 3.3.3，版本见 `vendor/VERSIONS.txt`），bridge 以一年不可变缓存托管，IDE 可完全离线加载，不再运行时请求 cdnjs/jsDelivr |
+| [web/tools/](web/tools/) | 内置开发者工具箱（46 款小工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`ssh.js`、`sys.js`） |
 | [site/launch.html](site/launch.html) | 独立入口页，点击 **Open WebIDE** 直接跳转到本地 IDE 服务地址 `http://127.0.0.1:47321/` |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | 容器化单机部署配置（Node 22 Alpine + Caddy 自动 HTTPS 反向代理，内存限制 512MB） |
 | [.env.example](.env.example) | 公网部署与反爬虫/IP 限流环境变量模板 |
@@ -64,18 +69,19 @@ docker compose up -d --build
 ```
 
 内置零鉴权防护（无需密码即可直接打开，同时防止代理带宽被刷）：
-- **SEO / AEO 与反爬虫**：公开页面 `/`、`/en`、`/zh`（中英文落地页，含 FAQ 与 JSON-LD）、`/llms.txt`、`/sitemap.xml` 允许搜索引擎与 AI 答案引擎（Googlebot、Bingbot、Baiduspider、Sogou、GPTBot、ClaudeBot、PerplexityBot 等）抓取；`/robots.txt` 屏蔽 `/proxy/` 与 `/session`，canonical / hreflang 按请求域名自动生成绝对地址。其他爬虫/脚本 UA（`Scrapy`、`python-requests`、`curl`、SEO 抓取器等）及所有爬虫访问 `/session`、`/proxy/*` 时一律拦截；`/session` Token 绑定客户端 IP 与 UA 哈希（2 小时滑动失效）。预发布/私有部署可设 `WEBIDE_NOINDEX=1` 恢复全站 `Disallow: /` + `noindex`。
+- **SEO / AEO / GEO 与反爬虫**：公开页面 `/`、`/en`、`/zh`（中英文落地页，含 `WebApplication`、`ItemList`（全部 46 款工具）、`HowTo` 与 10 问 `FAQPage` 结构化数据）、`/llms.txt`、`/llms-full.txt` 与 `/sitemap.xml` 允许主流搜索引擎与 AI 答案/生成式检索爬虫（Googlebot、Google-Extended、Bingbot、Baiduspider、Sogou、GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、DeepSeekBot、Applebot-Extended 等）抓取；每个工具子域名（`<id>.mywebide.com`）自动注入独立的标题、关键词、`WebApplication + BreadcrumbList + FAQPage` JSON-LD、语义化 `<noscript>` 摘要与专属 `/sitemap.xml`；`/robots.txt` 屏蔽 `/proxy/`、`/session` 与 `/tls-ask`，canonical / hreflang 按请求域名自动生成绝对地址。其他爬虫/脚本 UA（`Scrapy`、`python-requests`、`curl`、SEO 抓取器等）及所有爬虫访问 `/session`、`/proxy/*` 时一律拦截；`/session` Token 绑定客户端 IP 与 UA 哈希（2 小时滑动失效）。预发布/私有部署可设 `WEBIDE_NOINDEX=1` 恢复全站 `Disallow: /` + `noindex`。
 - **单 IP 频率与流量限制**：触发上限返回 `429` 与 `Retry-After`（页面 `WEBIDE_RL_PAGE=120`/分钟、会话 `WEBIDE_RL_SESSION=20`/分钟、搜索/元信息 `WEBIDE_RL_PROXY=60`/分钟、ZIP/VSIX 下载 `WEBIDE_RL_DL=15`/分钟且单 IP 每 10 分钟下载总量上限 `WEBIDE_RL_DL_MB=500` MB）。
 
 #### 环境变量与浏览器存储分布
 - `WEBIDE_PORT` / `PORT`：HTTP 服务监听端口，默认 `47321`。
 - `WEBIDE_HOST`：服务绑定地址，默认 `127.0.0.1`（容器部署设为 `0.0.0.0`）。
 - `WEBIDE_PUBLIC_HOSTS`：允许公网访问的域名白名单（逗号分隔，如 `ide.example.com,www.ide.example.com`）。
+- `WEBIDE_TOOL_DOMAIN`：可选的工具独立二级子域名基础域名（逗号分隔，如 `example.com` 或 `tools.example.com`）；不填时自动从 `WEBIDE_PUBLIC_HOSTS` 推导，本机始终内置支持 `*.localhost`。搭配泛域名 DNS（`*.example.com`）与 `Caddyfile` 中的 `on_demand_tls`（`ask http://webide:47321/tls-ask`）即可一键开启每款工具的独立 HTTPS 子域名直达入口。
 - `WEBIDE_TRUST_PROXY`：置于 Caddy/Nginx 后方时设为 `1`，从反向代理覆盖写入的 `X-Real-IP`（或 `X-Forwarded-For` 最后一跳）解析真实客户端 IP。不信任 `CF-Connecting-IP`（客户端可伪造）；前面再套 Cloudflare 时，请让反向代理只接受 Cloudflare IP 并用 `CF-Connecting-IP` 设置 `X-Real-IP`。
 - `WEBIDE_ORIGINS`：允许访问的额外来源列表（逗号分隔）。
 - `WEBIDE_RL_PAGE` / `WEBIDE_RL_SESSION` / `WEBIDE_RL_PROXY` / `WEBIDE_RL_DL` / `WEBIDE_RL_DL_MB` / `WEBIDE_ALLOW_BOTS`：按单 IP 调节限流阈值及爬虫放行开关（测试用）。
 - **浏览器端 IndexedDB（`webide-browser-v1`，v2）**：按浏览器 Profile 与 Origin 严格隔离，包含 `projects`（工程元数据与本地 `FileSystemDirectoryHandle`）、`files`（GitHub 克隆及浏览器导入文件内容）、`snapshots`（浏览器侧基线快照的**清单**：每路径仅存 SHA-256 哈希/大小/etag，不再内嵌文件内容）、`blobs`（内容寻址 Blob 索引）、`extensions`（已下载并解包的 VS Code 插件与主题/语法/片段/Web Bundle）和 `meta`（多工程顺序与活跃状态）。Blob 字节优先存入 **OPFS**（`webide-blobs/`，浏览器支持时），否则存 IndexedDB `blobs`；相同内容只存一份，提交快照只写变化的 Blob（增量 + 去重），无引用的 Blob 会被回收。旧版内嵌内容的快照记录继续可读。
-- **浏览器端 `localStorage`**：仅保存布局偏好（`webidePrefs`）、当前配色主题键（`webideTheme`）与扩展配置键值。
+- **浏览器端 `localStorage`**：仅保存布局偏好（`webidePrefs`）、当前配色主题键（`webideTheme`）、扩展配置键值，以及开发者工具箱本地状态（工具使用频次、自定义片段、便签、日程、AI 配置、Hosts 分组与可选主密码 PBKDF2 + AES-GCM-256 加密的 SSH 主机/密码保险库）。
 
 ### 核心架构与隐私隔离设计
 
@@ -129,8 +135,81 @@ docker compose up -d --build
 node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --agent-cmd "pi --acp"
 ```
 - **安全模型**：仅绑定 `127.0.0.1`、只服务启动时 `--root` 选定的一个目录（路径逃逸与符号链接逃逸均拒绝）、所有请求都要带启动时打印的配对令牌（页面端只存 `sessionStorage`）、仅接受回环来源的浏览器跨域请求；应用 CSP 的 `connect-src` 也只额外放行回环地址。`--agent-cmd` 可选，用于把本地 ACP Agent 的 stdio 以 WebSocket 透传给页面。
-- **页面接入**：命令面板 `Companion: Connect…` 输入地址与令牌完成配对；`Terminal: New Companion Terminal` 打开真实 Shell 终端（装有可选依赖 `node-pty` 时为真 PTY，否则管道模式）；另有 `/exec`、`/git`、`/fs/*` HTTP 接口供页面调用真实命令与文件操作。
+- **页面接入**：命令面板 `Companion: Connect…` 输入地址与令牌完成配对；`Terminal: New Companion Terminal` 打开真实 Shell 终端（装有可选依赖 `node-pty` 时为真 PTY，否则管道模式）；另有 `/exec`、`/git`、`/fs/*` HTTP 接口供页面调用真实命令与文件操作。启动时附加 `--enable-ssh` 可启用内置 **Web SSH 终端**（另有 `companion/native/` Go 原生二进制源码可选），附加 `--enable-sys-tools` 可同时启用 SSH 与全部 8 款本机系统运维工具。
 - **自检覆盖**：`test/test.mjs` 会真实启动 companion 并验证令牌鉴权、根目录 confinement、exec/git 与 WebSocket 终端回显。
+
+### 内置开发者工具箱（46 款小工具）
+
+- **快捷入口**：首页底部 **《开发者工具箱》** 默认展示最常使用的 Top 5 工具（初始为 `json`、`encoder`、`regex`、`timestamp`、`jwt`，按本地使用频次自动排序，点击 **全部** 可展开搜索与分类筛选）；也可通过左侧活动栏工具图标或命令面板 `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` 打开。
+- **独立二级子域名直达**：全部 46 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时配置泛域名解析并启用 [Caddyfile](Caddyfile) 中的 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）即可一键支持全部子域名 HTTPS。
+- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 16 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
+- **隐私分层**：包含 **37 款纯前端本地工具**（所有编解码、文档/PDF/图片/录屏截图等处理均完全在浏览器本地完成，不上传任何数据）与 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具需 `--enable-sys-tools`）。
+
+#### 开发工具（20 款 · 纯前端本地运行）
+
+| 名称 | ID | 二级子域名（点击直达） | 说明 | 编辑器互通 |
+| --- | --- | --- | --- | --- |
+| JSON 工具 & 模型 | `json` | [json.mywebide.com](https://json.mywebide.com/) | 格式化、校验、排序与多语言模型生成（Swift / TypeScript / Go / Python / Rust / Java） | 双向读写 |
+| 编码转换 | `encoder` | [encoder.mywebide.com](https://encoder.mywebide.com/) | Base64 / URL / Unicode / HTML / Hex 编解码 | 双向读写 |
+| JWT 解码验签 | `jwt` | [jwt.mywebide.com](https://jwt.mywebide.com/) | 解析 Header/Payload、过期时间与 HMAC（HS256）验签 | 双向读写 |
+| 时间戳转换 | `timestamp` | [timestamp.mywebide.com](https://timestamp.mywebide.com/) | 实时 Unix 秒/毫秒、ISO8601 与多时区对照 | 双向读写 |
+| UUID & 强密码 | `generator` | [generator.mywebide.com](https://generator.mywebide.com/) | 批量 UUID v4、NanoID 与高熵密码生成 | — |
+| Hash / 文件校验 | `hash` | [hash.mywebide.com](https://hash.mywebide.com/) | MD5 / CRC32 / SHA-1/256/512、HMAC 与文件摘要比对 | 双向读写 |
+| 正则测试器 | `regex` | [regex.mywebide.com](https://regex.mywebide.com/) | 实时高亮匹配、捕获组详情与替换预览 | 双向读写 |
+| 文本对比 Diff | `diff` | [diff.mywebide.com](https://diff.mywebide.com/) | 逐行差异对比（支持切换 Monaco Diff 视图） | 双向读写 |
+| Cron 表达式 | `cron` | [cron.mywebide.com](https://cron.mywebide.com/) | 语义解读与未来 10 次触发时间推演 | — |
+| 进制转换 & 位运算 | `numbase` | [numbase.mywebide.com](https://numbase.mywebide.com/) | 二/八/十/十六/36 进制 BigInt 与位运算 | — |
+| JSON↔YAML↔Props | `formatconv` | [formatconv.mywebide.com](https://formatconv.mywebide.com/) | JSON / YAML / Java Properties 双向格式互转 | 双向读写 |
+| 二维码生成与解码 | `qrcode` | [qrcode.mywebide.com](https://qrcode.mywebide.com/) | 离线生成 PNG/SVG 二维码与图像识别解码 | 双向读写 |
+| 取色 & 色阶对比度 | `colorlab` | [colorlab.mywebide.com](https://colorlab.mywebide.com/) | 屏幕吸管、Tailwind 色阶与 WCAG 对比度 | — |
+| 文本统计 & 命名转换 | `textstat` | [textstat.mywebide.com](https://textstat.mywebide.com/) | 字数字节统计、去重排序与驼峰/蛇形转换 | 双向读写 |
+| CIDR 子网计算 | `cidr` | [cidr.mywebide.com](https://cidr.mywebide.com/) | IPv4 网段、掩码、广播与可用主机范围 | — |
+| Unix 权限计算 | `chmod` | [chmod.mywebide.com](https://chmod.mywebide.com/) | `755` / `rwxr-xr-x` / setuid 交互式双向换算 | — |
+| SQL 格式化 | `sql` | [sql.mywebide.com](https://sql.mywebide.com/) | 关键词大小写规范、缩进美化与语句压缩 | 双向读写 |
+| 测试假数据生成 | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | 姓名/邮箱/手机号/合规身份证与 Luhn 卡号（JSON/CSV） | — |
+| JSONPath 查询 | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | 交互式 `$.store..price` 路径提取与过滤 | 双向读写 |
+| SSL / PEM 证书解析 | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | 本地解析 PEM 公钥、SAN 域名、有效期与 SHA-256 指纹 | 双向读写 |
+
+#### 效率与 AI（7 款 · 纯前端本地运行）
+
+| 名称 | ID | 二级子域名（点击直达） | 说明 | 编辑器互通 |
+| --- | --- | --- | --- | --- |
+| 常用代码片段 | `snippets` | [snippets.mywebide.com](https://snippets.mywebide.com/) | Git / Docker / Shell 速查模板与自定义片段 | — |
+| 灵感便签 | `scratchpad` | [scratchpad.mywebide.com](https://scratchpad.mywebide.com/) | 7 色标签页、Markdown 预览、待办与行内算式 | 双向读写 |
+| 番茄专注 & 计时 | `focus` | [focus.mywebide.com](https://focus.mywebide.com/) | 番茄钟 / 深度工作 / 正计时计圈与状态栏倒计时 | — |
+| 极简农历日历 | `calendar` | [calendar.mywebide.com](https://calendar.mywebide.com/) | 6×7 周数月历、农历节日与本地日程会议直连 | — |
+| AI 智能助手 | `ai` | [ai.mywebide.com](https://ai.mywebide.com/) | 本机 Ollama / LM Studio 或 BYOK SSE 流式对话 | 双向读写 |
+| 多语种翻译 | `translator` | [translator.mywebide.com](https://translator.mywebide.com/) | 12 语种互译（优先全局 AI，自动回退免费引擎） | 双向读写 |
+| 防休眠开关 | `keepawake` | [keepawake.mywebide.com](https://keepawake.mywebide.com/) | 基于 Screen Wake Lock 防止当前屏幕休眠（支持倒计时） | — |
+
+#### 文件与媒体（10 款 · 纯前端本地运行）
+
+| 名称 | ID | 二级子域名（点击直达） | 说明 |
+| --- | --- | --- | --- |
+| API 请求调试器 | `apiclient` | [apiclient.mywebide.com](https://apiclient.mywebide.com/) | cURL 导入/生成、浏览器直连或 Companion 无 CORS 代理 |
+| 图片压缩与转换 | `imageopt` | [imageopt.mywebide.com](https://imageopt.mywebide.com/) | 批量缩放压图、PNG/JPEG/WebP 互转与打包下载 |
+| PDF 工具箱 | `pdftools` | [pdftools.mywebide.com](https://pdftools.mywebide.com/) | 纯前端图片转 PDF、合并、按页拆分与提取 JPEG |
+| 文件批量重命名 | `batchrename` | [batchrename.mywebide.com](https://batchrename.mywebide.com/) | 本地目录或当前工程正则/编号重命名与防冲突撤销 |
+| 屏幕 / 标签页录屏 | `recorder` | [recorder.mywebide.com](https://recorder.mywebide.com/) | 倒计时录屏（可选麦克风）、预览与一键下载 |
+| 屏幕截图与标注 | `screenshot` | [screenshot.mywebide.com](https://screenshot.mywebide.com/) | 抓取屏幕/窗口/标签页、框选裁剪、马赛克打码、标注与一键复制 |
+| Word 在线查看 | `wordview` | [wordview.mywebide.com](https://wordview.mywebide.com/) | 纯浏览器本地只读预览 `.docx` 文档（大纲、表格、图片与纸张模式） |
+| Excel 在线查看 | `excelview` | [excelview.mywebide.com](https://excelview.mywebide.com/) | 纯浏览器本地只读预览 `.xlsx` / `.csv` 多工作表、合并单元格与筛选 |
+| PPT 在线查看 | `pptview` | [pptview.mywebide.com](https://pptview.mywebide.com/) | 纯浏览器本地只读预览 `.pptx` 幻灯片、缩略图、备注与全屏放映 |
+| PDF 在线查看 | `pdfview` | [pdfview.mywebide.com](https://pdfview.mywebide.com/) | 纯浏览器本地高清只读预览 PDF 文档、目录检索、缩放打印与页码跳转 |
+
+#### 系统运维与 SSH（9 款 · 需本机 Companion）
+
+| 名称 | ID | 二级子域名（点击直达） | 说明 | Companion 参数 |
+| --- | --- | --- | --- | --- |
+| SSH 终端 | `ssh` | [ssh.mywebide.com](https://ssh.mywebide.com/) | 仿 Tabby 多标签远程 VPS 终端（本地直连不上云，支持 `~/.ssh/config`、密钥读取、快捷密码粘贴与可选主密码加密保险库） | `--enable-ssh` 或 `--enable-sys-tools` |
+| 系统全维监控 | `sysmon` | [sysmon.mywebide.com](https://sysmon.mywebide.com/) | CPU / 内存 / 负载 / 磁盘分区与 Top 进程 | `--enable-sys-tools` |
+| 端口进程管理 | `ports` | [ports.mywebide.com](https://ports.mywebide.com/) | TCP 监听端口扫描、快捷打开与一键终止进程 | `--enable-sys-tools` |
+| 本地服务管理 | `services` | [services.mywebide.com](https://services.mywebide.com/) | Homebrew Services 与 Docker 容器一键启停 | `--enable-sys-tools` |
+| 磁盘空间透视 | `disklens` | [disklens.mywebide.com](https://disklens.mywebide.com/) | 目录体积柱状排行下钻分析，定位占用元凶 | `--enable-sys-tools` |
+| 局域网扫码快传 | `lanshare` | [lanshare.mywebide.com](https://lanshare.mywebide.com/) | 二维码 + PIN 局域网网页双向互传文字与文件 | `--enable-sys-tools` |
+| 开发缓存清理 | `cacheclean` | [cacheclean.mywebide.com](https://cacheclean.mywebide.com/) | 安全扫描并清理 npm / pnpm / brew / Xcode 等白名单缓存 | `--enable-sys-tools` |
+| Hosts 分组切换 | `hosts` | [hosts.mywebide.com](https://hosts.mywebide.com/) | 读取系统 `/etc/hosts`、本地环境分组管理与合成应用 | `--enable-sys-tools` |
+| Brew / npm 更新检查 | `updater` | [updater.mywebide.com](https://updater.mywebide.com/) | 扫描 Homebrew 与全局 npm 过时包并一键升级 | `--enable-sys-tools` |
 
 ### 常用快捷键
 
@@ -161,7 +240,9 @@ node test/test.mjs
 
 ## English Documentation
 
-A lightweight, privacy-first browser IDE where **all user data—workspaces, local directory handles, cloned repositories, snapshot history, and downloaded VS Code extensions—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` — no CDN hosts, no `'unsafe-inline'`.
+A lightweight, privacy-first browser IDE and 46-tool Developer Toolbox where **all user data—workspaces, local directory handles, cloned repositories, snapshot history, and downloaded VS Code extensions—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` — no CDN hosts, no `'unsafe-inline'`.
+
+> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 46 built-in mini-tools on dedicated subdomains (37 pure browser-local + 9 optional local Companion tools for Web SSH and system ops); one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
 
 ### Repository Layout
 
@@ -171,6 +252,7 @@ A lightweight, privacy-first browser IDE where **all user data—workspaces, loc
 | [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | Single-page WebIDE (split from the former single file: the HTML is a thin shell, logic and styles ship as separate assets served with ETag/static caching) featuring IndexedDB persistence (`webide-browser-v1`), File System Access API integration, pure-JS ZIP unpack/export, minimalist home screen, Explorer, Search, browser-local Source Control, VS Code Marketplace & Extension Host, multi-project taskbar, Monaco Editor & Diff view, and an isolated browser shell |
 | [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | Sandboxed host for VS Code extension code: runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origin` (opaque origin), so extension code cannot reach the main page's DOM, localStorage/sessionStorage, cookies or IndexedDB, and can only use the capabilities the parent explicitly grants over postMessage RPC (commands, completion/hover/formatting/code-action providers, workspace file access, configuration and memento sync) |
 | [web/vendor/](web/vendor/) | Self-hosted third-party dependencies (Monaco 0.52.2, xterm 5.5.0, markdown-it 14.1.0, Prettier 3.3.3; see `vendor/VERSIONS.txt`), served with one-year immutable caching — the IDE loads fully offline and no longer fetches cdnjs/jsDelivr at runtime |
+| [web/tools/](web/tools/) | Built-in Developer Toolbox (46 mini-tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `ssh.js`, `sys.js`) |
 | [site/launch.html](site/launch.html) | Standalone launch landing page that opens `http://127.0.0.1:47321/` via **Open WebIDE** |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | Single-host container deployment stack (Node 22 Alpine + Caddy automatic HTTPS reverse proxy, 512MB limit) |
 | [.env.example](.env.example) | Environment variable template for public domains and anti-crawler / rate-limit tuning |
@@ -215,19 +297,20 @@ docker compose up -d --build
 ```
 
 Built-in zero-password abuse protection:
-- **SEO / AEO & Anti-Crawler**: Public pages `/`, `/en`, `/zh` (bilingual landing pages with FAQ + JSON-LD), `/llms.txt` and `/sitemap.xml` are open to search and AI answer engines (Googlebot, Bingbot, Baiduspider, Sogou, GPTBot, ClaudeBot, PerplexityBot, …); `/robots.txt` disallows `/proxy/` and `/session`, and canonical / hreflang URLs are built from the request host. Other scraper UAs (`Scrapy`, `python-requests`, `curl`, SEO crawlers, …) and every crawler on `/session` / `/proxy/*` are blocked; `/session` tokens are bound to client IP + UA hash (2h sliding TTL). Set `WEBIDE_NOINDEX=1` on staging/private deployments to restore site-wide `Disallow: /` + `noindex`.
+- **SEO / AEO / GEO & Anti-Crawler**: Public pages `/`, `/en`, `/zh` (bilingual landing pages with `WebApplication`, 46-tool `ItemList`, `HowTo`, and 10-question `FAQPage` JSON-LD), `/llms.txt`, `/llms-full.txt`, and `/sitemap.xml` are open to search, answer, and generative AI engines (Googlebot, Google-Extended, Bingbot, Baiduspider, Sogou, GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, DeepSeekBot, Applebot-Extended, …); each tool subdomain (`<id>.mywebide.com`) serves tailored `<title>`, keywords, `WebApplication + BreadcrumbList + FAQPage` JSON-LD, rich `<noscript>` content, and its own `/sitemap.xml`; `/robots.txt` disallows `/proxy/`, `/session`, and `/tls-ask`, and canonical / hreflang URLs are built from the request host. Other scraper UAs (`Scrapy`, `python-requests`, `curl`, SEO crawlers, …) and every crawler on `/session` / `/proxy/*` are blocked; `/session` tokens are bound to client IP + UA hash (2h sliding TTL). Set `WEBIDE_NOINDEX=1` on staging/private deployments to restore site-wide `Disallow: /` + `noindex`.
 - **Per-IP Rate & Bandwidth Limits**: Returns `429 Too Many Requests` with `Retry-After` (defaults: `WEBIDE_RL_PAGE=120`/min, `WEBIDE_RL_SESSION=20`/min, `WEBIDE_RL_PROXY=60`/min, `WEBIDE_RL_DL=15`/min, and `WEBIDE_RL_DL_MB=500` MB / 10 min per IP).
 
 #### Environment Variables & Browser Storage Layout
 - `WEBIDE_PORT` / `PORT`: Listening port, default `47321`.
 - `WEBIDE_HOST`: Bind address, default `127.0.0.1` (set `0.0.0.0` in Docker/VPS).
 - `WEBIDE_PUBLIC_HOSTS`: Comma-separated allowed public domain hostnames (e.g. `ide.example.com`).
+- `WEBIDE_TOOL_DOMAIN`: Optional comma-separated base domain(s) for per-tool subdomains (`<toolId>.<domain>`, e.g. `example.com` or `tools.example.com`). When omitted, base domains are derived from `WEBIDE_PUBLIC_HOSTS`, and `*.localhost` is always enabled locally. Pair with wildcard DNS (`*.example.com`) and the commented `on_demand_tls` block (`ask http://webide:47321/tls-ask`) in [Caddyfile](Caddyfile) for automatic HTTPS certificates on every tool subdomain.
 - `WEBIDE_TRUST_PROXY`: Set `1` behind Caddy/Nginx to read the client IP from `X-Real-IP` (or the last `X-Forwarded-For` hop) written by your reverse proxy. `CF-Connecting-IP` is never trusted (clients can spoof it); behind Cloudflare, have the proxy accept only Cloudflare IPs and set `X-Real-IP` from `CF-Connecting-IP`.
 - `WEBIDE_ORIGINS`: Comma-separated list of additional allowed CORS origins.
 - `WEBIDE_RL_PAGE` / `WEBIDE_RL_SESSION` / `WEBIDE_RL_PROXY` / `WEBIDE_RL_DL` / `WEBIDE_RL_DL_MB` / `WEBIDE_ALLOW_BOTS`: Per-IP rate-limit/bandwidth thresholds and optional bot bypass flag.
 - `WEBIDE_NOINDEX`: Set `1` to keep the deployment out of search engines (staging / private hosts).
 - **Browser IndexedDB (`webide-browser-v1`, v2)**: Strictly isolated per browser profile and origin across 6 stores: `projects` (project metadata & `FileSystemDirectoryHandle`), `files` (GitHub clones & imported local files), `snapshots` (baseline snapshot **manifests**: per-path SHA-256 hash/size/etag, no inline content), `blobs` (content-addressed blob index), `extensions` (unpacked VS Code extensions, themes, grammars, snippets, and browser bundles), and `meta` (project taskbar ordering and active selection). Blob bytes live in **OPFS** (`webide-blobs/`) when available, else in the `blobs` store; identical contents are stored once and snapshot commits write only changed blobs (incremental + deduplicated), with unreferenced blobs garbage-collected. Legacy inline-content snapshot records remain readable.
-- **Browser `localStorage`**: Stores layout preferences (`webidePrefs`), active color theme key (`webideTheme`), and extension setting values.
+- **Browser `localStorage`**: Stores layout preferences (`webidePrefs`), active color theme key (`webideTheme`), extension setting values, and Developer Toolbox local state (usage frequencies, custom snippets, scratchpad notes, calendar events, AI settings, hosts profiles, and an optional master-password PBKDF2 + AES-GCM-256 encrypted SSH host/password vault).
 
 ### Core Architecture & Privacy Isolation
 
@@ -281,8 +364,81 @@ The browser sandbox terminal only sees the browser workspace. For a real shell, 
 node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --agent-cmd "pi --acp"
 ```
 - **Security model**: binds `127.0.0.1` only, serves only the `--root` folder chosen at launch (path and symlink escapes rejected), every request needs the pairing token printed at startup (the page keeps it in `sessionStorage` only), browser origins must be loopback, and the app CSP's `connect-src` extra allowance is loopback-only. `--agent-cmd` optionally relays a local ACP agent's stdio to the page over WebSocket.
-- **In the IDE**: `Companion: Connect…` pairs the page, `Terminal: New Companion Terminal` opens a real shell (a true PTY when the optional `node-pty` package is installed, pipe mode otherwise), and `/exec`, `/git`, `/fs/*` endpoints expose real commands and files.
+- **In the IDE**: `Companion: Connect…` pairs the page, `Terminal: New Companion Terminal` opens a real shell (a true PTY when the optional `node-pty` package is installed, pipe mode otherwise), and `/exec`, `/git`, `/fs/*` endpoints expose real commands and files. Passing `--enable-ssh` enables the built-in **Web SSH Terminal** (with an optional native Go companion source in `companion/native/`), and `--enable-sys-tools` enables SSH plus all 8 local system tools.
 - **Coverage**: `test/test.mjs` boots a real companion and verifies token auth, root confinement, exec/git, and WebSocket terminal echo.
+
+### Built-in Developer Toolbox (46 Mini-Tools)
+
+- **Entry Points**: The **Developer Toolbox** row on the Home screen surfaces your Top 5 most-used tools by default (initially `json`, `encoder`, `regex`, `timestamp`, `jwt`, re-sorted by local usage; click **All** to expand search and category filters). You can also open it from the Activity Bar icon or via `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` in the Command Palette.
+- **Dedicated Subdomain per Tool**: Every one of the 46 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters can configure wildcard DNS and uncomment `on_demand_tls` (`ask http://webide:47321/tls-ask`) in [Caddyfile](Caddyfile) for automatic HTTPS across all tool subdomains.
+- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `ssh.js`, `sys.js`). The 16 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
+- **Privacy Tiers**: **37 pure browser-local tools** (all encoding, formatting, Office/PDF viewing, image optimization, and screen capture/recording run strictly inside the browser with zero uploads) and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools require `--enable-sys-tools`).
+
+#### Dev Tools (20 · Browser-Local)
+
+| Name | ID | Subdomain (Click to Open) | Description | Editor I/O |
+| --- | --- | --- | --- | --- |
+| JSON & Models | `json` | [json.mywebide.com](https://json.mywebide.com/) | Format, validate, sort & generate models (Swift, TypeScript, Go, Python, Rust, Java) | Read / Write |
+| Text Encoder | `encoder` | [encoder.mywebide.com](https://encoder.mywebide.com/) | Base64, URL, Unicode, HTML & Hex encoding/decoding | Read / Write |
+| JWT Inspector | `jwt` | [jwt.mywebide.com](https://jwt.mywebide.com/) | Decode header/payload, expiry & HS256 HMAC verification | Read / Write |
+| Timestamp | `timestamp` | [timestamp.mywebide.com](https://timestamp.mywebide.com/) | Live Unix s/ms, ISO8601 & multi-timezone converter | Read / Write |
+| UUID & Passwords | `generator` | [generator.mywebide.com](https://generator.mywebide.com/) | Batch UUID v4, NanoID & strong high-entropy passwords | — |
+| Hash & Checksum | `hash` | [hash.mywebide.com](https://hash.mywebide.com/) | MD5, CRC32, SHA-1/256/512, HMAC & file checksum comparison | Read / Write |
+| Regex Tester | `regex` | [regex.mywebide.com](https://regex.mywebide.com/) | Live match highlight, capture group details & replace preview | Read / Write |
+| Text Diff | `diff` | [diff.mywebide.com](https://diff.mywebide.com/) | Line-by-line diff with optional Monaco Diff view | Read / Write |
+| Cron Parser | `cron` | [cron.mywebide.com](https://cron.mywebide.com/) | Human-readable explanation & next 10 scheduled runs | — |
+| Number Base | `numbase` | [numbase.mywebide.com](https://numbase.mywebide.com/) | Bin/Oct/Dec/Hex/Base36 BigInt & bitwise operations | — |
+| Config Converter | `formatconv` | [formatconv.mywebide.com](https://formatconv.mywebide.com/) | Bidirectional JSON, YAML & Java Properties converter | Read / Write |
+| QR Code Lab | `qrcode` | [qrcode.mywebide.com](https://qrcode.mywebide.com/) | Offline PNG/SVG QR code generator & image decoder | Read / Write |
+| Color & WCAG Lab | `colorlab` | [colorlab.mywebide.com](https://colorlab.mywebide.com/) | EyeDropper picker, Tailwind shades & WCAG contrast checker | — |
+| Text & Case Lab | `textstat` | [textstat.mywebide.com](https://textstat.mywebide.com/) | Character/byte stats, dedupe/sort & camelCase/snake_case | Read / Write |
+| CIDR Subnet | `cidr` | [cidr.mywebide.com](https://cidr.mywebide.com/) | IPv4 network, netmask, broadcast & usable host range | — |
+| Chmod Calc | `chmod` | [chmod.mywebide.com](https://chmod.mywebide.com/) | Interactive octal `755`, symbolic `rwxr-xr-x` & setuid calculator | — |
+| SQL Formatter | `sql` | [sql.mywebide.com](https://sql.mywebide.com/) | Format, indent, keyword uppercase & minify SQL | Read / Write |
+| Mock Data | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | Names, emails, phones, valid CN IDs & Luhn cards (JSON/CSV) | — |
+| JSONPath Query | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | Interactive `$.store..price` path extraction & filtering | Read / Write |
+| X.509 Cert Inspector | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | Local PEM inspection for subject, SAN, expiry & SHA-256 fingerprint | Read / Write |
+
+#### Productivity & AI (7 · Browser-Local)
+
+| Name | ID | Subdomain (Click to Open) | Description | Editor I/O |
+| --- | --- | --- | --- | --- |
+| Snippets | `snippets` | [snippets.mywebide.com](https://snippets.mywebide.com/) | Git, Docker, Shell templates & custom snippets | — |
+| Scratchpad | `scratchpad` | [scratchpad.mywebide.com](https://scratchpad.mywebide.com/) | 7-tab notes, Markdown preview, todos & inline math | Read / Write |
+| Focus Timer | `focus` | [focus.mywebide.com](https://focus.mywebide.com/) | Pomodoro, deep work, stopwatch & status bar timer | — |
+| Mini Calendar | `calendar` | [calendar.mywebide.com](https://calendar.mywebide.com/) | 6×7 week-number calendar, Chinese lunar dates & meeting links | — |
+| AI Workbench | `ai` | [ai.mywebide.com](https://ai.mywebide.com/) | Local Ollama / LM Studio or BYOK SSE streaming chat | Read / Write |
+| Translator | `translator` | [translator.mywebide.com](https://translator.mywebide.com/) | 12-language translation (prefers configured AI, free fallback) | Read / Write |
+| Keep Awake | `keepawake` | [keepawake.mywebide.com](https://keepawake.mywebide.com/) | Screen Wake Lock toggle with optional countdown timer | — |
+
+#### Files & Media (10 · Browser-Local)
+
+| Name | ID | Subdomain (Click to Open) | Description |
+| --- | --- | --- | --- |
+| API Client | `apiclient` | [apiclient.mywebide.com](https://apiclient.mywebide.com/) | cURL import/export, browser fetch or Companion CORS-free proxy |
+| Image Optimizer | `imageopt` | [imageopt.mywebide.com](https://imageopt.mywebide.com/) | Batch resize, compress, PNG/JPEG/WebP conversion & ZIP download |
+| PDF Tools | `pdftools` | [pdftools.mywebide.com](https://pdftools.mywebide.com/) | Client-side images-to-PDF, merge, split by page & extract JPEG |
+| Batch Rename | `batchrename` | [batchrename.mywebide.com](https://batchrename.mywebide.com/) | Regex/counter rename for workspace or local folder with undo |
+| Screen Recorder | `recorder` | [recorder.mywebide.com](https://recorder.mywebide.com/) | Countdown tab/window/screen recording (optional mic) & download |
+| Screen Capture | `screenshot` | [screenshot.mywebide.com](https://screenshot.mywebide.com/) | Capture screen/window/tab, crop, mosaic blur, annotate & copy |
+| Word Viewer | `wordview` | [wordview.mywebide.com](https://wordview.mywebide.com/) | Read-only browser-local `.docx` preview with outline, tables, images & page mode |
+| Excel Viewer | `excelview` | [excelview.mywebide.com](https://excelview.mywebide.com/) | Read-only browser-local `.xlsx` / `.csv` viewer with sheets, merges & filter |
+| PPT Viewer | `pptview` | [pptview.mywebide.com](https://pptview.mywebide.com/) | Read-only browser-local `.pptx` slide viewer with thumbnails, notes & fullscreen |
+| PDF Viewer | `pdfview` | [pdfview.mywebide.com](https://pdfview.mywebide.com/) | Read-only browser-local native PDF viewer with outline search, zoom, print & page jump |
+
+#### System & SSH (9 · Companion-Backed)
+
+| Name | ID | Subdomain (Click to Open) | Description | Companion Flag |
+| --- | --- | --- | --- | --- |
+| SSH Terminal | `ssh` | [ssh.mywebide.com](https://ssh.mywebide.com/) | Tabby-style multi-tab local SSH client (zero cloud; supports `~/.ssh/config`, key picker, quick password paste & optional encrypted vault) | `--enable-ssh` or `--enable-sys-tools` |
+| System Monitor | `sysmon` | [sysmon.mywebide.com](https://sysmon.mywebide.com/) | CPU, memory, load, disk partitions & top processes | `--enable-sys-tools` |
+| Port Manager | `ports` | [ports.mywebide.com](https://ports.mywebide.com/) | Scan TCP listening ports, quick-open & kill processes | `--enable-sys-tools` |
+| Local Services | `services` | [services.mywebide.com](https://services.mywebide.com/) | Start/stop Homebrew services & Docker containers | `--enable-sys-tools` |
+| Disk Lens | `disklens` | [disklens.mywebide.com](https://disklens.mywebide.com/) | Drill-down directory size bar breakdown | `--enable-sys-tools` |
+| LAN Quick Share | `lanshare` | [lanshare.mywebide.com](https://lanshare.mywebide.com/) | QR + PIN LAN file & text exchange server | `--enable-sys-tools` |
+| Cache Cleaner | `cacheclean` | [cacheclean.mywebide.com](https://cacheclean.mywebide.com/) | Scan & clean allowlisted dev caches (npm, pnpm, brew, Xcode, etc.) | `--enable-sys-tools` |
+| Hosts Manager | `hosts` | [hosts.mywebide.com](https://hosts.mywebide.com/) | Read `/etc/hosts` & manage/apply local environment profiles | `--enable-sys-tools` |
+| Package Updater | `updater` | [updater.mywebide.com](https://updater.mywebide.com/) | Check & upgrade outdated Homebrew & global npm packages | `--enable-sys-tools` |
 
 ### Keyboard Shortcuts
 

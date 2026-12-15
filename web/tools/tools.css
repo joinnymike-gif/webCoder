@@ -48,6 +48,7 @@
 .tb-btn.sec:hover { background: #ffffff16; filter: none; }
 .tb-btn.danger { background: #ef444426; border-color: #ef444455; color: #fca5a5; }
 .tb-btn.sm { height: 24px; padding: 0 9px; font-size: 11px; }
+.tb-sub-link { text-decoration: none; font-family: var(--mono); }
 .tb-btn:disabled { opacity: .45; cursor: default; filter: none; }
 .tb-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: #ffffff0a; color: var(--dim); }
 .tb-badge.ok { background: #34d3991e; border-color: #34d39944; color: #6ee7b7; }

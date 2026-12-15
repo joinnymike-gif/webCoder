@@ -18,6 +18,10 @@ const PUBLIC_HOSTS = new Set(
     .map(s => s.trim().toLowerCase().replace(/:\d+$/, ''))
     .filter(Boolean)
 );
+const EXPLICIT_TOOL_DOMAINS = (process.env.WEBIDE_TOOL_DOMAIN || '')
+  .split(',')
+  .map(s => s.trim().toLowerCase().replace(/:\d+$/, '').replace(/^\*\./, ''))
+  .filter(Boolean);
 const TRUST_PROXY = /^(1|true|yes)$/i.test(process.env.WEBIDE_TRUST_PROXY || '');
 const ALLOW_BOTS = /^(1|true|yes)$/i.test(process.env.WEBIDE_ALLOW_BOTS || '');
 // Set on staging/private deployments to keep the old "Disallow: /" + noindex behaviour.
@@ -57,7 +61,257 @@ const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'sel
 // can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
 // stay on the user's own machine; this server still executes nothing.
 const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'";
-const pageCache = new Map(); // `${file}|${origin}` -> { mtimeMs, raw, gz }
+const pageCache = new Map(); // `${file}|${origin}|${toolId}|${toolBase}` -> { stamp, raw, gz }
+
+function loadToolRegistry() {
+  const list = [];
+  const bySub = new Map();
+  try {
+    const src = fs.readFileSync(path.join(ROOT, 'web', 'tools', 'manifest.js'), 'utf8');
+    const start = src.indexOf('const TOOLS = [');
+    const end = src.indexOf('const TOOL_MAP', start);
+    if (start < 0 || end < 0) return { list, bySub };
+    const block = src.slice(start, end);
+    const pick = (chunk, key) => {
+      const m = chunk.match(new RegExp(`\\b${key}:\\s*'((?:[^'\\\\]|\\\\.)*)'`));
+      return m ? m[1].replace(/\\'/g, "'") : '';
+    };
+    const re = /\{\s*id:\s*'([a-z0-9-]+)'[\s\S]*?(?=\n\s*\{|\n\s*\];)/g;
+    for (const m of block.matchAll(re)) {
+      const id = m[1];
+      const chunk = m[0];
+      const sub = (pick(chunk, 'sub') || id).toLowerCase();
+      const item = {
+        id,
+        sub,
+        cat: pick(chunk, 'cat') || 'dev',
+        tier: pick(chunk, 'tier') || 'A',
+        textIO: /\btextIO:\s*true\b/.test(chunk),
+        zh: pick(chunk, 'zh') || id,
+        en: pick(chunk, 'en') || id,
+        descZh: pick(chunk, 'descZh'),
+        descEn: pick(chunk, 'descEn'),
+        kw: pick(chunk, 'kw'),
+      };
+      list.push(item);
+      bySub.set(sub, item);
+    }
+  } catch {}
+  return { list, bySub };
+}
+const { list: TOOL_LIST, bySub: TOOL_BY_SUB } = loadToolRegistry();
+const TOOL_CATS = [
+  { id: 'dev', en: 'Developer Tools', zh: '开发工具' },
+  { id: 'extra', en: 'Productivity & AI', zh: '效率与 AI' },
+  { id: 'media', en: 'Files & Media', zh: '文件与媒体' },
+  { id: 'sys', en: 'System & SSH (Local Companion)', zh: '系统运维与 SSH（本机 Companion）' },
+];
+const TOOL_DOMAINS = new Set(['localhost', ...EXPLICIT_TOOL_DOMAINS]);
+if (EXPLICIT_TOOL_DOMAINS.length === 0) {
+  for (const h of PUBLIC_HOSTS) {
+    if (h === '*') continue;
+    const base = h.replace(/^\*\./, '').replace(/^www\./, '');
+    if (base) TOOL_DOMAINS.add(base);
+  }
+}
+const PRIMARY_TOOL_DOMAIN = EXPLICIT_TOOL_DOMAINS[0]
+  || [...PUBLIC_HOSTS].find(h => h !== '*')?.replace(/^\*\./, '').replace(/^www\./, '')
+  || '';
+
+const escHtml = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const safeJsonLd = obj => JSON.stringify(obj).replace(/</g, '\\u003c');
+
+function buildToolHref(tool, origin, toolBase) {
+  try {
+    const u = new URL(origin);
+    if (toolBase) return `${u.protocol}//${tool.sub}.${toolBase}${u.port ? ':' + u.port : ''}/`;
+  } catch {}
+  return `${origin}/`;
+}
+
+function buildMainOrigin(origin, toolHit) {
+  if (!toolHit) return origin;
+  try {
+    const u = new URL(origin);
+    return `${u.protocol}//${toolHit.baseDomain}${u.port ? ':' + u.port : ''}`;
+  } catch { return origin; }
+}
+
+function renderToolsLlms(origin, toolBase, full = false) {
+  const sections = [];
+  for (const cat of TOOL_CATS) {
+    const items = TOOL_LIST.filter(t => t.cat === cat.id);
+    if (!items.length) continue;
+    sections.push(`### ${cat.en} (${items.length} · ${cat.zh})`);
+    sections.push('');
+    for (const t of items) {
+      const href = buildToolHref(t, origin, toolBase);
+      if (!full) {
+        sections.push(`- [${t.en} (${t.zh})](${href}): ${t.descEn} / ${t.descZh}`);
+      } else {
+        const runtime = t.tier === 'B'
+          ? (t.id === 'ssh' ? 'Local Companion (--enable-ssh or --enable-sys-tools)' : 'Local Companion (--enable-sys-tools)')
+          : '100% Browser-Local';
+        const io = t.textIO ? ' | Editor I/O: Read / Write' : '';
+        sections.push(`- **${t.en} (${t.zh})** — ${href}\n  - Summary: ${t.descEn}. ${t.descZh}.\n  - Runtime: ${runtime}${io}`);
+      }
+    }
+    sections.push('');
+  }
+  if (!full) return sections.join('\n').trim();
+
+  const browserCount = TOOL_LIST.filter(t => t.tier !== 'B').length;
+  const sysCount = TOOL_LIST.length - browserCount;
+  return [
+    '# WebIDE — Full Technical, Architecture & Developer Toolbox Reference',
+    '',
+    `> WebIDE is a free, open-source, privacy-first browser IDE and ${TOOL_LIST.length}-tool Developer Toolbox hosted with zero server-side storage or user code persistence. Every mini-tool has its own dedicated subdomain (\`<id>.${toolBase || 'localhost'}\`).`,
+    '',
+    '## Core Facts',
+    `- Canonical app: ${origin}/`,
+    `- Landing pages: ${origin}/en (English) | ${origin}/zh (简体中文)`,
+    `- Concise index: ${origin}/llms.txt`,
+    '- Pricing & accounts: 100% free, open source, no account or sign-up required.',
+    '- Storage & privacy model: All workspaces, directory handles, snapshots, and VS Code extensions live strictly in browser storage (`IndexedDB` + `OPFS` + `File System Access API`). The stateless Node.js server (`bridge.mjs`) stores zero user files and spawns zero server-side shells.',
+    `- Built-in Developer Toolbox: ${TOOL_LIST.length} tools total (${browserCount} pure browser-local tools + ${sysCount} optional local Companion-backed system/SSH tools).`,
+    '- Self-hosted core dependencies: Monaco Editor 0.52.2, xterm.js 5.5.0, Prettier 3.3.3, markdown-it 14.1.0.',
+    '- Git & repository support: Local folders (File System Access API or drag-and-drop), public GitHub ZIP clone, private GitHub via browser-direct PAT (`sessionStorage` only), self-hosted GitLab via browser-direct `/api/v4` (`read_api` token in `sessionStorage` only).',
+    '- Extensions: VS Code Marketplace & Open VSX `.vsix` unpacked in-browser and executed in an opaque-origin `<iframe sandbox="allow-scripts">` host.',
+    '- Quick CLI launch: `npx webcoder` (or `node bridge.mjs`); containerized deployment via Docker + Caddy with automatic HTTPS (`on_demand_tls` via `/tls-ask`).',
+    '',
+    '## Comparison: WebIDE vs. Desktop IDE',
+    '| Capability | WebIDE | Desktop IDE |',
+    '| --- | --- | --- |',
+    '| Installation | None — runs in browser (or `npx webcoder`) | Download & install required |',
+    '| Server data persistence | Zero (100% browser IndexedDB / OPFS) | Local disk |',
+    '| Open GitHub / GitLab repo | Paste `owner/repo` or URL directly | Manual `git clone` |',
+    '| Built-in micro-tools | 46 tools with dedicated subdomains | Requires separate apps/plugins |',
+    '| Native shell / SSH / system ops | Optional local Companion (`companion.mjs` / Go native binary) | Built-in |',
+    '',
+    '## Frequently Asked Questions',
+    '- **Is WebIDE free?** Yes, completely free and open source with no sign-up or paid tier.',
+    '- **Are files or secrets uploaded to the server?** No. Files stay in browser IndexedDB/OPFS or your local disk handle; GitHub/GitLab tokens stay in `sessionStorage` and go directly from your browser to GitHub/GitLab.',
+    `- **How do per-tool subdomains work?** Visit \`<id>.${toolBase || 'localhost'}\` (e.g. \`json.${toolBase || 'localhost'}\` or \`ssh.${toolBase || 'localhost'}\`) to launch that specific tool directly.`,
+    '- **Do Word, Excel, PowerPoint, and PDF viewers upload documents?** No. `wordview`, `excelview`, `pptview`, and `pdfview` parse and render files locally in the browser.',
+    '- **How do Web SSH and System Operations work?** They connect directly from your browser over loopback (`127.0.0.1`) to the optional local Companion you run on your own machine with `--enable-ssh` or `--enable-sys-tools`.',
+    '',
+    `## Complete Developer Toolbox (${TOOL_LIST.length} Subdomain Tools)`,
+    '',
+    sections.join('\n').trim(),
+    '',
+    '## Links',
+    `- GitHub Repository: https://github.com/joinnymike-gif/webCoder`,
+    `- Sitemap: ${origin}/sitemap.xml`,
+    '',
+  ].join('\n');
+}
+
+function renderToolDirectoryHtml(lang, origin, toolBase) {
+  const isZh = lang === 'zh';
+  return TOOL_CATS.map(cat => {
+    const items = TOOL_LIST.filter(t => t.cat === cat.id);
+    if (!items.length) return '';
+    const cards = items.map(t => {
+      const href = buildToolHref(t, origin, toolBase);
+      const subHost = toolBase ? `${t.sub}.${toolBase}` : t.sub;
+      const name = isZh ? t.zh : t.en;
+      const desc = isZh ? t.descZh : t.descEn;
+      return `<a class="tool-card" href="${escHtml(href)}"><strong>${escHtml(name)}</strong><span class="tool-sub">${escHtml(subHost)}</span><p>${escHtml(desc)}</p></a>`;
+    }).join('');
+    return `<div class="tool-cat"><h3>${escHtml(isZh ? cat.zh : cat.en)} (${items.length})</h3><div class="tool-grid">${cards}</div></div>`;
+  }).filter(Boolean).join('\n');
+}
+
+function buildToolItemListJson(lang, origin, toolBase) {
+  const isZh = lang === 'zh';
+  return safeJsonLd({
+    '@type': 'ItemList',
+    '@id': `${origin}/${lang}#toolbox`,
+    name: isZh ? 'WebIDE 开发者工具箱（46 款独立子域名小工具）' : 'WebIDE Developer Toolbox (46 Dedicated Subdomain Mini-Tools)',
+    numberOfItems: TOOL_LIST.length,
+    itemListElement: TOOL_LIST.map((t, idx) => ({
+      '@type': 'ListItem',
+      position: idx + 1,
+      item: {
+        '@type': 'WebApplication',
+        name: isZh ? `${t.zh} (${t.en})` : `${t.en} (${t.zh})`,
+        url: buildToolHref(t, origin, toolBase),
+        description: isZh ? t.descZh : t.descEn,
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: 'Any (modern web browser)',
+        isAccessibleForFree: true,
+      },
+    })),
+  });
+}
+
+function buildToolSubdomainJsonLd(tool, origin, mainOrigin) {
+  const catMeta = TOOL_CATS.find(c => c.id === tool.cat) || TOOL_CATS[0];
+  const isSys = tool.tier === 'B';
+  const privacyAnswer = isSys
+    ? `${tool.en} (${tool.zh}) connects from your browser only to your own loopback Companion process (--enable-sys-tools${tool.id === 'ssh' ? ' or --enable-ssh' : ''}); the WebIDE server stores and executes nothing.`
+    : `${tool.en} (${tool.zh}) runs 100% locally in your browser with zero file uploads or server storage.`;
+  return safeJsonLd({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebApplication',
+        '@id': `${origin}/#app`,
+        name: `${tool.en} — WebIDE`,
+        alternateName: tool.zh,
+        url: `${origin}/`,
+        description: `${tool.descEn}. ${tool.descZh}.`,
+        applicationCategory: 'DeveloperApplication',
+        applicationSubCategory: catMeta.en,
+        operatingSystem: 'Any (modern web browser)',
+        inLanguage: ['en', 'zh-Hans'],
+        isAccessibleForFree: true,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        isPartOf: { '@type': 'WebApplication', '@id': `${mainOrigin}/#app`, name: 'WebIDE', url: `${mainOrigin}/` },
+        sameAs: ['https://github.com/joinnymike-gif/webCoder'],
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'WebIDE', item: `${mainOrigin}/` },
+          { '@type': 'ListItem', position: 2, name: catMeta.en, item: `${mainOrigin}/en#tools` },
+          { '@type': 'ListItem', position: 3, name: tool.en, item: `${origin}/` },
+        ],
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: [
+          {
+            '@type': 'Question',
+            name: `What does ${tool.en} (${tool.zh}) do?`,
+            acceptedAnswer: { '@type': 'Answer', text: `${tool.descEn}. ${tool.descZh}.` },
+          },
+          {
+            '@type': 'Question',
+            name: `Is ${tool.en} free and private?`,
+            acceptedAnswer: { '@type': 'Answer', text: `Yes, it is free with no sign-up required. ${privacyAnswer}` },
+          },
+          {
+            '@type': 'Question',
+            name: `Can I use ${tool.en} directly from its subdomain?`,
+            acceptedAnswer: { '@type': 'Answer', text: `Yes. Opening ${origin}/ launches ${tool.en} directly inside WebIDE with zero installation.` },
+          },
+        ],
+      },
+    ],
+  });
+}
+
+function buildToolNoscriptHtml(tool, origin, mainOrigin, toolBase) {
+  const catMeta = TOOL_CATS.find(c => c.id === tool.cat) || TOOL_CATS[0];
+  const siblings = TOOL_LIST.filter(t => t.cat === tool.cat && t.id !== tool.id).slice(0, 6);
+  const sibLinks = siblings.map(s => `<a href="${escHtml(buildToolHref(s, origin, toolBase))}">${escHtml(s.en)} (${escHtml(s.zh)})</a>`).join(' · ');
+  const privacy = tool.tier === 'B'
+    ? `Requires optional local Companion running on your machine (${tool.id === 'ssh' ? '--enable-ssh or --enable-sys-tools' : '--enable-sys-tools'}); zero cloud relays or server execution.`
+    : 'Runs 100% locally in your browser with zero file uploads or server storage.';
+  return `<noscript><main><h1>${escHtml(tool.en)} · ${escHtml(tool.zh)} — WebIDE</h1><p>${escHtml(tool.descEn)}. ${escHtml(tool.descZh)}.</p><p>Category: ${escHtml(catMeta.en)} (${escHtml(catMeta.zh)}). ${escHtml(privacy)} JavaScript is required to run the interactive tool.</p><p><a href="${escHtml(mainOrigin)}/">Open WebIDE</a> · <a href="${escHtml(mainOrigin)}/en">All 46 Tools (EN)</a> · <a href="${escHtml(mainOrigin)}/zh">全部 46 款工具（中文）</a> · <a href="${escHtml(mainOrigin)}/llms.txt">llms.txt</a> · <a href="${escHtml(mainOrigin)}/llms-full.txt">llms-full.txt</a></p>${sibLinks ? `<p>Related tools: ${sibLinks}</p>` : ''}</main></noscript>`;
+}
+
 function toolsVersion() {
   try {
     const dir = path.join(ROOT, 'web', 'tools');
@@ -70,24 +324,78 @@ function toolsVersion() {
     return h.digest('hex').slice(0, 12);
   } catch { return '0'; }
 }
-function getPagePayload(file, origin) {
+function getPagePayload(file, origin, toolHit = null, toolBase = '') {
   const abs = path.join(ROOT, file);
-  const key = `${file}|${origin}`;
+  const toolId = toolHit?.tool?.id || '';
+  const key = `${file}|${origin}|${toolId}|${toolBase}`;
   const st = fs.statSync(abs);
   // The app shell pins its own bundles by version (?v=<etag>): a new index.html can never pair with a stale
   // app.js/app.css held by a browser or CDN cache (that mismatch left new buttons without handlers).
   const isIdx = file === 'web/index.html';
   const assets = isIdx ? ['app.js', 'app.css', 'tools/manifest.js'].map(a => [a, assetVersion(a)]) : [];
-  const tv = isIdx ? toolsVersion() : '';
-  const stamp = st.mtimeMs + assets.map(([, v]) => '|' + v).join('') + (tv ? '|' + tv : '');
+  const tv = toolsVersion();
+  const stamp = st.mtimeMs + assets.map(([, v]) => '|' + v).join('') + '|' + tv;
   let c = pageCache.get(key);
   if (!c || c.stamp !== stamp) {
-    let text = fs.readFileSync(abs, 'utf8').replaceAll('%ORIGIN%', origin);
-    if (isIdx) text = text.replaceAll('%TOOLS_V%', tv);
+    const mainOrigin = buildMainOrigin(origin, toolHit);
+    let text = fs.readFileSync(abs, 'utf8')
+      .replaceAll('%ORIGIN%', origin)
+      .replaceAll('%TOOL_BASE%', toolBase || '');
+    if (text.includes('%TOOLS_LLMS%')) text = text.replaceAll('%TOOLS_LLMS%', renderToolsLlms(mainOrigin, toolBase, false));
+    if (text.includes('%TOOL_DIRECTORY_EN%')) text = text.replaceAll('%TOOL_DIRECTORY_EN%', renderToolDirectoryHtml('en', mainOrigin, toolBase));
+    if (text.includes('%TOOL_DIRECTORY_ZH%')) text = text.replaceAll('%TOOL_DIRECTORY_ZH%', renderToolDirectoryHtml('zh', mainOrigin, toolBase));
+    if (text.includes('%TOOL_ITEMLIST_EN%')) text = text.replaceAll('%TOOL_ITEMLIST_EN%', buildToolItemListJson('en', mainOrigin, toolBase));
+    if (text.includes('%TOOL_ITEMLIST_ZH%')) text = text.replaceAll('%TOOL_ITEMLIST_ZH%', buildToolItemListJson('zh', mainOrigin, toolBase));
+    if (isIdx) {
+      text = text
+        .replaceAll('%TOOLS_V%', tv)
+        .replaceAll('%TOOL_ID%', toolId);
+      if (toolHit) {
+        const t = toolHit.tool;
+        const toolTitle = `${t.en} · ${t.zh} — WebIDE`;
+        const toolDesc = [t.descEn, t.descZh].filter(Boolean).join(' · ') || toolTitle;
+        const toolKw = [t.en, t.zh, ...(t.kw || '').split(/\s+/).filter(Boolean), 'WebIDE', 'online tool', 'browser tool'].join(', ');
+        const safeTitle = escHtml(toolTitle);
+        const safeDesc = escHtml(toolDesc);
+        const safeKw = escHtml(toolKw);
+        const safeMain = escHtml(mainOrigin);
+        text = text
+          .replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
+          .replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${safeDesc}">`)
+          .replace(/<meta name="keywords" content="[^"]*">/, `<meta name="keywords" content="${safeKw}">`)
+          .replace(/<link rel="alternate" hreflang="en" href="[^"]*">/, `<link rel="alternate" hreflang="en" href="${safeMain}/en">`)
+          .replace(/<link rel="alternate" hreflang="zh-Hans" href="[^"]*">/, `<link rel="alternate" hreflang="zh-Hans" href="${safeMain}/zh">`)
+          .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${safeTitle}">`)
+          .replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${safeDesc}">`)
+          .replace(/<meta name="twitter:title" content="[^"]*">/, `<meta name="twitter:title" content="${safeTitle}">`)
+          .replace(/<meta name="twitter:description" content="[^"]*">/, `<meta name="twitter:description" content="${safeDesc}">`)
+          .replace(
+            /<script type="application\/ld\+json">[\s\S]*?<\/script>/,
+            `<script type="application/ld+json">\n${buildToolSubdomainJsonLd(t, origin, mainOrigin)}\n</script>`,
+          )
+          .replace(
+            /<noscript>[\s\S]*?<\/noscript>/,
+            buildToolNoscriptHtml(t, origin, mainOrigin, toolBase),
+          );
+      }
+    }
     for (const [a, v] of assets) text = text.replaceAll(`"/${a}"`, `"/${a}?v=${v}"`);
     const raw = Buffer.from(text);
     c = { stamp, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
-    if (pageCache.size > 64) pageCache.clear(); // ponytail: bounded by allowlisted hosts; LRU if `*` hosts get busy
+    if (pageCache.size > 128) pageCache.clear(); // ponytail: bounded by allowlisted hosts + 46 tools; LRU if `*` hosts get busy
+    pageCache.set(key, c);
+  }
+  return c;
+}
+
+function getLlmsFullPayload(origin, toolBase) {
+  const key = `__llms_full__|${origin}|${toolBase}`;
+  const stamp = toolsVersion();
+  let c = pageCache.get(key);
+  if (!c || c.stamp !== stamp) {
+    const raw = Buffer.from(renderToolsLlms(origin, toolBase, true));
+    c = { stamp, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
+    if (pageCache.size > 128) pageCache.clear();
     pageCache.set(key, c);
   }
   return c;
@@ -134,7 +442,7 @@ const uaHash = ua => crypto.createHash('sha256').update(String(ua || '')).digest
 const BOT_UA_RE = /(?:^|[\s;/(_-])(bot|spider|crawl(?:er|ing)?|scrapy|python-requests|python-urllib|aiohttp|go-http-client|httpclient|libwww-perl|wget|curl|masscan|zgrab|sqlmap|nikto|nmap|ahrefsbot|semrushbot|mj12bot|bytespider|gptbot|claudebot|ccbot|petalbot|yandexbot|bingbot|baiduspider|googlebot|duckduckbot|slurp|facebookexternalhit|twitterbot)(?:$|[\s;/),_-])/i;
 // Search engines, AI answer engines and link-preview bots may read public pages
 // (never /session or /proxy/*). UA can be spoofed; per-IP rate limits still apply.
-const GOOD_BOT_RE = /googlebot|google-inspectiontool|adsbot-google|storebot-google|bingbot|bingpreview|msnbot|duckduckbot|yandex|baiduspider|sogou|360spider|yisouspider|bytespider|applebot|petalbot|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|claude-searchbot|perplexitybot|perplexity-user|ccbot|amazonbot|meta-externalagent|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp/i;
+const GOOD_BOT_RE = /googlebot|google-inspectiontool|google-extended|adsbot-google|storebot-google|bingbot|bingpreview|msnbot|duckduckbot|yandex|baiduspider|sogou|360spider|yisouspider|bytespider|applebot|applebot-extended|petalbot|gptbot|oai-searchbot|chatgpt-user|claudebot|claude-user|claude-searchbot|perplexitybot|perplexity-user|mistralai-user|deepseekbot|cohere-ai|youbot|phindbot|kagibot|grok-deepsearch|ccbot|amazonbot|meta-externalagent|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp/i;
 function isBlockedBot(req, publicPage = false) {
   if (ALLOW_BOTS) return false;
   const ua = String(req.headers['user-agent'] || '').trim();
@@ -144,7 +452,11 @@ function isBlockedBot(req, publicPage = false) {
 }
 
 const SITEMAP_PATHS = ['/', '/en', '/zh'];
-function sitemapXml(origin) {
+function sitemapXml(origin, toolHit = null) {
+  if (toolHit) {
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+      + `<url><loc>${origin}/</loc></url>\n</urlset>\n`;
+  }
   const alt = ['<xhtml:link rel="alternate" hreflang="en" href="' + origin + '/en"/>',
     '<xhtml:link rel="alternate" hreflang="zh-Hans" href="' + origin + '/zh"/>',
     '<xhtml:link rel="alternate" hreflang="x-default" href="' + origin + '/en"/>'].join('');
@@ -238,12 +550,46 @@ function validToken(tok, ip, ua) {
   return true;
 }
 
+function isPrivateRemote(addr) {
+  const ip = normIp(addr);
+  if (!ip || ip === 'unknown') return false;
+  if (ip === '127.0.0.1' || ip.startsWith('127.') || ip === '::1') return true;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.')) return true;
+  const m172 = ip.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  const lower = ip.toLowerCase();
+  return lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:');
+}
+
+function resolveToolHost(hostName) {
+  const h = String(hostName || '').toLowerCase();
+  if (!/^[a-z0-9.-]+$/.test(h)) return null;
+  const dot = h.indexOf('.');
+  if (dot <= 0) return null;
+  const sub = h.slice(0, dot);
+  const base = h.slice(dot + 1);
+  const tool = TOOL_BY_SUB.get(sub);
+  if (!tool) return null;
+  if (TOOL_DOMAINS.has(base) || PUBLIC_HOSTS.has('*')) return { tool, baseDomain: base };
+  return null;
+}
+
+function toolBaseForHost(hostName, toolHit) {
+  if (toolHit) return toolHit.baseDomain;
+  if (PRIMARY_TOOL_DOMAIN) return PRIMARY_TOOL_DOMAIN;
+  const h = String(hostName || '').toLowerCase();
+  if (h === '127.0.0.1' || h === 'localhost') return 'localhost';
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) return '';
+  return h.replace(/^www\./, '');
+}
+
 function isAllowedHost(hostName) {
   const h = String(hostName || '').toLowerCase();
   if (!/^[a-z0-9.-]+$/.test(h)) return false; // Host is echoed into HTML/XML; `*` must not let markup through
   if (h === '127.0.0.1' || h === 'localhost') return true;
   if (PUBLIC_HOSTS.has('*')) return true;
-  return PUBLIC_HOSTS.has(h);
+  if (PUBLIC_HOSTS.has(h)) return true;
+  return Boolean(resolveToolHost(h));
 }
 
 function allowedOrigins(reqHost) {
@@ -432,9 +778,20 @@ function enforceRate(res, bucketKey, max, windowMs, cost = 1) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    // Caddy On-Demand TLS verification endpoint (loopback / private network callers only,
+    // checked before Host allowlisting so internal service names like webide:47321 work).
+    if (req.method === 'GET' && (req.url === '/tls-ask' || req.url.startsWith('/tls-ask?'))) {
+      if (!isPrivateRemote(req.socket?.remoteAddress)) return reply(res, 403, 'forbidden');
+      const qu = new URL(req.url, 'http://localhost');
+      const domain = (qu.searchParams.get('domain') || '').trim().toLowerCase().replace(/:\d+$/, '');
+      return domain && isAllowedHost(domain) ? reply(res, 200, 'ok') : reply(res, 403, 'denied');
+    }
+
     const rawHost = String(req.headers.host || '');
     const hostName = rawHost.split(':')[0];
     if (!isAllowedHost(hostName)) return reply(res, 403, 'bad host');
+    const toolHit = resolveToolHost(hostName);
+    const toolBase = toolBaseForHost(hostName, toolHit);
 
     const origins = allowedOrigins(rawHost);
     const origin = req.headers.origin;
@@ -461,12 +818,13 @@ const server = http.createServer(async (req, res) => {
     if (p === '/robots.txt' && req.method === 'GET') {
       const body = NOINDEX
         ? 'User-agent: *\nDisallow: /\n'
-        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\n\nSitemap: ${origin0}/sitemap.xml\n`;
+        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\n\nSitemap: ${origin0}/sitemap.xml\n`;
       return reply(res, 200, body, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
     }
 
     const page = req.method === 'GET' || req.method === 'HEAD' ? PAGES[p] : null;
-    const isPublic = !!page || p === '/sitemap.xml';
+    const isLlmsFull = (req.method === 'GET' || req.method === 'HEAD') && p === '/llms-full.txt';
+    const isPublic = !!page || isLlmsFull || p === '/sitemap.xml';
     const isCompanionDist = (req.method === 'GET' || req.method === 'HEAD')
       && (p === '/companion/companion.mjs' || p === '/companion/install.sh' || p === '/companion/install.ps1');
 
@@ -498,13 +856,24 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/sitemap.xml' && req.method === 'GET' && !NOINDEX) {
       if (!enforceRate(res, `page:${ip}`, RL.pageMax, 60_000)) return;
-      return reply(res, 200, sitemapXml(origin0), 'application/xml; charset=utf-8', { ...indexHdr, 'cache-control': 'public, max-age=3600' });
+      return reply(res, 200, sitemapXml(origin0, toolHit), 'application/xml; charset=utf-8', { ...indexHdr, 'cache-control': 'public, max-age=3600' });
+    }
+
+    if (isLlmsFull) {
+      if (!enforceRate(res, `page:${ip}`, RL.pageMax, 60_000)) return;
+      const { raw, gz } = getLlmsFullPayload(buildMainOrigin(origin0, toolHit), toolBase);
+      const useGz = req.method === 'GET' && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? gz : raw, 'text/plain; charset=utf-8', {
+        ...indexHdr,
+        'cache-control': 'public, max-age=3600',
+        ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
+      });
     }
 
     if (page) {
       if (!enforceRate(res, `page:${ip}`, RL.pageMax, 60_000)) return;
       const [file, type] = page;
-      const { raw, gz } = getPagePayload(file, origin0);
+      const { raw, gz } = getPagePayload(file, origin0, toolHit, toolBase);
       const useGz = req.method === 'GET' && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
       return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? gz : raw, type, {
         ...indexHdr,

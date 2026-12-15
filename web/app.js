@@ -283,6 +283,9 @@ function lightDismiss(d, closeFn) {
 // The token arrives in the URL fragment (when launched remotely) or via same-origin /session (when opened directly).
 let token = sessionStorage.token;
 if (location.hash.startsWith('#token=')) { token = location.hash.slice(7); sessionStorage.token = token; history.replaceState(null, '', location.pathname); }
+const _initToolMeta = document.querySelector('meta[name="webide-tool"]')?.content?.trim() || '';
+const INITIAL_TOOL_ID = _initToolMeta && _initToolMeta !== '%TOOL_ID%' ? _initToolMeta : '';
+let initialToolPending = INITIAL_TOOL_ID;
 let pendingCompHash = null;
 if (location.hash.startsWith('#comp=')) {
   const rawComp = location.hash.slice(6);
@@ -1456,7 +1459,10 @@ async function restoreProject(projRoot) {
   showHome(false);
   renderProjectBar();
   persistProjectOrder().catch(() => {});
-  await Promise.all([activate(snap.active || liveTools[0]?.[0] || null), renderTree()]);
+  const initKey = initialToolPending && tabs.has(TOOL_TAB_PREFIX + initialToolPending)
+    ? TOOL_TAB_PREFIX + initialToolPending : null;
+  if (initKey) initialToolPending = '';
+  await Promise.all([activate(initKey || snap.active || liveTools[0]?.[0] || null), renderTree()]);
   scheduleGitRefresh(120);
 }
 
@@ -1533,13 +1539,15 @@ async function loadRoot(prefetched = null) {
   if (root) {
     await restoreProject(root);
   } else {
-    closeAll(true);
+    closeAll(true, { keepTools: true });
     expanded.clear(); selected = null; recent.length = 0;
     $('#ws').hidden = true; $('#welcome').hidden = false;
     $('#ws-name').textContent = ''; $('#ws-head').title = '';
-    document.title = HOME_TITLE;
     updateStatus();
-    showHome(true);
+    if (!tabs.size && !initialToolPending) {
+      document.title = HOME_TITLE;
+      showHome(true);
+    }
     renderProjectBar();
     scheduleGitRefresh(0);
   }
@@ -1695,6 +1703,10 @@ async function activate(rel, { noReveal = false } = {}) {
   const tv = $('#tool-views');
   $('#edwrap')?.classList.toggle('tool-on', !!isTool);
   if (isTool) {
+    if (t?.tool && (!root || initialToolPending)) {
+      document.title = `${LANG === 'zh' ? t.tool.zh : t.tool.en} — WebIDE`;
+    }
+    if (t?.toolId === initialToolPending) initialToolPending = '';
     if (tv) {
       tv.hidden = false;
       for (const p of tv.children) p.hidden = p !== t.pane;
@@ -5422,6 +5434,7 @@ function loadCss(href) {
 }
 window.webideHost = {
   getLang: () => LANG,
+  initialToolId: INITIAL_TOOL_ID,
   toast,
   loadJs,
   loadCss,

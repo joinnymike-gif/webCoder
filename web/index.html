@@ -3,30 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>WebIDE — Free Online Code Editor &amp; Browser IDE | 在线代码编辑器</title>
-<meta name="description" content="Free, private VS Code-style IDE in your browser. Open local folders or any public GitHub repo — Monaco editor, extensions, search, diff and terminal. No install, no sign-up. 免费在线代码编辑器，浏览器即开即用。">
+<title>WebIDE — Free Online Code Editor &amp; 46 Developer Mini-Tools | 在线代码编辑器</title>
+<meta name="description" content="Free, private VS Code-style IDE &amp; 46 developer mini-tools in your browser: Monaco editor, local folders, GitHub/GitLab, Office/PDF viewers, JSON, JWT, Regex, Web SSH &amp; more. No install, no sign-up. 免费在线代码编辑器与 46 款开发者工具。">
+<meta name="keywords" content="online code editor, browser IDE, VS Code online, Monaco editor, JSON formatter, JWT decoder, regex tester, Word viewer, Excel viewer, PPT viewer, PDF viewer, web SSH, 在线代码编辑器, 浏览器IDE">
 <link rel="canonical" href="%ORIGIN%/">
 <link rel="alternate" hreflang="en" href="%ORIGIN%/en">
 <link rel="alternate" hreflang="zh-Hans" href="%ORIGIN%/zh">
+<link rel="alternate" hreflang="x-default" href="%ORIGIN%/en">
+<link rel="alternate" type="text/plain" title="LLMs.txt" href="%ORIGIN%/llms.txt">
+<link rel="alternate" type="text/plain" title="LLMs Full" href="%ORIGIN%/llms-full.txt">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="webide-tools-v" content="%TOOLS_V%">
+<meta name="webide-tool" content="%TOOL_ID%">
+<meta name="webide-tool-base" content="%TOOL_BASE%">
 <meta name="theme-color" content="#060608">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="WebIDE">
 <meta property="og:title" content="WebIDE — Free Online Code Editor in Your Browser">
 <meta property="og:description" content="Open local folders or any public GitHub repo in a private, VS Code-style IDE. No install, no sign-up.">
 <meta property="og:url" content="%ORIGIN%/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
 <meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="WebIDE — Free Online Code Editor &amp; 46 Developer Tools">
+<meta name="twitter:description" content="Private VS Code-style browser IDE + 46 built-in developer mini-tools (37 browser-local + 9 local Companion). Zero server storage.">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@graph":[
 {"@type":"WebSite","@id":"%ORIGIN%/#website","name":"WebIDE","url":"%ORIGIN%/","inLanguage":["en","zh-Hans"]},
-{"@type":"WebApplication","@id":"%ORIGIN%/#app","name":"WebIDE","url":"%ORIGIN%/","description":"Free, private, browser-based code editor and VS Code-style IDE for local folders and public GitHub repositories.","applicationCategory":"DeveloperApplication","operatingSystem":"Any (modern web browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"sameAs":["https://github.com/joinnymike-gif/webCoder"]}
+{"@type":"WebApplication","@id":"%ORIGIN%/#app","name":"WebIDE","url":"%ORIGIN%/","description":"Free, private, browser-based VS Code-style IDE and 46-tool Developer Toolbox for local folders, GitHub/GitLab repositories, Office/PDF viewing, encoding, formatting, and optional local Companion shell/SSH.","applicationCategory":"DeveloperApplication","operatingSystem":"Any (modern web browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"featureList":["Monaco Editor 0.52.2","Local folder read/write via File System Access API","Public & private GitHub + self-hosted GitLab cloning","Sandboxed VS Code Marketplace & Open VSX extensions","46 built-in developer mini-tools with dedicated subdomains","Read-only in-browser Word, Excel, PowerPoint, and PDF viewers","Optional local Companion for real shell, git, Web SSH, and system ops"],"sameAs":["https://github.com/joinnymike-gif/webCoder"]}
 ]}
 </script>
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
-<noscript><p><strong>WebIDE</strong> is a free, private, VS Code-style code editor that runs in your browser: open local folders or any public GitHub repository with no install and no sign-up. JavaScript is required to run the editor. Learn more: <a href="/en">About WebIDE</a> · <a href="/zh">中文介绍</a> · <a href="/llms.txt">llms.txt</a></p></noscript>
+<noscript><main><h1>WebIDE — Free Online Code Editor &amp; 46 Developer Mini-Tools</h1><p><strong>WebIDE</strong> is a free, private, VS Code-style browser IDE and 46-tool Developer Toolbox (37 pure browser-local tools + 9 optional local Companion tools for Web SSH and system ops). Open local folders, GitHub, or self-hosted GitLab repositories with zero server storage. JavaScript is required to run the interactive workspace.</p><p><a href="/en">About &amp; All 46 Tools (English)</a> · <a href="/zh">中文介绍与 46 款工具目录</a> · <a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a></p></main></noscript>
 <div id="lang-sw" role="group" aria-label="Language / 语言" data-i18n-skip><button type="button" data-lang="zh" lang="zh-CN" title="切换到中文">中</button><button type="button" data-lang="en" lang="en" title="Switch to English">EN</button></div>
 <div id="app">
   <nav id="activity">

@@ -1,20 +1,28 @@
 # WebIDE
 
-> WebIDE is a free, open-source, privacy-first code editor and VS Code-style IDE that runs entirely in the web browser. Users open a local folder or any public GitHub repository and get the Monaco editor, file explorer, full-text search, VS Code extensions (themes, grammars, snippets), browser-local source control with diff and history, Markdown preview and a sandbox terminal. No install, no account; files stay in the user's browser (IndexedDB / File System Access API) and are never stored on a server.
+> WebIDE is a free, open-source, privacy-first code editor, VS Code-style browser IDE, and 46-tool Developer Toolbox. Every tool has its own dedicated subdomain (`<id>.%TOOL_BASE%`). Workspaces, local directory handles, snapshots, and VS Code extensions stay strictly in browser storage (`IndexedDB`, `OPFS`, `File System Access API`) and are never stored on the server.
 
 Key facts:
-- Price: free, no sign-up.
-- Runs in: any modern browser; Chrome/Edge can read and write local folders directly, Safari/Firefox import folders via drag and drop.
-- Open a GitHub repo: click "Open from GitHub" and paste `owner/repo` or a github.com URL.
-- Limits: cannot run arbitrary programs or debuggers (no server-side execution); extensions needing Node.js do not work.
-- Mobile: touch-friendly code-browsing layout on phones.
+- Price: free, open source, no sign-up or account required.
+- Runs in: any modern browser; Chrome/Edge can read and write local folders directly via File System Access API, Safari/Firefox import folders via drag and drop.
+- Repositories: public & private GitHub (`sessionStorage` PAT sent directly to `api.github.com`) and self-hosted GitLab (`read_api` token sent directly to your GitLab `/api/v4`).
+- Built-in Developer Toolbox: 46 mini-tools (37 pure browser-local tools including JSON, JWT, Regex, QR, SQL, AI Workbench, Screen Capture, Word/Excel/PPT/PDF viewers + 9 local Companion-backed tools including Web SSH, System Monitor, Ports, Services, Disk Lens, LAN Quick Share, Cache Cleaner, Hosts, Package Updater).
+- Quick CLI start: `npx webcoder` (or `node bridge.mjs`); optional local Companion (`companion/companion.mjs` or Go native binary) runs on loopback `127.0.0.1` for real shell, git, and Web SSH.
+- Limits: the WebIDE server stores zero user files and executes zero commands; extensions needing Node.js or native binaries do not run in the browser sandbox.
+- Mobile: touch-friendly code-browsing layout with bottom dock, file drawer, and read-only-first editor.
 
 ## Pages
 
-- [WebIDE app](%ORIGIN%/): the editor itself
-- [About WebIDE (English)](%ORIGIN%/en): features, how-to guides, comparison with desktop IDEs, FAQ
-- [WebIDE 介绍（中文）](%ORIGIN%/zh): 功能、使用教程、常见问题
+- [WebIDE app](%ORIGIN%/): the browser IDE and Developer Toolbox
+- [About WebIDE & 46 Tools (English)](%ORIGIN%/en): features, how-to guides, comparison with desktop IDEs, 46-tool directory, FAQ
+- [WebIDE 介绍与 46 款工具目录（中文）](%ORIGIN%/zh): 功能介绍、使用教程、对比、46 款工具目录、常见问题
+- [Full Technical & Toolbox Reference](%ORIGIN%/llms-full.txt): complete architecture facts, comparison matrix, FAQ, and detailed 46-tool specs
+
+## Developer Toolbox (46 Subdomain Tools)
+
+%TOOLS_LLMS%
 
 ## Optional
 
 - [Source code on GitHub](https://github.com/joinnymike-gif/webCoder)
+- [Sitemap](%ORIGIN%/sitemap.xml)

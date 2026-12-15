@@ -80,6 +80,17 @@ assert.ok(cliSrc.includes("'.webcoder'") && cliSrc.includes('run.json'), 'CLI ke
 assert.ok(cliSrc.includes('47321'), 'CLI has a base port to scan from');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.unref();
+    s.on('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+}
 async function waitReady(baseUrl) {
   for (let i = 0; i < 50; i++) {
     try { const r = await fetch(baseUrl + '/health'); if (r.ok) return; } catch {}
@@ -100,7 +111,7 @@ function rawHttp(port, reqPath, method = 'GET', headers = {}) {
   });
 }
 
-const PORT = 47399, B = `http://127.0.0.1:${PORT}`;
+const PORT = await getFreePort(), B = `http://127.0.0.1:${PORT}`;
 const bridge = spawn(process.execPath, [path.join(rootDir, 'bridge.mjs')], {
   env: { ...process.env, HOME: home, WEBIDE_PORT: PORT },
   stdio: 'inherit',
@@ -170,29 +181,75 @@ try {
   assert.notEqual((await f('/vendor/%2e%2e/bridge.mjs')).status, 200, 'encoded static traversal is never served');
   assert.equal(page.headers.get('x-frame-options'), 'DENY');
   assert.ok((page.headers.get('x-robots-tag') || '').startsWith('index'), 'app page is indexable');
-  assert.ok(pageHtml.includes(`<link rel="canonical" href="${B}/">`) && !pageHtml.includes('%ORIGIN%') && !pageHtml.includes('%TOOLS_V%'), 'absolute canonical and tools version filled');
+  assert.ok(pageHtml.includes(`<link rel="canonical" href="${B}/">`) && !pageHtml.includes('%ORIGIN%') && !pageHtml.includes('%TOOLS_V%') && !pageHtml.includes('%TOOL_ID%') && !pageHtml.includes('%TOOL_BASE%'), 'absolute canonical, tools version, and tool subdomain placeholders filled');
+  assert.ok(pageHtml.includes('<meta name="webide-tool" content="">') && pageHtml.includes('<meta name="webide-tool-base" content="localhost">'), 'root page clears webide-tool and sets localhost base');
+
+  // Tool subdomain direct-open routing on *.localhost (no config required)
+  const BROWSER_UA = 'Mozilla/5.0 TestBrowser/1.0';
+  const jsonSubRes = await rawHttp(PORT, '/', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(jsonSubRes.status, 200, 'serves json.localhost tool subdomain');
+  assert.ok(jsonSubRes.body.includes('<meta name="webide-tool" content="json">'), 'injects webide-tool=json');
+  assert.ok(jsonSubRes.body.includes('<meta name="webide-tool-base" content="localhost">'), 'injects webide-tool-base=localhost');
+  assert.ok(jsonSubRes.body.includes('<title>JSON &amp; Models'), 'sets tool-specific title on subdomain');
+  assert.ok(jsonSubRes.body.includes('<meta name="twitter:title" content="JSON &amp; Models'), 'sets tool-specific twitter:title on subdomain');
+  assert.ok(jsonSubRes.body.includes('<meta name="keywords" content="JSON &amp; Models'), 'sets tool-specific keywords on subdomain');
+  assert.ok(jsonSubRes.body.includes('<noscript><main><h1>JSON &amp; Models'), 'injects tool-specific noscript summary');
+  const jsonLdSub = jsonSubRes.body.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(jsonLdSub, 'tool subdomain includes JSON-LD');
+  const jsonGraphSub = JSON.parse(jsonLdSub[1])['@graph'];
+  assert.ok(jsonGraphSub.some(n => n['@type'] === 'WebApplication' && n.url === `http://json.localhost:${PORT}/`), 'tool subdomain JSON-LD includes WebApplication');
+  assert.ok(jsonGraphSub.some(n => n['@type'] === 'BreadcrumbList'), 'tool subdomain JSON-LD includes BreadcrumbList');
+  assert.ok(jsonGraphSub.some(n => n['@type'] === 'FAQPage'), 'tool subdomain JSON-LD includes FAQPage');
+  const jsonSitemap = await rawHttp(PORT, '/sitemap.xml', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(jsonSitemap.status, 200);
+  assert.ok(jsonSitemap.body.includes(`<loc>http://json.localhost:${PORT}/</loc>`), 'tool subdomain sitemap lists its own root');
+  const jsonSess = await rawHttp(PORT, '/session', 'POST', { host: `json.localhost:${PORT}`, origin: `http://json.localhost:${PORT}`, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA });
+  assert.equal(jsonSess.status, 200, 'issues session on tool subdomain origin');
+  const evilSubRes = await rawHttp(PORT, '/', 'GET', { host: `evil.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(evilSubRes.status, 403, 'rejects unknown tool subdomain on localhost');
 
   const robots = await f('/robots.txt');
   assert.equal(robots.status, 200, 'serves robots.txt');
   const robotsTxt = await robots.text();
   assert.ok(robotsTxt.includes('Allow: /') && robotsTxt.includes('Disallow: /proxy/') && robotsTxt.includes(`Sitemap: ${B}/sitemap.xml`), 'robots allows pages, hides API, links sitemap');
 
-  // SEO / AEO entry points
-  for (const [pth, needle] of [['/en', `href="${B}/en"`], ['/zh', 'lang="zh-Hans"'], ['/llms.txt', `${B}/en`], ['/sitemap.xml', `<loc>${B}/zh</loc>`], ['/favicon.svg', '<svg']]) {
+  // SEO / AEO / GEO entry points
+  for (const [pth, needle] of [
+    ['/en', `href="${B}/en"`],
+    ['/zh', 'lang="zh-Hans"'],
+    ['/llms.txt', `${B}/en`],
+    ['/llms-full.txt', 'Complete Developer Toolbox (46 Subdomain Tools)'],
+    ['/sitemap.xml', `<loc>${B}/zh</loc>`],
+    ['/favicon.svg', '<svg'],
+  ]) {
     const r = await f(pth);
     const body = await r.text();
     assert.equal(r.status, 200, `serves ${pth}`);
-    assert.ok(body.includes(needle) && !body.includes('%ORIGIN%'), `${pth} content`);
+    assert.ok(body.includes(needle) && !body.includes('%ORIGIN%') && !body.includes('%TOOLS_LLMS%') && !body.includes('%TOOL_DIRECTORY_EN%') && !body.includes('%TOOL_DIRECTORY_ZH%') && !body.includes('%TOOL_ITEMLIST_EN%') && !body.includes('%TOOL_ITEMLIST_ZH%'), `${pth} content and placeholders filled`);
+  }
+  const llmsTxtBody = await (await f('/llms.txt')).text();
+  assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
+  const llmsFullBody = await (await f('/llms-full.txt')).text();
+  for (const sub of ['json', 'wordview', 'ssh', 'updater']) {
+    assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
-    const ld = (await (await f(pth)).text()).match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
-    assert.ok(JSON.parse(ld[1])['@graph'].some(n => n['@type'] === 'FAQPage'), `${pth} has valid FAQPage JSON-LD`);
+    const htmlPage = await (await f(pth)).text();
+    assert.ok(htmlPage.includes(`http://json.localhost:${PORT}/`) && htmlPage.includes(`http://ssh.localhost:${PORT}/`), `${pth} renders clickable tool directory links`);
+    const ld = htmlPage.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    const graph = JSON.parse(ld[1])['@graph'];
+    assert.ok(graph.some(n => n['@type'] === 'WebApplication'), `${pth} has valid WebApplication JSON-LD`);
+    assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
+    assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
+    const itemList = graph.find(n => n['@type'] === 'ItemList');
+    assert.equal(itemList?.numberOfItems, 46, `${pth} has 46-tool ItemList JSON-LD`);
   }
 
-  // Search / AI answer engines may read public pages, never session or proxy
-  for (const goodUa of ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; GPTBot/1.0)', 'Sogou web spider/4.0', 'Mozilla/5.0 (compatible; PerplexityBot/1.0)']) {
+  // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy
+  for (const goodUa of ['Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (compatible; GPTBot/1.0)', 'Sogou web spider/4.0', 'Mozilla/5.0 (compatible; PerplexityBot/1.0)', 'DeepSeekBot/1.0']) {
     assert.equal((await f('/', { headers: { 'user-agent': goodUa } })).status, 200, `allows search/AI bot on /: ${goodUa}`);
     assert.equal((await f('/en', { headers: { 'user-agent': goodUa } })).status, 200, `allows search/AI bot on /en: ${goodUa}`);
+    assert.equal((await f('/llms-full.txt', { headers: { 'user-agent': goodUa } })).status, 200, `allows search/AI bot on /llms-full.txt: ${goodUa}`);
     const rs = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': goodUa } });
     assert.equal(rs.status, 403, `blocks search/AI bot on /session: ${goodUa}`);
   }
@@ -201,6 +258,7 @@ try {
   for (const botUa of ['python-requests/2.31.0', 'Scrapy/2.11', 'Mozilla/5.0 (compatible; SemrushBot/7)', 'curl/8.7.1']) {
     const r = await f('/', { headers: { 'user-agent': botUa } });
     assert.equal(r.status, 403, `blocks bot UA on /: ${botUa}`);
+    assert.equal((await f('/llms-full.txt', { headers: { 'user-agent': botUa } })).status, 403, `blocks bot UA on /llms-full.txt: ${botUa}`);
     const rs = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': botUa } });
     assert.equal(rs.status, 403, `blocks bot UA on /session: ${botUa}`);
   }
@@ -210,7 +268,6 @@ try {
   assert.equal((await f('/proxy/ext/search?q=dracula')).status, 401, 'proxy requires bearer token');
   assert.equal((await f('/session', { method: 'POST', headers: { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' } })).status, 403, 'rejects cross-origin session');
   assert.equal((await f('/proxy/ext/search', { headers: { origin: 'http://evil.test' } })).status, 403, 'rejects bad origin');
-  const BROWSER_UA = 'Mozilla/5.0 TestBrowser/1.0';
   const sRes = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA } });
   assert.equal(sRes.status, 200, 'issues same-origin session');
   const { token, mode } = await sRes.json();
@@ -238,7 +295,7 @@ try {
   if (errRes.status === 500) assert.equal(await errRes.text(), 'internal error', 'hides internal error details');
 
   // Verify public host allowlist, reverse-proxy client IP resolution, & 429 rate limiting
-  const PROD_PORT = 47400;
+  const PROD_PORT = await getFreePort();
   prodBridge = spawn(process.execPath, [path.join(rootDir, 'bridge.mjs')], {
     env: {
       ...process.env,
@@ -280,11 +337,50 @@ try {
   const evilPort = await rawHttp(PROD_PORT, '/en', 'GET', { host: 'ide.example.com:"><x', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.14' });
   assert.ok(!evilPort.body.includes('"><x'), 'Host port is not echoed into HTML');
 
+  // Public tool subdomains derived from WEBIDE_PUBLIC_HOSTS + Caddy /tls-ask check
+  const prodSshSub = await rawHttp(PROD_PORT, '/', 'GET', { host: 'ssh.ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.15', 'x-forwarded-proto': 'https' });
+  assert.equal(prodSshSub.status, 200, 'serves ssh.ide.example.com tool subdomain');
+  assert.ok(prodSshSub.body.includes('<meta name="webide-tool" content="ssh">'), 'injects webide-tool=ssh');
+  assert.ok(prodSshSub.body.includes('<meta name="webide-tool-base" content="ide.example.com">'), 'injects derived tool base');
+  assert.ok(prodSshSub.body.includes('"url":"https://ssh.ide.example.com/"'), 'tool subdomain JSON-LD uses forwarded https origin');
+  const prodDocSub = await rawHttp(PROD_PORT, '/', 'GET', { host: 'wordview.ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.16', 'x-forwarded-proto': 'https' });
+  assert.equal(prodDocSub.status, 200, 'serves wordview.ide.example.com tool subdomain');
+  assert.ok(prodDocSub.body.includes('<meta name="webide-tool" content="wordview">'), 'injects webide-tool=wordview');
+  const prodBadSub = await rawHttp(PROD_PORT, '/', 'GET', { host: 'evil.ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.17' });
+  assert.equal(prodBadSub.status, 403, 'rejects unknown public tool subdomain');
+  const tlsOk = await rawHttp(PROD_PORT, '/tls-ask?domain=ssh.ide.example.com', 'GET', { host: 'webide:47321', 'user-agent': 'Caddy/2' });
+  assert.equal(tlsOk.status, 200, '/tls-ask allows valid tool subdomain from private/loopback caller');
+  const tlsDeny = await rawHttp(PROD_PORT, '/tls-ask?domain=evil.ide.example.com', 'GET', { host: 'webide:47321', 'user-agent': 'Caddy/2' });
+  assert.equal(tlsDeny.status, 403, '/tls-ask denies unknown subdomain');
+
+  // Explicit WEBIDE_TOOL_DOMAIN override
+  const TOOL_DOM_PORT = await getFreePort();
+  const toolDomBridge = spawn(process.execPath, [path.join(rootDir, 'bridge.mjs')], {
+    env: {
+      ...process.env,
+      HOME: home,
+      WEBIDE_PORT: TOOL_DOM_PORT,
+      WEBIDE_PUBLIC_HOSTS: 'ide.example.com',
+      WEBIDE_TOOL_DOMAIN: 'tools.example.com',
+    },
+    stdio: 'pipe',
+  });
+  try {
+    await waitReady(`http://127.0.0.1:${TOOL_DOM_PORT}`);
+    const tdOk = await rawHttp(TOOL_DOM_PORT, '/', 'GET', { host: 'json.tools.example.com', 'user-agent': BROWSER_UA });
+    assert.equal(tdOk.status, 200, 'explicit WEBIDE_TOOL_DOMAIN serves json.tools.example.com');
+    assert.ok(tdOk.body.includes('<meta name="webide-tool-base" content="tools.example.com">'), 'injects explicit tool base domain');
+    assert.equal((await rawHttp(TOOL_DOM_PORT, '/', 'GET', { host: 'evil.tools.example.com', 'user-agent': BROWSER_UA })).status, 403, 'rejects unknown subdomain on explicit WEBIDE_TOOL_DOMAIN');
+    assert.equal((await rawHttp(TOOL_DOM_PORT, '/', 'GET', { host: 'json.ide.example.com', 'user-agent': BROWSER_UA })).status, 403, 'explicit WEBIDE_TOOL_DOMAIN overrides derived PUBLIC_HOSTS tool domain');
+  } finally {
+    toolDomBridge.kill();
+  }
+
   // Step 3 integration: the companion is a separate user-run process (the bridge above
   // still executes nothing). Verify pairing-token auth, root-confined fs, exec, git and
   // the WebSocket terminal end to end.
   const compRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'webide-comp-')));
-  const COMP_PORT = 47431, CB = `http://127.0.0.1:${COMP_PORT}`, CT = 'test-pairing-token';
+  const COMP_PORT = await getFreePort(), CB = `http://127.0.0.1:${COMP_PORT}`, CT = 'test-pairing-token';
   companionProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_PORT), '--token', CT], { stdio: 'inherit' });
   try {
     await waitReady(CB);
@@ -341,7 +437,7 @@ try {
   }
 
   // Companion with --enable-sys-tools enabled (Tier B tools)
-  const COMP_SYS_PORT = 47432, CSB = `http://127.0.0.1:${COMP_SYS_PORT}`;
+  const COMP_SYS_PORT = await getFreePort(), CSB = `http://127.0.0.1:${COMP_SYS_PORT}`;
   const sysCompProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_SYS_PORT), '--token', CT, '--enable-sys-tools'], { stdio: 'inherit' });
   try {
     await waitReady(CSB);
@@ -399,7 +495,7 @@ try {
   }
 
   // Companion with --enable-ssh ONLY (without --enable-sys-tools)
-  const COMP_SSH_PORT = 47433, CSHB = `http://127.0.0.1:${COMP_SSH_PORT}`;
+  const COMP_SSH_PORT = await getFreePort(), CSHB = `http://127.0.0.1:${COMP_SSH_PORT}`;
   const sshOnlyProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_SSH_PORT), '--token', CT, '--enable-ssh'], { stdio: 'inherit' });
   try {
     await waitReady(CSHB);
@@ -413,6 +509,9 @@ try {
     assert.equal(pnaPre.headers.get('access-control-allow-origin'), 'https://webcoder.example', 'companion allows https origin when --origins unset');
     const badOrig = await fetch(CSHB + '/health', { headers: { origin: 'http://evil.example.com' } });
     assert.equal(badOrig.status, 403, 'companion rejects non-loopback plain http origin');
+    const subOrig = await fetch(CSHB + '/health', { headers: { origin: 'http://ssh.localhost:47321' } });
+    assert.equal(subOrig.status, 200, 'companion allows *.localhost loopback tool subdomain origin');
+    assert.equal(subOrig.headers.get('access-control-allow-origin'), 'http://ssh.localhost:47321', 'companion echoes allowed *.localhost origin');
     const h = await (await fetch(CSHB + '/health')).json();
     assert.equal(h.ssh, true, 'companion --enable-ssh reports ssh: true');
     assert.equal(h.sysTools, false, 'companion --enable-ssh keeps sysTools: false');

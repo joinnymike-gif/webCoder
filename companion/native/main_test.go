@@ -38,7 +38,7 @@ func TestTokenAndOriginGuards(t *testing.T) {
 	if tokenOK("", "abc123") || tokenOK("abc124", "abc123") || tokenOK("abc", "abc123") {
 		t.Fatal("expected mismatched or empty token to fail")
 	}
-	if !originOK("", nil) || !originOK("http://127.0.0.1:47321", nil) || !originOK("https://localhost:8443", nil) {
+	if !originOK("", nil) || !originOK("http://127.0.0.1:47321", nil) || !originOK("https://localhost:8443", nil) || !originOK("http://ssh.localhost:47321", nil) {
 		t.Fatal("expected loopback origins to pass")
 	}
 	if originOK("http://evil.example.com", nil) {

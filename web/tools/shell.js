@@ -151,7 +151,8 @@
     const b = el('button', 'tb-nav-item' + (t.id === activeId ? ' on' : ''));
     b.type = 'button';
     b.dataset.toolId = t.id;
-    b.title = zh ? `${t.zh} — ${t.descZh}` : `${t.en} — ${t.descEn}`;
+    const subHost = TB.getToolHost?.(t) || '';
+    b.title = (zh ? `${t.zh} — ${t.descZh}` : `${t.en} — ${t.descEn}`) + (subHost ? ` (${subHost})` : '');
     b.append(el('span', 'tb-nav-ic', t.icon), el('span', 'tb-nav-lbl', zh ? t.zh : t.en));
     if (openSet.has(t.id)) b.append(el('span', 'tb-nav-dot'));
     if (t.tier === 'B') b.append(el('span', 'tb-nav-tag', zh ? '本机' : 'Sys'));
@@ -210,6 +211,21 @@
 
     const edActions = el('div', 'tb-row');
     const btns = [];
+    const subHost = TB.getToolHost?.(tool) || '';
+    const subUrl = TB.getToolUrl?.(tool) || '';
+    if (subUrl) {
+      const subLink = el('a', 'tb-btn sec sm tb-sub-link', `🌐 ${subHost}`);
+      subLink.href = subUrl;
+      subLink.target = '_blank';
+      subLink.rel = 'noopener';
+      subLink.title = zh ? `在新标签页打开独立子域名 ${subUrl}` : `Open dedicated subdomain ${subUrl}`;
+      const copySubBtn = el('button', 'tb-btn sec sm', '📋');
+      copySubBtn.type = 'button';
+      copySubBtn.title = zh ? '复制子域名链接' : 'Copy subdomain URL';
+      copySubBtn.setAttribute('aria-label', copySubBtn.title);
+      copySubBtn.onclick = () => copyText(subUrl, zh ? '已复制子域名链接' : 'Subdomain URL copied');
+      btns.push(subLink, copySubBtn);
+    }
     if (tool.tier === 'B') {
       const comp = host?.getComp?.();
       const ready = tool.id === 'ssh' ? !!(comp && (comp.ssh || comp.sysTools)) : !!(comp && comp.sysTools);

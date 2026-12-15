@@ -77,7 +77,7 @@ func originOK(origin string, extra []string) bool {
 		return false
 	}
 	h := strings.ToLower(u.Hostname())
-	if (h == "127.0.0.1" || h == "localhost" || h == "::1") && (u.Scheme == "http" || u.Scheme == "https") {
+	if (h == "127.0.0.1" || h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "::1") && (u.Scheme == "http" || u.Scheme == "https") {
 		return true
 	}
 	// Allow HTTPS WebIDE origins when --origins is not passed (e.g. double-clicking the .exe);
