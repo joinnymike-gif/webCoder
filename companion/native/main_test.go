@@ -55,6 +55,18 @@ func TestTokenAndOriginGuards(t *testing.T) {
 	if !originOK("https://ide.example.com/", []string{"https://ide.example.com"}) {
 		t.Fatal("expected allowlisted extra origin (even with trailing slash) to pass")
 	}
+	if !originOK("https://sysmon.mywebide.com", []string{"https://mywebide.com"}) {
+		t.Fatal("expected subdomain origin to pass when parent origin is allowlisted")
+	}
+	if !originOK("https://ssh.mywebide.com", []string{"https://*.mywebide.com"}) {
+		t.Fatal("expected wildcard subdomain origin to pass")
+	}
+	if originOK("https://evilmywebide.com", []string{"https://mywebide.com"}) {
+		t.Fatal("expected lookalike domain not to pass")
+	}
+	if originOK("http://sysmon.mywebide.com", []string{"https://mywebide.com"}) {
+		t.Fatal("expected scheme mismatch not to pass")
+	}
 }
 
 func TestExpandHomeAndSSHConfig(t *testing.T) {

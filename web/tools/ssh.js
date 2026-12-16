@@ -1153,7 +1153,21 @@
       wrap.append(pnaCard);
     }
 
+    const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent || '');
+    if (isSafari && location.protocol === 'https:') {
+      const safCard = el('div', 'tb-card');
+      safCard.style.borderColor = 'var(--warn, #e5a93c)';
+      const safMsg = el('div', 'tb-lbl', zh
+        ? 'macOS Safari 会将 HTTPS 网页访问本机 http://127.0.0.1 / http://localhost 视作混合内容拦截（报错 "Load failed"）。推荐：① 改用 Chrome / Edge / Firefox 打开本页面；② 在本机终端执行 npx webcoder 后访问 http://127.0.0.1:47321/；③ 或为 Companion 配置本地受信任证书（--tls-cert / --tls-key）。'
+        : 'macOS Safari blocks HTTPS pages from fetching local http://127.0.0.1 / http://localhost ("Load failed" Mixed Content). Use Chrome/Edge/Firefox, run `npx webcoder` locally at http://127.0.0.1:47321/, or pass --tls-cert / --tls-key to Companion.');
+      safMsg.style.whiteSpace = 'normal';
+      safMsg.style.lineHeight = '1.5';
+      safCard.append(el('div', 'tb-head-title', zh ? '⚠ Safari 下连接本机 http://127.0.0.1 受限' : '⚠ Safari Mixed-Content Limit on HTTPS'), safMsg);
+      wrap.append(safCard);
+    }
+
     // Auto-probe localhost:47399 so if user already ran the script, pairing is 1-click
+    let detectedBase = 'http://127.0.0.1:47399';
     const probeCard = el('div', 'tb-card');
     probeCard.hidden = true;
     const probeTitle = el('div', 'tb-head-title', zh ? '● 检测到本机 SSH 桥接服务已运行' : '● Local SSH Bridge Detected');
@@ -1166,17 +1180,21 @@
     probeCard.append(probeTitle, probeRow);
 
     async function probeLocal() {
-      try {
-        const h = await (await fetch('http://127.0.0.1:47399/health')).json();
-        if (h?.ok && (h.ssh || h.sysTools)) {
-          probeCard.hidden = false;
-          probeTitle.textContent = zh
-            ? `● 检测到本机桥接 (${h.native ? 'Native' : 'Node'} · 127.0.0.1:47399)`
-            : `● Local Bridge Ready (${h.native ? 'Native' : 'Node'} · 127.0.0.1:47399)`;
-        }
-      } catch {}
+      for (const cand of ['http://127.0.0.1:47399', 'http://localhost:47399']) {
+        try {
+          const h = await (await fetch(cand + '/health')).json();
+          if (h?.ok && (h.ssh || h.sysTools)) {
+            detectedBase = cand;
+            probeCard.hidden = false;
+            probeTitle.textContent = zh
+              ? `● 检测到本机桥接 (${h.native ? 'Native' : 'Node'} · ${cand.replace(/^https?:\/\//, '')})`
+              : `● Local Bridge Ready (${h.native ? 'Native' : 'Node'} · ${cand.replace(/^https?:\/\//, '')})`;
+            return;
+          }
+        } catch {}
+      }
     }
-    const pairDetected = () => ctx.host?.compConnectWith?.('http://127.0.0.1:47399', probeTok.value);
+    const pairDetected = () => ctx.host?.compConnectWith?.(detectedBase, probeTok.value);
     probeBtn.onclick = pairDetected;
     probeTok.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairDetected(); } };
 

@@ -95,7 +95,21 @@
       wrap.append(pnaCard);
     }
 
+    const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent || '');
+    if (isSafari && location.protocol === 'https:') {
+      const safCard = el('div', 'tb-card');
+      safCard.style.borderColor = 'var(--warn, #e5a93c)';
+      const safMsg = el('div', 'tb-lbl', zh
+        ? 'macOS Safari 会将 HTTPS 网页访问本机 http://127.0.0.1 / http://localhost 视作混合内容拦截（报错 "Load failed"）。推荐：① 改用 Chrome / Edge / Firefox 打开本页面；② 在本机终端执行 npx webcoder 后访问 http://127.0.0.1:47321/；③ 或为 Companion 配置本地受信任证书（--tls-cert / --tls-key）。'
+        : 'macOS Safari blocks HTTPS pages from fetching local http://127.0.0.1 / http://localhost ("Load failed" Mixed Content). Use Chrome/Edge/Firefox, run `npx webcoder` locally at http://127.0.0.1:47321/, or pass --tls-cert / --tls-key to Companion.');
+      safMsg.style.whiteSpace = 'normal';
+      safMsg.style.lineHeight = '1.5';
+      safCard.append(el('div', 'tb-head-title', zh ? '⚠ Safari 下连接本机 http://127.0.0.1 受限' : '⚠ Safari Mixed-Content Limit on HTTPS'), safMsg);
+      wrap.append(safCard);
+    }
+
     // Auto-probe localhost:47399 so if user already launched the companion/binary, pairing is 1-click
+    let detectedBase = 'http://127.0.0.1:47399';
     const probeCard = el('div', 'tb-card');
     probeCard.hidden = true;
     const probeTitle = el('div', 'tb-head-title', zh ? '● 检测到本机系统运维桥接已运行' : '● Local System Companion Detected');
@@ -115,34 +129,40 @@
       const res = await host?.compConnectWith?.(baseUrl, tok);
       if (res?.ok) open(tid, { reload: true });
     };
-    const pairDetected = () => connectWithReload('http://127.0.0.1:47399', probeTok.value);
+    const pairDetected = () => connectWithReload(detectedBase, probeTok.value);
     probeBtn.onclick = pairDetected;
     probeTok.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pairDetected(); } };
 
     async function probeLocal() {
-      try {
-        const h = await (await fetch('http://127.0.0.1:47399/health')).json();
-        if (h?.ok && h.sysTools) {
-          probeCard.hidden = false;
-          probeCard.style.borderColor = '#34d39955';
-          probeTitle.textContent = zh
-            ? `● 检测到本机系统运维桥接 (${h.native ? 'Native' : 'Node'} · 127.0.0.1:47399)`
-            : `● Local System Companion Ready (${h.native ? 'Native' : 'Node'} · 127.0.0.1:47399)`;
-          probeNote.hidden = true;
-          probeRow.hidden = false;
-        } else if (h?.ok && !h.sysTools) {
-          probeCard.hidden = false;
-          probeCard.style.borderColor = 'var(--warn, #e5a93c)';
-          probeTitle.textContent = zh
-            ? `⚠ 检测到 127.0.0.1:47399 仅开启了 SSH 模式 (${h.native ? 'Native' : 'Node'})`
-            : `⚠ Companion on 127.0.0.1:47399 is running in SSH-only mode`;
-          probeNote.hidden = false;
-          probeNote.textContent = zh
-            ? '当前进程未开启 --enable-sys-tools。请先按 Ctrl+C 停止旧进程，再运行下方命令重启。'
-            : 'Current instance lacks --enable-sys-tools. Stop it with Ctrl+C and run the smart launch command below.';
-          probeRow.hidden = true;
-        }
-      } catch {}
+      for (const cand of ['http://127.0.0.1:47399', 'http://localhost:47399']) {
+        try {
+          const h = await (await fetch(cand + '/health')).json();
+          if (h?.ok && h.sysTools) {
+            detectedBase = cand;
+            probeCard.hidden = false;
+            probeCard.style.borderColor = '#34d39955';
+            probeTitle.textContent = zh
+              ? `● 检测到本机系统运维桥接 (${h.native ? 'Native' : 'Node'} · ${cand.replace(/^https?:\/\//, '')})`
+              : `● Local System Companion Ready (${h.native ? 'Native' : 'Node'} · ${cand.replace(/^https?:\/\//, '')})`;
+            probeNote.hidden = true;
+            probeRow.hidden = false;
+            return;
+          } else if (h?.ok && !h.sysTools) {
+            detectedBase = cand;
+            probeCard.hidden = false;
+            probeCard.style.borderColor = 'var(--warn, #e5a93c)';
+            probeTitle.textContent = zh
+              ? `⚠ 检测到 ${cand.replace(/^https?:\/\//, '')} 仅开启了 SSH 模式 (${h.native ? 'Native' : 'Node'})`
+              : `⚠ Companion on ${cand.replace(/^https?:\/\//, '')} is running in SSH-only mode`;
+            probeNote.hidden = false;
+            probeNote.textContent = zh
+              ? '当前进程未开启 --enable-sys-tools。请直接运行下方命令（会自动替换旧进程并开启系统工具）。'
+              : 'Current instance lacks --enable-sys-tools. Run the smart launch command below (auto-replaces the old instance).';
+            probeRow.hidden = true;
+            return;
+          }
+        } catch {}
+      }
     }
 
     const smartCmdFor = (mode) => (mode === 'win'

@@ -55,7 +55,7 @@ assert.ok(extHostJs.includes('__webideExtDefine'), 'extension factory hook lives
 const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
 const companionFile = path.join(rootDir, 'companion', 'companion.mjs');
 assert.equal(spawnSync(process.execPath, ['--check', companionFile]).status, 0, 'companion parses');
-assert.ok(bridgeSrc.includes('ws://127.0.0.1:*') && bridgeSrc.includes('http://localhost:*'), 'app CSP connect-src allows loopback companion only');
+assert.ok(bridgeSrc.includes('ws://127.0.0.1:*') && bridgeSrc.includes('wss://127.0.0.1:*') && bridgeSrc.includes('wss://localhost:*') && bridgeSrc.includes('http://localhost:*'), 'app CSP connect-src allows loopback companion (ws/wss) only');
 assert.ok(bridgeSrc.includes("object-src 'self' blob:"), 'app CSP allows blob object-src for local PDF preview');
 assert.ok(!/connect-src[^;]*https:\/\/\*/.test(bridgeSrc), 'connect-src has no wildcard hosts');
 assert.ok(appJs.includes('webideCompToken') && appJs.includes("sessionStorage.getItem('webideCompToken')"), 'companion token kept in sessionStorage');
@@ -193,7 +193,7 @@ try {
 
   // Toolbox shell.js includes Node-free auto-probe and 5-platform manual download onboarding for sys tools
   const shellSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'shell.js'), 'utf8');
-  assert.ok(shellSrc.includes('/companion/install-sys/') && shellSrc.includes('webide-ssh-bridge-darwin-arm64') && shellSrc.includes('webide-ssh-bridge-linux-arm64') && shellSrc.includes('127.0.0.1:47399/health'), 'shell.js provides smart auto-detect + manual downloads for all sys tools');
+  assert.ok(shellSrc.includes('/companion/install-sys/') && shellSrc.includes('webide-ssh-bridge-darwin-arm64') && shellSrc.includes('webide-ssh-bridge-linux-arm64') && shellSrc.includes('127.0.0.1:47399') && shellSrc.includes('/health'), 'shell.js provides smart auto-detect + manual downloads for all sys tools');
   const compCliRes = await f('/companion/companion.mjs', { headers: { 'user-agent': 'curl/8.7.1' } });
   assert.equal(compCliRes.status, 200, 'curl user-agent can fetch /companion/companion.mjs');
   assert.notEqual((await f('/companion/../bridge.mjs')).status, 200, 'companion traversal outside companion/ is never served');
@@ -372,6 +372,9 @@ try {
   assert.equal(tlsOk.status, 200, '/tls-ask allows valid tool subdomain from private/loopback caller');
   const tlsDeny = await rawHttp(PROD_PORT, '/tls-ask?domain=evil.ide.example.com', 'GET', { host: 'webide:47321', 'user-agent': 'Caddy/2' });
   assert.equal(tlsDeny.status, 403, '/tls-ask denies unknown subdomain');
+  const subInst = await rawHttp(PROD_PORT, '/companion/install-sys/sysmon.sh', 'GET', { host: 'sysmon.ide.example.com', 'user-agent': 'curl/8.7.1', 'x-forwarded-proto': 'https' });
+  assert.equal(subInst.status, 200, 'serves tool-subdomain installer');
+  assert.ok(subInst.body.includes('ALLOW_ORIGIN="https://ide.example.com"') && subInst.body.includes('ORIGIN="https://sysmon.ide.example.com"'), 'installer sets ALLOW_ORIGIN to root domain and ORIGIN to current subdomain');
 
   // Explicit WEBIDE_TOOL_DOMAIN override
   const TOOL_DOM_PORT = await getFreePort();
@@ -572,6 +575,22 @@ try {
     assert.ok(pongRes.includes('"t":"pong"') && pongRes.includes('"ts":123'), 'WS /sys/ssh handles piggybacked ping frame and replies pong');
   } finally {
     sshOnlyProc.kill();
+  }
+
+  // Companion with --origins https://mywebide.com must allow all *.mywebide.com tool subdomains and reject lookalikes
+  const COMP_SUB_PORT = await getFreePort(), CSUB = `http://127.0.0.1:${COMP_SUB_PORT}`;
+  const subCompProc = spawn(process.execPath, [companionFile, '--root', compRoot, '--port', String(COMP_SUB_PORT), '--token', CT, '--enable-sys-tools', '--origins', 'https://mywebide.com'], { stdio: 'inherit' });
+  try {
+    await waitReady(CSUB);
+    const subOk = await fetch(CSUB + '/health', { headers: { origin: 'https://sysmon.mywebide.com' } });
+    assert.equal(subOk.status, 200, 'companion allows subdomain origin when apex origin is in --origins');
+    assert.equal(subOk.headers.get('access-control-allow-origin'), 'https://sysmon.mywebide.com', 'companion echoes allowed subdomain ACAO header');
+    const lookalike = await fetch(CSUB + '/health', { headers: { origin: 'https://evilmywebide.com' } });
+    assert.equal(lookalike.status, 403, 'companion rejects lookalike domain');
+    const schemeBad = await fetch(CSUB + '/health', { headers: { origin: 'http://sysmon.mywebide.com' } });
+    assert.equal(schemeBad.status, 403, 'companion rejects http:// scheme when https:// is allowlisted');
+  } finally {
+    subCompProc.kill();
     fs.rmSync(compRoot, { recursive: true, force: true });
   }
 

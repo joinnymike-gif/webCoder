@@ -68,16 +68,28 @@ func originOK(origin string, extra []string) bool {
 		return true
 	}
 	clean := strings.TrimRight(origin, "/")
-	for _, ex := range extra {
-		if strings.TrimRight(ex, "/") == clean {
-			return true
-		}
-	}
 	u, err := url.Parse(clean)
 	if err != nil {
 		return false
 	}
 	h := strings.ToLower(u.Hostname())
+	for _, ex := range extra {
+		exTrim := strings.TrimRight(strings.TrimSpace(ex), "/")
+		if exTrim == "" {
+			continue
+		}
+		if exTrim == clean {
+			return true
+		}
+		exU, exErr := url.Parse(strings.Replace(exTrim, "://*.", "://", 1))
+		if exErr != nil {
+			continue
+		}
+		exHost := strings.ToLower(exU.Hostname())
+		if u.Scheme == exU.Scheme && u.Port() == exU.Port() && (h == exHost || strings.HasSuffix(h, "."+exHost)) {
+			return true
+		}
+	}
 	if (h == "127.0.0.1" || h == "localhost" || strings.HasSuffix(h, ".localhost") || h == "::1") && (u.Scheme == "http" || u.Scheme == "https") {
 		return true
 	}
@@ -682,6 +694,33 @@ func newHandlerWithOpts(token string, extraOrigins []string, enableSysTools bool
 	return mux, sys
 }
 
+func companionPIDPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".webcoder", "companion.pid")
+}
+
+func writeCompanionPID() {
+	p := companionPIDPath()
+	if p == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	_ = os.WriteFile(p, []byte(strconv.Itoa(os.Getpid())), 0o644)
+}
+
+func removeCompanionPID() {
+	p := companionPIDPath()
+	if p == "" {
+		return
+	}
+	if b, err := os.ReadFile(p); err == nil && strings.TrimSpace(string(b)) == strconv.Itoa(os.Getpid()) {
+		_ = os.Remove(p)
+	}
+}
+
 func main() {
 	port := flag.Int("port", 47399, "loopback listen port")
 	tokenFlag := flag.String("token", "", "pairing token (random if empty)")
@@ -691,8 +730,17 @@ func main() {
 	enableSysFlag := flag.Bool("enable-sys-tools", false, "enable all 9 local system tools alongside SSH")
 	rootFlag := flag.String("root", "", "root directory for Disk Lens (default current working dir)")
 	toolFlag := flag.String("tool", "ssh", "tool ID to open on auto-pair")
+	tlsCertFlag := flag.String("tls-cert", "", "optional TLS certificate PEM path for local HTTPS")
+	tlsKeyFlag := flag.String("tls-key", "", "optional TLS private key PEM path for local HTTPS")
 	_ = flag.Bool("enable-ssh", true, "enable Web SSH (always enabled in native bridge)")
 	flag.Parse()
+
+	explicitPort := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			explicitPort = true
+		}
+	})
 
 	token := *tokenFlag
 	if token == "" {
@@ -709,22 +757,46 @@ func main() {
 		}
 	}
 
-	addr := fmt.Sprintf("127.0.0.1:%d", *port)
-	ln, err := net.Listen("tcp", addr)
+	var ln net.Listener
+	var err error
+	boundPort := *port
+	maxTry := boundPort
+	if !explicitPort {
+		maxTry = boundPort + 20
+	}
+	for p := boundPort; p <= maxTry; p++ {
+		addr := fmt.Sprintf("127.0.0.1:%d", p)
+		ln, err = net.Listen("tcp", addr)
+		if err == nil {
+			boundPort = p
+			break
+		}
+	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Failed to listen on %s: %v\n", addr, err)
+		fmt.Fprintf(os.Stderr, "Failed to listen on 127.0.0.1:%d: %v\n", *port, err)
 		os.Exit(1)
 	}
+
+	useTLS := *tlsCertFlag != "" && *tlsKeyFlag != ""
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+	}
+	baseURL := fmt.Sprintf("%s://127.0.0.1:%d", scheme, boundPort)
+
+	writeCompanionPID()
+	defer removeCompanionPID()
+
 	handler, sys := newHandlerWithOpts(token, extraOrigins, *enableSysFlag, *rootFlag)
 	srv := &http.Server{Handler: handler}
 
-	fmt.Printf("WebIDE native companion listening on http://%s\n", addr)
+	fmt.Printf("WebIDE native companion listening on %s\n", baseURL)
 	fmt.Printf("Pairing token: %s\n", token)
 	if *enableSysFlag {
 		fmt.Println("System tools : ENABLED (--enable-sys-tools)")
 	}
 	if *webideFlag != "" {
-		pairURL := strings.TrimRight(*webideFlag, "/") + "/#comp=" + url.QueryEscape("http://"+addr) + "~" + token + "~" + url.QueryEscape(pairTool)
+		pairURL := strings.TrimRight(*webideFlag, "/") + "/#comp=" + url.QueryEscape(baseURL) + "~" + token + "~" + url.QueryEscape(pairTool)
 		fmt.Printf("Auto-pair URL: %s\n", pairURL)
 		if *openFlag {
 			openBrowserURL(pairURL)
@@ -736,13 +808,20 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-sigCh
+		removeCompanionPID()
 		sys.cleanup()
 		_ = srv.Close()
 		os.Exit(0)
 	}()
 
-	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		fmt.Fprintf(os.Stderr, "Server error: %v\n", err)
+	var serveErr error
+	if useTLS {
+		serveErr = srv.ServeTLS(ln, *tlsCertFlag, *tlsKeyFlag)
+	} else {
+		serveErr = srv.Serve(ln)
+	}
+	if serveErr != nil && serveErr != http.ErrServerClosed {
+		fmt.Fprintf(os.Stderr, "Server error: %v\n", serveErr)
 		os.Exit(1)
 	}
 }

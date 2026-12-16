@@ -2069,7 +2069,7 @@ async function compFetch(pathname, opts = {}) {
 }
 const compApi = async (pathname, opts) => (await compFetch(pathname, opts)).json();
 async function compConnectWith(urlIn, tokenIn) {
-  const base = String(urlIn || '').trim().replace(/\/$/, '');
+  let base = String(urlIn || '').trim().replace(/\/$/, '');
   const tk = String(tokenIn || '').trim();
   if (!COMP_URL_RE.test(base)) {
     const msg = 'Companion URL must be a loopback address (127.0.0.1 or localhost).';
@@ -2080,7 +2080,21 @@ async function compConnectWith(urlIn, tokenIn) {
   const prev = comp;
   comp = { base, token: tk };
   try {
-    const health = await (await fetch(base + '/health')).json();
+    let healthRes;
+    try {
+      healthRes = await fetch(base + '/health');
+    } catch (netErr) {
+      const msg0 = netErr?.message || String(netErr);
+      if (/failed to fetch|networkerror|load failed/i.test(msg0) && /^http:\/\/127\.0\.0\.1:/i.test(base)) {
+        const altBase = base.replace(/^http:\/\/127\.0\.0\.1:/i, 'http://localhost:');
+        healthRes = await fetch(altBase + '/health');
+        base = altBase;
+        comp.base = base;
+      } else {
+        throw netErr;
+      }
+    }
+    const health = await healthRes.json();
     if (!health?.ok) throw new Error('Unexpected companion health response.');
     if (health.ssh || health.sysTools) await compApi('/sys/ssh/keys');
     else await compApi('/fs/list?path=');
@@ -2097,9 +2111,18 @@ async function compConnectWith(urlIn, tokenIn) {
     comp = prev;
     let msg = e.message || String(e);
     if (/failed to fetch|networkerror|load failed/i.test(msg)) {
-      msg += !window.isSecureContext
-        ? ' — Current page is not HTTPS/secure context; browsers block requests to 127.0.0.1 (Private Network Access). Open WebIDE over HTTPS or localhost.'
-        : ` — Ensure local Companion/Bridge is running at ${base} and allow local-network access if prompted by your browser.`;
+      const isSafari = /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent || '');
+      if (!window.isSecureContext) {
+        msg += ' — Current page is not HTTPS/secure context; browsers block requests to 127.0.0.1 (Private Network Access). Open WebIDE over HTTPS or localhost.';
+      } else if (isSafari && location.protocol === 'https:' && /^http:\/\//i.test(base)) {
+        msg += LANG === 'zh'
+          ? ' — macOS Safari 会拦截 HTTPS 页面请求本机 http://127.0.0.1（混合内容限制）。请改用 Chrome / Edge / Firefox，或本机运行 npx webcoder 从 http://127.0.0.1:47321/ 打开，或启动 Companion 时附加 --tls-cert / --tls-key。'
+          : ' — Safari blocks HTTPS pages from fetching local http://127.0.0.1 (Mixed Content). Use Chrome/Edge/Firefox, run `npx webcoder` locally at http://127.0.0.1:47321/, or pass --tls-cert / --tls-key to Companion.';
+      } else {
+        msg += LANG === 'zh'
+          ? ` — 请确认本机 Companion 正在 ${base} 运行且使用最新启动命令（避免旧进程未放行当前子域名），并在浏览器弹窗时允许访问本地网络。`
+          : ` — Ensure local Companion/Bridge is running at ${base} (re-run the latest launch command if an older instance is running) and allow local-network access if prompted by your browser.`;
+      }
     }
     toast(`Companion connection failed: ${msg}`, 'warn');
     return { ok: false, error: msg };

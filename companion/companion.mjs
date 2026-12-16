@@ -15,6 +15,7 @@
 // plain pipes otherwise (no job control / no interactive full-screen apps in
 // pipe mode, but shells, git and build tools work).
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,7 @@ import { StringDecoder } from 'node:string_decoder';
 const args = process.argv.slice(2);
 const opt = (name, dflt) => { const i = args.indexOf('--' + name); return i >= 0 && args[i + 1] ? args[i + 1] : dflt; };
 const ROOT = fs.realpathSync(path.resolve(opt('root', process.cwd())));
+const EXPLICIT_PORT = args.includes('--port');
 const PORT = Number(opt('port', '47399'));
 const TOKEN = opt('token', crypto.randomBytes(24).toString('hex'));
 const SHELL = opt('shell', process.platform === 'win32' ? 'cmd.exe' : (process.env.SHELL || '/bin/sh'));
@@ -36,6 +38,11 @@ const ENABLE_SSH = ENABLE_SYS_TOOLS || args.includes('--enable-ssh');
 const WEBIDE_URL = opt('webide', '');
 const AUTO_OPEN = args.includes('--open');
 const PAIR_TOOL = /^[a-z0-9-]+$/i.test(opt('tool', '')) ? opt('tool', '').toLowerCase() : 'ssh';
+const TLS_CERT = opt('tls-cert', '');
+const TLS_KEY = opt('tls-key', '');
+const USE_TLS = !!(TLS_CERT && TLS_KEY);
+const COMP_SCHEME = USE_TLS ? 'https' : 'http';
+const PID_FILE = path.join(os.homedir(), '.webcoder', 'companion.pid');
 const MAX_READ = 10 * 1024 * 1024, MAX_WRITE = 20 * 1024 * 1024, MAX_OUT = 4 * 1024 * 1024;
 
 if (!fs.statSync(ROOT).isDirectory()) { console.error(`--root is not a directory: ${ROOT}`); process.exit(1); }
@@ -52,6 +59,13 @@ const originOk = origin => {
   try {
     const u = new URL(clean);
     const h = u.hostname.toLowerCase();
+    for (const ex of EXTRA_ORIGINS) {
+      try {
+        const exU = new URL(ex.replace(/^([a-z]+:\/\/)\*\./i, '$1'));
+        const exHost = exU.hostname.toLowerCase();
+        if (u.protocol === exU.protocol && u.port === exU.port && (h === exHost || h.endsWith('.' + exHost))) return true;
+      } catch {}
+    }
     if ((h === '127.0.0.1' || h === 'localhost' || h.endsWith('.localhost') || h === '[::1]') && (u.protocol === 'http:' || u.protocol === 'https:')) return true;
     // Allow HTTPS WebIDE origins by default when --origins is not passed (e.g. direct/manual start);
     // all protected endpoints still require the 192-bit pairing token, while untrusted http:// origins stay blocked.
@@ -1043,7 +1057,7 @@ function cleanupSysLanShareOnly() {
   lanShare = null;
 }
 
-const server = http.createServer(async (req, res) => {
+const reqHandler = async (req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   const origin = req.headers.origin || '';
   if (!originOk(origin)) return sendJson(res, 403, { error: 'Origin not allowed.' });
@@ -1123,7 +1137,11 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     return sendJson(res, e.status || 500, { error: e.message || 'Companion error.' });
   }
-});
+};
+
+const server = USE_TLS
+  ? https.createServer({ cert: fs.readFileSync(TLS_CERT), key: fs.readFileSync(TLS_KEY) }, reqHandler)
+  : http.createServer(reqHandler);
 
 server.on('upgrade', (req, socket, head) => {
   const u = new URL(req.url, 'http://127.0.0.1');
@@ -1149,21 +1167,49 @@ function openBrowserUrl(url) {
   } catch {}
 }
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log('WebIDE companion listening on http://127.0.0.1:' + PORT);
-  console.log('Root folder : ' + ROOT);
-  console.log('Pairing token: ' + TOKEN);
-  if (ENABLE_SSH) console.log('Web SSH      : ENABLED' + (ENABLE_SYS_TOOLS ? ' (+ --enable-sys-tools)' : ' (--enable-ssh)'));
-  if (WEBIDE_URL) {
-    const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(`http://127.0.0.1:${PORT}`)}~${TOKEN}~${PAIR_TOOL}`;
-    console.log('Auto-pair URL: ' + pairUrl);
-    if (AUTO_OPEN) openBrowserUrl(pairUrl);
+function writePidFile() {
+  try {
+    fs.mkdirSync(path.dirname(PID_FILE), { recursive: true });
+    fs.writeFileSync(PID_FILE, String(process.pid));
+  } catch {}
+}
+function removePidFile() {
+  try {
+    if (fs.readFileSync(PID_FILE, 'utf8').trim() === String(process.pid)) fs.unlinkSync(PID_FILE);
+  } catch {}
+}
+
+let activePort = PORT;
+function startListening(p) {
+  activePort = p;
+  server.listen(p, '127.0.0.1', () => {
+    writePidFile();
+    const baseUrl = `${COMP_SCHEME}://127.0.0.1:${activePort}`;
+    console.log('WebIDE companion listening on ' + baseUrl);
+    console.log('Root folder : ' + ROOT);
+    console.log('Pairing token: ' + TOKEN);
+    if (ENABLE_SSH) console.log('Web SSH      : ENABLED' + (ENABLE_SYS_TOOLS ? ' (+ --enable-sys-tools)' : ' (--enable-ssh)'));
+    if (WEBIDE_URL) {
+      const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(baseUrl)}~${TOKEN}~${PAIR_TOOL}`;
+      console.log('Auto-pair URL: ' + pairUrl);
+      if (AUTO_OPEN) openBrowserUrl(pairUrl);
+    }
+    console.log('In WebIDE: Command Palette → "Companion: Connect…" → paste the URL and token.');
+    console.log('Stop with Ctrl+C. Nothing here is reachable from the network (loopback only).');
+  });
+}
+server.on('error', err => {
+  if (err?.code === 'EADDRINUSE' && !EXPLICIT_PORT && activePort < PORT + 20) {
+    startListening(activePort + 1);
+    return;
   }
-  console.log('In WebIDE: Command Palette → "Companion: Connect…" → paste the URL and token.');
-  console.log('Stop with Ctrl+C. Nothing here is reachable from the network (loopback only).');
+  console.error(err);
+  process.exit(1);
 });
+startListening(PORT);
 
 const shutdownComp = () => {
+  removePidFile();
   cleanupSysProcs();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();

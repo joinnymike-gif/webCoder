@@ -60,7 +60,7 @@ const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'sel
 // connect-src additionally allows loopback only (127.0.0.1 / localhost, any port) so the page
 // can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
 // stay on the user's own machine; this server still executes nothing.
-const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'";
+const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://127.0.0.1:* wss://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'";
 const pageCache = new Map(); // `${file}|${origin}|${toolId}|${toolBase}` -> { stamp, raw, gz }
 
 function loadToolRegistry() {
@@ -906,8 +906,10 @@ const server = http.createServer(async (req, res) => {
 
     if (compInst) {
       if (!enforceRate(res, `static:${ip}`, RL.pageMax, 60_000)) return;
+      const allowOrigin = buildMainOrigin(origin0, toolHit);
       const body = fs.readFileSync(path.join(ROOT, 'companion', compInst.fname), 'utf8')
         .replaceAll('%ORIGIN%', origin0)
+        .replaceAll('%ALLOW_ORIGIN%', allowOrigin)
         .replaceAll('%COMP_MODE%', compInst.mode)
         .replaceAll('%COMP_TOOL%', compInst.tool);
       return reply(res, 200, req.method === 'HEAD' ? '' : body, 'text/plain; charset=utf-8', { 'cache-control': 'no-cache' });
