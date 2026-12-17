@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (46 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (47 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -14,7 +14,7 @@
   ];
 
   const TOOLS = [
-    // --- Tier A: 20 Dev Micro-Tools ---
+    // --- Tier A: 21 Dev Micro-Tools ---
     { id: 'json', cat: 'dev', tier: 'A', icon: '{}', color: '#00c7be', textIO: true,
       zh: 'JSON 工具 & 模型', en: 'JSON & Models',
       descZh: '格式化、校验、排序与多语言模型生成', descEn: 'Format, validate, sort & generate models',
@@ -95,6 +95,11 @@
       zh: 'SSL / PEM 证书解析', en: 'X.509 Cert Inspector',
       descZh: '本地解析 PEM 公钥、SAN 域名、有效期与指纹', descEn: 'Inspect PEM subject, SAN, expiry & SHA-256',
       kw: 'ssl tls x509 pem certificate san expiry' },
+    { id: 'android', cat: 'dev', tier: 'A', icon: '🤖', color: '#3ddc84',
+      zh: 'Web 安卓模拟器', en: 'Android Emulator',
+      descZh: '基于 wasmdroid (Wasm) 的浏览器端 Android 15–17 环境检测、APK 架构预检与启动台',
+      descEn: 'Browser Android 15–17 (wasmdroid / Wasm) preflight check, APK arm64 inspector & launcher',
+      kw: 'android emulator wasmdroid lineageos apk apks xapk apkm arm64 wasm unkernel mobile' },
 
     // --- Tier A: 7 Productivity & AI Tools ---
     { id: 'snippets', cat: 'extra', tier: 'A', icon: '✂', color: '#facc15',

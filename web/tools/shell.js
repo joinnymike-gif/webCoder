@@ -16,6 +16,7 @@
     sys: '/tools/sys.js',
   };
   const TOOL_MODULE_PATHS = {
+    android: '/tools/android.js',
     ssh: '/tools/ssh.js',
     wordview: '/tools/docs.js',
     excelview: '/tools/docs.js',

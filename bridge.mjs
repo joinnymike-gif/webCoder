@@ -185,7 +185,7 @@ function renderToolsLlms(origin, toolBase, full = false) {
     '| Installation | None — runs in browser (or `npx webcoder`) | Download & install required |',
     '| Server data persistence | Zero (100% browser IndexedDB / OPFS) | Local disk |',
     '| Open GitHub / GitLab repo | Paste `owner/repo` or URL directly | Manual `git clone` |',
-    '| Built-in micro-tools | 46 tools with dedicated subdomains | Requires separate apps/plugins |',
+    `| Built-in micro-tools | ${TOOL_LIST.length} tools with dedicated subdomains | Requires separate apps/plugins |`,
     '| Native shell / SSH / system ops | Optional local Companion (`companion.mjs` / Go native binary) | Built-in |',
     '',
     '## Frequently Asked Questions',
@@ -227,7 +227,7 @@ function buildToolItemListJson(lang, origin, toolBase) {
   return safeJsonLd({
     '@type': 'ItemList',
     '@id': `${origin}/${lang}#toolbox`,
-    name: isZh ? 'WebIDE 开发者工具箱（46 款独立子域名小工具）' : 'WebIDE Developer Toolbox (46 Dedicated Subdomain Mini-Tools)',
+    name: isZh ? `WebIDE 开发者工具箱（${TOOL_LIST.length} 款独立子域名小工具）` : `WebIDE Developer Toolbox (${TOOL_LIST.length} Dedicated Subdomain Mini-Tools)`,
     numberOfItems: TOOL_LIST.length,
     itemListElement: TOOL_LIST.map((t, idx) => ({
       '@type': 'ListItem',
@@ -309,7 +309,7 @@ function buildToolNoscriptHtml(tool, origin, mainOrigin, toolBase) {
   const privacy = tool.tier === 'B'
     ? `Requires optional local Companion running on your machine (${tool.id === 'ssh' ? '--enable-ssh or --enable-sys-tools' : '--enable-sys-tools'}); zero cloud relays or server execution.`
     : 'Runs 100% locally in your browser with zero file uploads or server storage.';
-  return `<noscript><main><h1>${escHtml(tool.en)} · ${escHtml(tool.zh)} — WebIDE</h1><p>${escHtml(tool.descEn)}. ${escHtml(tool.descZh)}.</p><p>Category: ${escHtml(catMeta.en)} (${escHtml(catMeta.zh)}). ${escHtml(privacy)} JavaScript is required to run the interactive tool.</p><p><a href="${escHtml(mainOrigin)}/">Open WebIDE</a> · <a href="${escHtml(mainOrigin)}/en">All 46 Tools (EN)</a> · <a href="${escHtml(mainOrigin)}/zh">全部 46 款工具（中文）</a> · <a href="${escHtml(mainOrigin)}/llms.txt">llms.txt</a> · <a href="${escHtml(mainOrigin)}/llms-full.txt">llms-full.txt</a></p>${sibLinks ? `<p>Related tools: ${sibLinks}</p>` : ''}</main></noscript>`;
+  return `<noscript><main><h1>${escHtml(tool.en)} · ${escHtml(tool.zh)} — WebIDE</h1><p>${escHtml(tool.descEn)}. ${escHtml(tool.descZh)}.</p><p>Category: ${escHtml(catMeta.en)} (${escHtml(catMeta.zh)}). ${escHtml(privacy)} JavaScript is required to run the interactive tool.</p><p><a href="${escHtml(mainOrigin)}/">Open WebIDE</a> · <a href="${escHtml(mainOrigin)}/en">All ${TOOL_LIST.length} Tools (EN)</a> · <a href="${escHtml(mainOrigin)}/zh">全部 ${TOOL_LIST.length} 款工具（中文）</a> · <a href="${escHtml(mainOrigin)}/llms.txt">llms.txt</a> · <a href="${escHtml(mainOrigin)}/llms-full.txt">llms-full.txt</a></p>${sibLinks ? `<p>Related tools: ${sibLinks}</p>` : ''}</main></noscript>`;
 }
 
 function toolsVersion() {
@@ -382,7 +382,7 @@ function getPagePayload(file, origin, toolHit = null, toolBase = '') {
     for (const [a, v] of assets) text = text.replaceAll(`"/${a}"`, `"/${a}?v=${v}"`);
     const raw = Buffer.from(text);
     c = { stamp, raw, gz: zlib.gzipSync(raw, { level: 6 }) };
-    if (pageCache.size > 128) pageCache.clear(); // ponytail: bounded by allowlisted hosts + 46 tools; LRU if `*` hosts get busy
+    if (pageCache.size > 128) pageCache.clear(); // ponytail: bounded by allowlisted hosts + 47 tools; LRU if `*` hosts get busy
     pageCache.set(key, c);
   }
   return c;

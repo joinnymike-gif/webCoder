@@ -23,7 +23,7 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'sys.js', 'ssh.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
@@ -31,7 +31,8 @@ for (const tf of toolJsFiles) {
   assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(src), `no eval/new Function in web/tools/${tf}`);
 }
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 46, 'toolbox manifest registers all 46 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 47, 'toolbox manifest registers all 47 Tier A + B tools');
+assert.ok(/id:\s*'android',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers android tool under dev');
 assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
 for (const docId of ['wordview', 'excelview', 'pptview', 'pdfview']) {
   assert.ok(new RegExp(`id:\\s*'${docId}',\\s*cat:\\s*'media'`).test(manifestSrc), `toolbox manifest registers ${docId} under media`);
@@ -225,6 +226,12 @@ try {
   assert.ok(jsonSitemap.body.includes(`<loc>http://json.localhost:${PORT}/</loc>`), 'tool subdomain sitemap lists its own root');
   const jsonSess = await rawHttp(PORT, '/session', 'POST', { host: `json.localhost:${PORT}`, origin: `http://json.localhost:${PORT}`, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA });
   assert.equal(jsonSess.status, 200, 'issues session on tool subdomain origin');
+  const androidJsRes = await f('/tools/android.js');
+  assert.equal(androidJsRes.status, 200, 'serves /tools/android.js');
+  const androidSubRes = await rawHttp(PORT, '/', 'GET', { host: `android.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(androidSubRes.status, 200, 'serves android.localhost tool subdomain');
+  assert.ok(androidSubRes.body.includes('<meta name="webide-tool" content="android">'), 'injects webide-tool=android');
+  assert.ok(androidSubRes.body.includes('<title>Android Emulator'), 'sets tool-specific title on android subdomain');
   const evilSubRes = await rawHttp(PORT, '/', 'GET', { host: `evil.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(evilSubRes.status, 403, 'rejects unknown tool subdomain on localhost');
 
@@ -238,7 +245,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (46 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (47 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -250,7 +257,7 @@ try {
   const llmsTxtBody = await (await f('/llms.txt')).text();
   assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
   const llmsFullBody = await (await f('/llms-full.txt')).text();
-  for (const sub of ['json', 'wordview', 'ssh', 'updater']) {
+  for (const sub of ['json', 'android', 'wordview', 'ssh', 'updater']) {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
@@ -262,7 +269,7 @@ try {
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 46, `${pth} has 46-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 47, `${pth} has 47-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy
