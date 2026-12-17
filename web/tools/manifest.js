@@ -97,8 +97,8 @@
       kw: 'ssl tls x509 pem certificate san expiry' },
     { id: 'android', cat: 'dev', tier: 'A', icon: '🤖', color: '#3ddc84',
       zh: 'Web 安卓模拟器', en: 'Android Emulator',
-      descZh: '基于 wasmdroid (Wasm) 的浏览器端 Android 15–17 环境检测、APK 架构预检与启动台',
-      descEn: 'Browser Android 15–17 (wasmdroid / Wasm) preflight check, APK arm64 inspector & launcher',
+      descZh: '当前页直接运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网与 APK arm64 预检）',
+      descEn: 'In-tab Android 17 emulator (wasmdroid Wasm + OPFS + built-in Wisp network & APK arm64 inspector)',
       kw: 'android emulator wasmdroid lineageos apk apks xapk apkm arm64 wasm unkernel mobile' },
 
     // --- Tier A: 7 Productivity & AI Tools ---

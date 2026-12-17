@@ -23,7 +23,7 @@
     pptview: '/tools/docs.js',
     pdfview: '/tools/docs.js',
   };
-  const FULL_HEIGHT_TOOLS = new Set(['ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
+  const FULL_HEIGHT_TOOLS = new Set(['android', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
 
   function isZh() {
     return (host?.getLang?.() || 'en') === 'zh';

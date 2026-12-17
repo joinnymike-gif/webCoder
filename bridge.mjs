@@ -8,6 +8,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import {
+  WASMDROID_RELEASE_TAG,
+  createWasmdroidHandler,
+  isWasmdroidStaticPath,
+  resolveWasmdroidStreamAsset,
+  acceptWisp,
+} from './wasmdroid.mjs';
 
 const PORT = +(process.env.WEBIDE_PORT || process.env.PORT || 47321);
 const HOST = process.env.WEBIDE_HOST || '127.0.0.1';
@@ -26,6 +33,13 @@ const TRUST_PROXY = /^(1|true|yes)$/i.test(process.env.WEBIDE_TRUST_PROXY || '')
 const ALLOW_BOTS = /^(1|true|yes)$/i.test(process.env.WEBIDE_ALLOW_BOTS || '');
 // Set on staging/private deployments to keep the old "Disallow: /" + noindex behaviour.
 const NOINDEX = /^(1|true|yes)$/i.test(process.env.WEBIDE_NOINDEX || '');
+const WASMDROID_BASE_URL = String(process.env.WEBIDE_WASMDROID_BASE_URL || '').trim();
+const WASMDROID_WISP_ENABLED = PUBLIC_HOSTS.size === 0 || /^(1|true|yes)$/i.test(process.env.WEBIDE_ANDROID_WISP || '');
+const WASMDROID_WISP_ALL_PORTS = PUBLIC_HOSTS.size === 0 || /^(1|true|yes)$/i.test(process.env.WEBIDE_ANDROID_WISP_ALL_PORTS || '');
+const wasmdroid = createWasmdroidHandler({
+  baseUrl: WASMDROID_BASE_URL || undefined,
+  verifyPageSha256: !WASMDROID_BASE_URL,
+});
 
 const envPosInt = (name, def) => {
   const n = Number(process.env[name]);
@@ -830,7 +844,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/robots.txt' && req.method === 'GET') {
       const body = NOINDEX
         ? 'User-agent: *\nDisallow: /\n'
-        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\n\nSitemap: ${origin0}/sitemap.xml\n`;
+        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\nDisallow: /android-vm/\nDisallow: /files/\nDisallow: /lineage/\n\nSitemap: ${origin0}/sitemap.xml\n`;
       return reply(res, 200, body, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
     }
 
@@ -862,9 +876,42 @@ const server = http.createServer(async (req, res) => {
       const useGz = req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
       return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? payload.gz : payload.raw, STATIC_MIME[path.extname(abs).toLowerCase()], {
         'cache-control': cacheCtl, etag: payload.etag,
+        'cross-origin-resource-policy': 'same-origin',
+        ...(p === '/ext-host.html' && { 'cross-origin-embedder-policy': 'credentialless', 'x-frame-options': 'SAMEORIGIN' }),
         'content-security-policy': p === '/ext-host.html' ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'" : APP_CSP,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
+    }
+
+    if (p === '/android-vm/status' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return reply(
+        res,
+        200,
+        req.method === 'HEAD' ? '' : JSON.stringify({
+          ok: true,
+          tag: WASMDROID_RELEASE_TAG,
+          wispEnabled: WASMDROID_WISP_ENABLED,
+          wispPath: '/android-vm/wisp/',
+        }),
+        'application/json; charset=utf-8',
+        { 'cross-origin-resource-policy': 'same-origin', 'x-wasmdroid': '1' },
+      );
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && isWasmdroidStaticPath(p)) {
+      if (!enforceRate(res, `static:${ip}`, envPosInt('WEBIDE_RL_STATIC', 3000), 60_000)) return;
+      await wasmdroid.serveStatic(req, res, p);
+      return;
+    }
+
+    if ((req.method === 'GET' || req.method === 'HEAD') && resolveWasmdroidStreamAsset(p)) {
+      const sfs = req.headers['sec-fetch-site'];
+      if (sfs !== 'same-origin' && !wasmdroid.hasValidCookie(req)) {
+        return reply(res, 403, 'forbidden');
+      }
+      if (!enforceRate(res, `android:${ip}`, envPosInt('WEBIDE_RL_ANDROID', 600), 60_000)) return;
+      await wasmdroid.streamAsset(req, res, p);
+      return;
     }
 
     if (p === '/sitemap.xml' && req.method === 'GET' && !NOINDEX) {
@@ -892,6 +939,11 @@ const server = http.createServer(async (req, res) => {
         ...indexHdr,
         'cache-control': p === '/' ? 'no-cache' : 'public, max-age=3600',
         'content-security-policy': p === '/' ? APP_CSP : LANDING_CSP,
+        ...(p === '/' && {
+          'cross-origin-opener-policy': 'same-origin',
+          'cross-origin-embedder-policy': 'credentialless',
+          'cross-origin-resource-policy': 'same-origin',
+        }),
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }
@@ -926,7 +978,12 @@ const server = http.createServer(async (req, res) => {
           if (!origins.has(new URL(req.headers.referer).origin)) return reply(res, 403, 'forbidden');
         } catch { return reply(res, 403, 'forbidden'); }
       }
-      return json(res, 200, { token: newToken(ip, ua), mode: 'browser-only' });
+      return json(
+        res,
+        200,
+        { ok: true, token: newToken(ip, ua), mode: 'browser-only' },
+        { 'x-wasmdroid': '1', 'set-cookie': wasmdroid.issueCookie(origin0.startsWith('https:')) },
+      );
     }
 
     // All proxy calls require bearer session token bound to client IP/UA + same-origin check
@@ -986,6 +1043,37 @@ const server = http.createServer(async (req, res) => {
     if (e instanceof HttpErr) return reply(res, e.code, e.message);
     console.error(e); // keep internals (upstream hosts, stack details) out of client responses
     return reply(res, 500, 'internal error');
+  }
+});
+
+server.on('upgrade', (req, socket, head) => {
+  try {
+    const rawHost = String(req.headers.host || '');
+    const hostName = rawHost.split(':')[0];
+    if (!isAllowedHost(hostName)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    const u = new URL(req.url || '/', `http://${rawHost || `${HOST}:${PORT}`}`);
+    if (u.pathname !== '/android-vm/wisp' && u.pathname !== '/android-vm/wisp/') {
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    const origin = req.headers.origin;
+    if (!origin || !allowedOrigins(rawHost).has(origin)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    if (!WASMDROID_WISP_ENABLED) {
+      socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    acceptWisp(req, socket, head, {
+      allowedPorts: WASMDROID_WISP_ALL_PORTS ? null : new Set([53, 80, 443, 853, 8080, 8443]),
+      maxStreams: 64,
+    });
+  } catch {
+    socket.destroy();
   }
 });
 

@@ -169,7 +169,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 测试假数据生成 | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | 姓名/邮箱/手机号/合规身份证与 Luhn 卡号（JSON/CSV） | — |
 | JSONPath 查询 | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | 交互式 `$.store..price` 路径提取与过滤 | 双向读写 |
 | SSL / PEM 证书解析 | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | 本地解析 PEM 公钥、SAN 域名、有效期与 SHA-256 指纹 | 双向读写 |
-| Web 安卓模拟器 | `android` | [android.mywebide.com](https://android.mywebide.com/) | 基于 wasmdroid (Wasm) 的浏览器端 Android 15–17 环境预检、`.apk`/`.apks`/`.xapk`/`.apkm` arm64 架构检查与启动台 | — |
+| Web 安卓模拟器 | `android` | [android.mywebide.com](https://android.mywebide.com/) | 当前页直接运行 Android 17（基于 wasmdroid Wasm 内核 + OPFS + 内置 Wisp 网络代理 + 本地 `.apk`/`.apks`/`.xapk`/`.apkm` arm64 预检） | — |
 
 #### 效率与 AI（7 款 · 纯前端本地运行）
 
@@ -399,7 +399,7 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Mock Data | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | Names, emails, phones, valid CN IDs & Luhn cards (JSON/CSV) | — |
 | JSONPath Query | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | Interactive `$.store..price` path extraction & filtering | Read / Write |
 | X.509 Cert Inspector | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | Local PEM inspection for subject, SAN, expiry & SHA-256 fingerprint | Read / Write |
-| Android Emulator | `android` | [android.mywebide.com](https://android.mywebide.com/) | Browser Android 15–17 (wasmdroid / Wasm) preflight check, local `.apk`/`.apks`/`.xapk`/`.apkm` arm64 inspector & launcher | — |
+| Android Emulator | `android` | [android.mywebide.com](https://android.mywebide.com/) | Run Android 17 directly in-tab via wasmdroid Wasm + OPFS + built-in Wisp relay & local `.apk`/`.apks`/`.xapk`/`.apkm` arm64 inspector | — |
 
 #### Productivity & AI (7 · Browser-Local)
 

@@ -54,7 +54,9 @@ assert.ok(extHostJs.includes('__webideExtDefine'), 'extension factory hook lives
 // the server. It must parse, bind loopback in the page's CSP only, and the pairing token
 // is sessionStorage-only in the page.
 const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
+const wasmdroidFile = path.join(rootDir, 'wasmdroid.mjs');
 const companionFile = path.join(rootDir, 'companion', 'companion.mjs');
+assert.equal(spawnSync(process.execPath, ['--check', wasmdroidFile]).status, 0, 'wasmdroid parses');
 assert.equal(spawnSync(process.execPath, ['--check', companionFile]).status, 0, 'companion parses');
 assert.ok(bridgeSrc.includes('ws://127.0.0.1:*') && bridgeSrc.includes('wss://127.0.0.1:*') && bridgeSrc.includes('wss://localhost:*') && bridgeSrc.includes('http://localhost:*'), 'app CSP connect-src allows loopback companion (ws/wss) only');
 assert.ok(bridgeSrc.includes("object-src 'self' blob:"), 'app CSP allows blob object-src for local PDF preview');
@@ -291,13 +293,23 @@ try {
   }
   assert.equal((await f('/health', { headers: { 'user-agent': 'curl/8.7.1' } })).status, 200, '/health stays reachable for monitors');
 
-  // Session, token UA binding, & CORS/CSRF guards
+  // Session, token UA binding, & CORS/CSRF guards + COOP/COEP + wasmdroid session cookie
+  const rootRes = await f('/');
+  assert.equal(rootRes.headers.get('cross-origin-opener-policy'), 'same-origin', '/ sends COOP same-origin');
+  assert.equal(rootRes.headers.get('cross-origin-embedder-policy'), 'credentialless', '/ sends COEP credentialless');
+  const extCoepRes = await f('/ext-host.html');
+  assert.equal(extCoepRes.headers.get('cross-origin-embedder-policy'), 'credentialless', '/ext-host.html sends COEP credentialless');
+  assert.equal(extCoepRes.headers.get('cross-origin-resource-policy'), 'same-origin', '/ext-host.html sends CORP same-origin');
   assert.equal((await f('/proxy/ext/search?q=dracula')).status, 401, 'proxy requires bearer token');
   assert.equal((await f('/session', { method: 'POST', headers: { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' } })).status, 403, 'rejects cross-origin session');
   assert.equal((await f('/proxy/ext/search', { headers: { origin: 'http://evil.test' } })).status, 403, 'rejects bad origin');
   const sRes = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA } });
   assert.equal(sRes.status, 200, 'issues same-origin session');
-  const { token, mode } = await sRes.json();
+  assert.equal(sRes.headers.get('x-wasmdroid'), '1', '/session returns x-wasmdroid header');
+  const setCookie = sRes.headers.get('set-cookie') || '';
+  assert.ok(setCookie.startsWith('wd='), '/session sets wd session cookie');
+  const { ok: sessOk, token, mode } = await sRes.json();
+  assert.equal(sessOk, true);
   assert.equal(mode, 'browser-only');
   const H = { authorization: 'Bearer ' + token, 'user-agent': BROWSER_UA };
 
@@ -621,6 +633,138 @@ try {
   } finally {
     runCli(['stop']);
     fs.rmSync(cliHome, { recursive: true, force: true });
+  }
+
+  // Embedded wasmdroid static unpack, streaming Range proxy, hotlink guard & Wisp SSRF filter
+  const { isPublicAddress } = await import('../wasmdroid.mjs');
+  for (const priv of ['127.0.0.1', '10.0.0.1', '172.16.0.5', '192.168.1.1', '169.254.169.254', '100.64.0.1', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1']) {
+    assert.equal(isPublicAddress(priv), false, `blocks non-public IP ${priv}`);
+  }
+  for (const pub of ['1.1.1.1', '8.8.8.8', '93.184.216.34', '2606:4700:4700::1111']) {
+    assert.equal(isPublicAddress(pub), true, `allows public IP ${pub}`);
+  }
+
+  function makeStoreZip(files) {
+    const locals = [], centrals = [];
+    let offset = 0;
+    for (const [name, content] of Object.entries(files)) {
+      const nb = Buffer.from(name, 'utf8');
+      const data = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0);
+      lh.writeUInt16LE(20, 4);
+      lh.writeUInt32LE(data.length, 18);
+      lh.writeUInt32LE(data.length, 22);
+      lh.writeUInt16LE(nb.length, 26);
+      locals.push(lh, nb, data);
+
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0);
+      ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+      ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24);
+      ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(offset, 42);
+      centrals.push(ch, nb);
+      offset += 30 + nb.length + data.length;
+    }
+    const cdBuf = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(Object.keys(files).length, 8);
+    eocd.writeUInt16LE(Object.keys(files).length, 10);
+    eocd.writeUInt32LE(cdBuf.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, cdBuf, eocd]);
+  }
+
+  const mockZip = makeStoreZip({
+    'index.html': '<!doctype html><title>mock wasmdroid</title><script type="module" src="/assets/app.js"></script>',
+    'assets/app.js': 'console.log("wasmdroid");',
+    '_android/unkernel.wasm': Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+    'lineage/v6/1080/set.json': '{"format":"unkernel-android-snapshot-set 2"}',
+  });
+  const mockErofs = Buffer.from('0123456789ABCDEFGHIGKLMNOPQRSTUVWXYZ');
+  const mockReleaseSrv = http.createServer((req, res) => {
+    const p = req.url?.split('?')[0];
+    if (p === '/wasmdroid-page.zip') {
+      res.writeHead(200, { 'content-type': 'application/zip', 'content-length': String(mockZip.length) });
+      res.end(req.method === 'HEAD' ? undefined : mockZip);
+      return;
+    }
+    if (p === '/android-25b3694716302df8.erofs') {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range || ''));
+      if (m) {
+        const start = Number(m[1]);
+        const end = m[2] ? Math.min(Number(m[2]), mockErofs.length - 1) : mockErofs.length - 1;
+        const slice = mockErofs.subarray(start, end + 1);
+        res.writeHead(206, {
+          'content-type': 'application/octet-stream',
+          'accept-ranges': 'bytes',
+          'content-range': `bytes ${start}-${end}/${mockErofs.length}`,
+          'content-length': String(slice.length),
+        });
+        res.end(req.method === 'HEAD' ? undefined : slice);
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'accept-ranges': 'bytes', 'content-length': String(mockErofs.length) });
+      res.end(req.method === 'HEAD' ? undefined : mockErofs);
+      return;
+    }
+    res.writeHead(404).end('missing');
+  });
+  await new Promise(resolve => mockReleaseSrv.listen(0, '127.0.0.1', resolve));
+  const MOCK_REL_PORT = mockReleaseSrv.address().port;
+  const WD_PORT = await getFreePort();
+  const wdBridge = spawn(process.execPath, [path.join(rootDir, 'bridge.mjs')], {
+    env: { ...process.env, HOME: home, WEBIDE_PORT: WD_PORT, WEBIDE_WASMDROID_BASE_URL: `http://127.0.0.1:${MOCK_REL_PORT}/` },
+    stdio: 'pipe',
+  });
+  try {
+    await waitReady(`http://127.0.0.1:${WD_PORT}`);
+    const wdf = (pth, o = {}) => fetch(`http://127.0.0.1:${WD_PORT}${pth}`, { ...o, headers: { 'user-agent': BROWSER_UA, ...(o.headers || {}) } });
+    const stRes = await wdf('/android-vm/status');
+    assert.equal(stRes.status, 200, '/android-vm/status returns 200');
+    const stJson = await stRes.json();
+    assert.equal(stJson.ok, true);
+    assert.equal(stJson.wispEnabled, true, 'local bridge enables Wisp relay by default');
+
+    const vmIdx = await wdf('/android-vm/');
+    assert.equal(vmIdx.status, 200, 'serves unpacked /android-vm/ index.html');
+    assert.equal(vmIdx.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(vmIdx.headers.get('cross-origin-embedder-policy'), 'require-corp');
+    assert.equal(vmIdx.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.equal(vmIdx.headers.get('x-frame-options'), 'SAMEORIGIN');
+    assert.ok((vmIdx.headers.get('content-security-policy') || '').includes("'wasm-unsafe-eval'"), '/android-vm/ allows wasm-unsafe-eval');
+    assert.ok((await vmIdx.text()).includes('mock wasmdroid'));
+
+    const vmWasm = await wdf('/_android/unkernel.wasm');
+    assert.equal(vmWasm.status, 200, 'serves unpacked /_android/unkernel.wasm');
+    assert.equal(vmWasm.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.equal(vmWasm.headers.get('x-wasmdroid'), '1');
+
+    const vmJs = await wdf('/assets/app.js');
+    assert.equal(vmJs.status, 200, 'serves unpacked /assets/app.js');
+    const vmJson = await wdf('/lineage/v6/1080/set.json');
+    assert.equal(vmJson.status, 200, 'serves unpacked /lineage/v6/1080/set.json');
+
+    const hotlink = await wdf('/files/distros/android-25b3694716302df8.erofs', { headers: { 'sec-fetch-site': 'cross-site' } });
+    assert.equal(hotlink.status, 403, 'blocks cross-site image hotlink without wd cookie');
+
+    const wdSess = await wdf('/session', { method: 'POST', headers: { origin: `http://127.0.0.1:${WD_PORT}`, 'sec-fetch-site': 'same-origin' } });
+    const wdCookie = (wdSess.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(wdCookie.startsWith('wd='), 'session issues wd cookie');
+
+    const headImg = await wdf('/files/distros/android-25b3694716302df8.erofs', { method: 'HEAD', headers: { cookie: wdCookie } });
+    assert.equal(headImg.status, 200, 'HEAD image with wd cookie returns 200');
+    assert.equal(headImg.headers.get('accept-ranges'), 'bytes');
+    assert.equal(headImg.headers.get('content-length'), String(mockErofs.length));
+
+    const rangeImg = await wdf('/files/distros/android-25b3694716302df8.erofs', { headers: { 'sec-fetch-site': 'same-origin', range: 'bytes=0-15' } });
+    assert.equal(rangeImg.status, 206, 'Range request streams 206 Partial Content');
+    assert.equal(rangeImg.headers.get('content-range'), `bytes 0-15/${mockErofs.length}`);
+    assert.equal(await rangeImg.text(), '0123456789ABCDEF');
+  } finally {
+    wdBridge.kill();
+    mockReleaseSrv.close();
   }
 
   // Verify ZERO files/folders were created on the server (stateless host)
