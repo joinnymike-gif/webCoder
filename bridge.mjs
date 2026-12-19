@@ -10,6 +10,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {
   WASMDROID_RELEASE_TAG,
+  WASMDROID_MAX_MEMORY_MIB,
   createWasmdroidHandler,
   isWasmdroidStaticPath,
   resolveWasmdroidStreamAsset,
@@ -890,6 +891,7 @@ const server = http.createServer(async (req, res) => {
         req.method === 'HEAD' ? '' : JSON.stringify({
           ok: true,
           tag: WASMDROID_RELEASE_TAG,
+          maxMemoryMiB: WASMDROID_MAX_MEMORY_MIB,
           wispEnabled: WASMDROID_WISP_ENABLED,
           wispPath: '/android-vm/wisp/',
         }),

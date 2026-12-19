@@ -4,6 +4,8 @@
 
   const M = (window.WebIDEToolModules = window.WebIDEToolModules || {});
   const WISP_STORAGE_KEY = 'webide.toolbox.android.wisp.v1';
+  const MEM_STORAGE_KEY = 'webide.toolbox.android.mem.v1';
+  const MEM_ALLOWED = new Set(['4096', '3072', '2048']);
   const MAX_CD_BYTES = 32 * 1024 * 1024;
   const ZIP_TD = new TextDecoder('utf-8', { fatal: false });
 
@@ -168,14 +170,35 @@
     // ---------- Top Compact Toolbar ----------
     const bar = el('div', 'tb-row');
     bar.style.flex = 'none';
-    const vmBadge = badge('ok', 'Android 17 · LineageOS 24 (Wasm)');
+    const vmBadge = badge('ok', zh ? 'Android 17 · LineageOS 24 (上限 4 GB)' : 'Android 17 · LineageOS 24 (Max 4 GB)');
     const netBadge = badge('', zh ? '网络检测中…' : 'Checking network…');
+    const memSel = el('select', 'tb-sel');
+    memSel.style.width = 'auto';
+    memSel.style.height = '24px';
+    memSel.style.fontSize = '11px';
+    memSel.style.padding = '0 8px';
+    memSel.title = zh ? '选择模拟器分配内存（4 GB / 3 GB 为冷启动，2 GB 为 2.6s 预置快照）' : 'Select guest RAM (4 GB / 3 GB fresh boot, 2 GB 2.6s pre-built snapshot)';
+    let savedMem = '4096';
+    try {
+      const m = localStorage.getItem(MEM_STORAGE_KEY) || '';
+      if (MEM_ALLOWED.has(m)) savedMem = m;
+    } catch {}
+    for (const [val, lbl] of [
+      ['4096', zh ? '4 GB 内存 (冷启动 · 上限)' : '4 GB RAM (fresh boot)'],
+      ['3072', zh ? '3 GB 内存 (冷启动)' : '3 GB RAM (fresh boot)'],
+      ['2048', zh ? '2 GB 内存 (2.6s 预置快照)' : '2 GB RAM (2.6s snapshot)'],
+    ]) {
+      const o = el('option', '', lbl);
+      o.value = val;
+      o.selected = val === savedMem;
+      memSel.append(o);
+    }
     const apkBtn = el('button', 'tb-btn sec sm', zh ? '📦 APK 预检' : '📦 APK Check');
     const wispBtn = el('button', 'tb-btn sec sm', zh ? '🌐 Wisp 中继' : '🌐 Wisp Relay');
     const reloadBtn = el('button', 'tb-btn sec sm', zh ? '↻ 重载' : '↻ Reload');
     const fsBtn = el('button', 'tb-btn sec sm', zh ? '⛶ 全屏' : '⛶ Fullscreen');
     apkBtn.type = wispBtn.type = reloadBtn.type = fsBtn.type = 'button';
-    bar.append(vmBadge, netBadge, el('span', 'sp'), apkBtn, wispBtn, reloadBtn, fsBtn);
+    bar.append(vmBadge, netBadge, el('span', 'sp'), memSel, apkBtn, wispBtn, reloadBtn, fsBtn);
 
     // ---------- Collapsible APK arm64 Inspector Drawer ----------
     const apkDrawer = el('div', 'tb-card');
@@ -314,14 +337,22 @@
     function mountEmulator() {
       const wispParam = effectiveWispParam();
       syncNetBadge(wispParam);
+      const mem = MEM_ALLOWED.has(memSel.value) ? Number(memSel.value) : 4096;
+      const freshQs = mem > 2048 ? 'fresh=1&' : '';
 
-      const url = `/android-vm/?dark=1&wisp=${encodeURIComponent(wispParam)}`;
+      const url = `/android-vm/?${freshQs}mem=${mem}&dark=1&wisp=${encodeURIComponent(wispParam)}`;
       const overlay = el('div', '');
       overlay.style.cssText = 'position:absolute;inset:0;display:grid;place-content:center;gap:10px;padding:24px;text-align:center;background:#07070d;z-index:2;';
-      const oTitle = el('div', 'tb-head-title', zh ? '正在当前页面加载 Android 17 (wasmdroid Wasm) 运行时…' : 'Loading Android 17 (wasmdroid Wasm) runtime inside this tab…');
+      const oTitle = el('div', 'tb-head-title', zh
+        ? `正在当前页面加载 Android 17 (${Math.round(mem / 1024)} GB 内存 · wasmdroid Wasm)…`
+        : `Loading Android 17 (${Math.round(mem / 1024)} GB RAM · wasmdroid Wasm) inside this tab…`);
       const oSub = el('div', 'tb-lbl', zh
-        ? '首次打开服务端将从 GitHub Releases 流式拉取约 15 MB 网页内核包（之后缓存在内存与浏览器 OPFS 中）；进入后点击 Start 即可使用，支持直接拖拽 arm64 .apk 安装。'
-        : 'On first open, the stateless host fetches the 15 MB Wasm page bundle cleanly in memory and streams system snapshots to browser OPFS; press Start inside Android once loaded.');
+        ? (mem > 2048
+          ? `当前为 ${Math.round(mem / 1024)} GB 内存冷启动模式（首次约 45–60 秒；进入后在系统内 Save my phone 保存到 OPFS 下次可秒开；如需立即体验预置快照，可在右上角切回 2 GB）。`
+          : '首次打开服务端将从 GitHub Releases 流式拉取约 15 MB 网页内核包（之后缓存在内存与浏览器 OPFS 中）；进入后点击 Start 即可使用，支持直接拖拽 arm64 .apk 安装。')
+        : (mem > 2048
+          ? `${Math.round(mem / 1024)} GB RAM uses fresh cold boot (~45–60s first time; save your phone to OPFS for fast resume later, or pick 2 GB above for the 2.6s pre-built snapshot).`
+          : 'On first open, the stateless host fetches the 15 MB Wasm page bundle cleanly in memory and streams system snapshots to browser OPFS; press Start inside Android once loaded.'));
       oSub.style.whiteSpace = 'normal';
       oSub.style.maxWidth = '560px';
       oSub.style.justifyContent = 'center';
@@ -392,6 +423,10 @@
       wispInp.value = '';
       try { localStorage.removeItem(WISP_STORAGE_KEY); } catch {}
       wispDrawer.hidden = true;
+      mountEmulator();
+    };
+    memSel.onchange = () => {
+      try { localStorage.setItem(MEM_STORAGE_KEY, memSel.value); } catch {}
       mountEmulator();
     };
     reloadBtn.onclick = () => mountEmulator();

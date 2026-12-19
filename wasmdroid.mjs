@@ -7,6 +7,7 @@ import { Readable } from 'node:stream';
 import zlib from 'node:zlib';
 
 export const WASMDROID_RELEASE_TAG = 'v0.0.1';
+export const WASMDROID_MAX_MEMORY_MIB = 4096;
 export const WASMDROID_DEFAULT_BASE = 'https://github.com/Aditya1404Sal/wasmdroid/releases/download/v0.0.1/';
 const WASMDROID_PAGE_ZIP = 'wasmdroid-page.zip';
 const WASMDROID_PAGE_SHA256 = '6daa8e78ab22555c44db313e0c12d55e1583e4ff0b9abcc0e6a0c3dc9d743460';
@@ -33,7 +34,8 @@ export const WASMDROID_ISOLATION_HEADERS = {
   'x-wasmdroid': '1',
 };
 
-const ASSET_PREFIX_REV = '/android-vm/r2/assets/';
+const ASSET_PREFIX_REV = '/android-vm/r3/assets/';
+const ASSET_PREFIX_PREV = '/android-vm/r2/assets/';
 const REWRITE_ASSET_PREFIX_FILES = new Set([
   'index.html',
   'assets/android-DA4Iv_QD.js',
@@ -41,6 +43,23 @@ const REWRITE_ASSET_PREFIX_FILES = new Set([
   'assets/web-worker-entry-CBnDyned.js',
   'assets/android-BLpEzfOT.css',
 ]);
+
+function patchWasmdroidMemory(zipName, text) {
+  if (zipName === 'assets/android-DA4Iv_QD.js') {
+    return text
+      .replace('lo=4*1024**3,uo=2048,fo=16*1024**3', 'lo=4*1024**3,uo=4096,fo=16*1024**3')
+      .replace('n.memoryMiB>2048&&t(', 'n.memoryMiB>4096&&t(')
+      .replace('function os(e,t=uo){return e.memoryMiB===t?null:', 'function os(e,t=uo){return e.memoryMiB<=t?null:')
+      .replace('ix=uo,', 'ix=(()=>{let m=Number(zb.get(`mem`));return Number.isInteger(m)&&m>=512&&m<=4096?m:uo})(),');
+  }
+  if (zipName === 'assets/_virtual_unkernel-kernel-W84GjTRc.js') {
+    return text
+      .replace('var Ev=Object.freeze([1024,512,384,256,192,128,96,64]);', 'var Ev=Object.freeze([3840,3584,3072,2048,1024,512,384,256,192,128,96,64]);')
+      .replace('t<=4||n?512:2048', 't<=4||n?512:4096')
+      .replace('{mib:2048,why:`auto`}', '{mib:4096,why:`auto`}');
+  }
+  return text;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -78,6 +97,7 @@ export function isWasmdroidStaticPath(pathname) {
   if (pathname === '/android-vm' || pathname === '/android-vm/' || pathname === '/android-vm/index.html') return true;
   if (pathname === '/licenses.md') return true;
   if (pathname.startsWith(ASSET_PREFIX_REV) && !pathname.includes('..')) return true;
+  if (pathname.startsWith(ASSET_PREFIX_PREV) && !pathname.includes('..')) return true;
   if (pathname.startsWith('/assets/') && !pathname.includes('..')) return true;
   if (pathname.startsWith('/_android/') && !pathname.includes('..')) return true;
   if (/^\/lineage\/v6\/(?:[a-z0-9_-]+\/){0,2}[a-z0-9_-]+\.json$/.test(pathname)) return true;
@@ -87,6 +107,7 @@ export function isWasmdroidStaticPath(pathname) {
 function zipNameForPath(pathname) {
   if (pathname === '/android-vm' || pathname === '/android-vm/' || pathname === '/android-vm/index.html') return 'index.html';
   if (pathname.startsWith(ASSET_PREFIX_REV)) return 'assets/' + pathname.slice(ASSET_PREFIX_REV.length);
+  if (pathname.startsWith(ASSET_PREFIX_PREV)) return 'assets/' + pathname.slice(ASSET_PREFIX_PREV.length);
   return pathname.startsWith('/') ? pathname.slice(1) : pathname;
 }
 
@@ -225,7 +246,8 @@ export function createWasmdroidHandler({ baseUrl = WASMDROID_DEFAULT_BASE, verif
     let raw = meta.method === 8 ? zlib.inflateRawSync(slice) : meta.method === 0 ? Buffer.from(slice) : null;
     if (!raw) throw new Error(`Unsupported ZIP method ${meta.method} for ${zipName}`);
     if (REWRITE_ASSET_PREFIX_FILES.has(zipName)) {
-      raw = Buffer.from(raw.toString('utf8').replace(/(?<=["'`(])\/assets\//g, ASSET_PREFIX_REV), 'utf8');
+      const text = raw.toString('utf8').replace(/(?<=["'`(])\/assets\//g, ASSET_PREFIX_REV);
+      raw = Buffer.from(patchWasmdroidMemory(zipName, text), 'utf8');
     }
     const etag = '"' + crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 16) + '"';
     const ext = extname(zipName);

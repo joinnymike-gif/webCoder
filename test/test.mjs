@@ -683,6 +683,8 @@ try {
   const mockZip = makeStoreZip({
     'index.html': '<!doctype html><title>mock wasmdroid</title><script type="module" src="/assets/app.js"></script>',
     'assets/app.js': 'console.log("wasmdroid");',
+    'assets/android-DA4Iv_QD.js': 'var lo=4*1024**3,uo=2048,fo=16*1024**3;if(n.memoryMiB>2048&&t("x")){}function os(e,t=uo){return e.memoryMiB===t?null:1}var ix=uo,ax=1;',
+    'assets/_virtual_unkernel-kernel-W84GjTRc.js': 'var Ev=Object.freeze([1024,512,384,256,192,128,96,64]);function Ov(t,n){return t<=4||n?512:2048}var a={mib:2048,why:`auto`};',
     '_android/unkernel.wasm': Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
     'lineage/v6/1080/set.json': '{"format":"unkernel-android-snapshot-set 2"}',
   });
@@ -729,6 +731,7 @@ try {
     assert.equal(stRes.status, 200, '/android-vm/status returns 200');
     const stJson = await stRes.json();
     assert.equal(stJson.ok, true);
+    assert.equal(stJson.maxMemoryMiB, 4096, '/android-vm/status reports 4096 MiB max memory');
     assert.equal(stJson.wispEnabled, true, 'local bridge enables Wisp relay by default');
 
     const vmIdx = await wdf('/android-vm/');
@@ -738,7 +741,7 @@ try {
     assert.equal(vmIdx.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(vmIdx.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.ok((vmIdx.headers.get('content-security-policy') || '').includes("'wasm-unsafe-eval'"), '/android-vm/ allows wasm-unsafe-eval');
-    assert.ok((await vmIdx.text()).includes('/android-vm/r2/assets/app.js'), '/android-vm/ rewrites /assets/ to /android-vm/r2/assets/');
+    assert.ok((await vmIdx.text()).includes('/android-vm/r3/assets/app.js'), '/android-vm/ rewrites /assets/ to /android-vm/r3/assets/');
 
     const vmWasm = await wdf('/_android/unkernel.wasm');
     assert.equal(vmWasm.status, 200, 'serves unpacked /_android/unkernel.wasm');
@@ -747,11 +750,17 @@ try {
     assert.equal(vmWasm.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(vmWasm.headers.get('x-wasmdroid'), '1');
 
-    const vmRevJs = await wdf('/android-vm/r2/assets/app.js');
-    assert.equal(vmRevJs.status, 200, 'serves cache-busted /android-vm/r2/assets/app.js');
+    const vmRevJs = await wdf('/android-vm/r3/assets/app.js');
+    assert.equal(vmRevJs.status, 200, 'serves cache-busted /android-vm/r3/assets/app.js');
     assert.equal(vmRevJs.headers.get('cross-origin-opener-policy'), 'same-origin');
     assert.equal(vmRevJs.headers.get('cross-origin-embedder-policy'), 'require-corp');
     assert.equal(vmRevJs.headers.get('cross-origin-resource-policy'), 'same-origin');
+
+    const vmMainPatched = await (await wdf('/android-vm/r3/assets/android-DA4Iv_QD.js')).text();
+    assert.ok(vmMainPatched.includes('uo=4096') && vmMainPatched.includes('n.memoryMiB>4096') && vmMainPatched.includes('e.memoryMiB<=t') && vmMainPatched.includes('zb.get(`mem`)'), 'patches android-DA4Iv_QD.js to 4096 MiB ceiling + ?mem= selector');
+
+    const vmKernelPatched = await (await wdf('/android-vm/r3/assets/_virtual_unkernel-kernel-W84GjTRc.js')).text();
+    assert.ok(vmKernelPatched.includes('[3840,3584,3072,2048,1024') && vmKernelPatched.includes('t<=4||n?512:4096') && vmKernelPatched.includes('mib:4096'), 'patches kernel fallback ladder to 4096 MiB');
 
     const vmJs = await wdf('/assets/app.js');
     assert.equal(vmJs.status, 200, 'serves unpacked /assets/app.js');
