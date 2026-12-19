@@ -22,3 +22,17 @@ jobs:
           script_stop: true
           script: |
             bash /opt/webide/deploy.sh
+            COMPOSE_DIR=""
+            for d in /opt/webide /opt/webide/webCoder /opt/webide/repo /opt/webide/app; do
+              if [ -f "$d/docker-compose.yml" ]; then COMPOSE_DIR="$d"; break; fi
+            done
+            if [ -n "$COMPOSE_DIR" ]; then
+              cd "$COMPOSE_DIR"
+              docker compose up -d caddy
+              docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker compose restart caddy
+            else
+              CADDY_CID=$(docker ps --filter "ancestor=caddy:2-alpine" --format "{{.ID}}" | head -n 1)
+              if [ -n "$CADDY_CID" ]; then
+                docker exec "$CADDY_CID" caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker restart "$CADDY_CID"
+              fi
+            fi
