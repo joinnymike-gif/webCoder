@@ -12,7 +12,7 @@
 	}
 }
 
-*.{$WEBIDE_TOOL_DOMAIN:localhost} {
+https:// {
 	tls {
 		on_demand
 	}

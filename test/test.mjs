@@ -54,10 +54,8 @@ assert.ok(extHostJs.includes('__webideExtDefine'), 'extension factory hook lives
 // the server. It must parse, bind loopback in the page's CSP only, and the pairing token
 // is sessionStorage-only in the page.
 const caddySrc = fs.readFileSync(path.join(rootDir, 'Caddyfile'), 'utf8');
-const composeSrc = fs.readFileSync(path.join(rootDir, 'docker-compose.yml'), 'utf8');
 assert.ok(/^\s*ask\s+http:\/\/webide:47321\/tls-ask\s*$/m.test(caddySrc), 'Caddyfile enables on_demand_tls ask endpoint by default');
-assert.ok(/^\s*\*\.{\$WEBIDE_TOOL_DOMAIN:localhost}\s*\{/m.test(caddySrc), 'Caddyfile enables wildcard tool subdomain block by default');
-assert.ok(/^\s*WEBIDE_TOOL_DOMAIN:\s*\$\{WEBIDE_TOOL_DOMAIN:-\$\{WEBIDE_DOMAIN:-localhost\}\}\s*$/m.test(composeSrc), 'docker-compose passes WEBIDE_TOOL_DOMAIN to Caddy');
+assert.ok(/^https:\/\/\s*\{/m.test(caddySrc) && /^\s*on_demand\s*$/m.test(caddySrc), 'Caddyfile enables https:// on_demand catch-all for tool subdomains');
 
 const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
 const wasmdroidFile = path.join(rootDir, 'wasmdroid.mjs');
