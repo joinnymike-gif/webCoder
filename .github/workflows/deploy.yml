@@ -28,8 +28,13 @@ jobs:
             done
             if [ -n "$COMPOSE_DIR" ]; then
               cd "$COMPOSE_DIR"
-              docker compose up -d caddy
-              docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker compose restart caddy
+              # --force-recreate: the Caddyfile is a single-file bind mount, so a
+              # git pull that replaces the file leaves the running container on
+              # the old inode; `up -d` + `caddy reload` would keep serving the
+              # stale config (e.g. without on_demand_tls for tool subdomains).
+              docker compose up -d --force-recreate caddy
+              docker compose exec -T caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+              docker compose logs --tail=50 caddy || true
             else
               CADDY_CID=$(docker ps --filter "ancestor=caddy:2-alpine" --format "{{.ID}}" | head -n 1)
               if [ -n "$CADDY_CID" ]; then
