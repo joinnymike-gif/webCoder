@@ -76,7 +76,7 @@ docker compose up -d --build
 - `WEBIDE_PORT` / `PORT`：HTTP 服务监听端口，默认 `47321`。
 - `WEBIDE_HOST`：服务绑定地址，默认 `127.0.0.1`（容器部署设为 `0.0.0.0`）。
 - `WEBIDE_PUBLIC_HOSTS`：允许公网访问的域名白名单（逗号分隔，如 `ide.example.com,www.ide.example.com`）。
-- `WEBIDE_TOOL_DOMAIN`：可选的工具独立二级子域名基础域名（逗号分隔，如 `example.com` 或 `tools.example.com`）；不填时自动从 `WEBIDE_PUBLIC_HOSTS` 推导，本机始终内置支持 `*.localhost`。搭配泛域名 DNS（`*.example.com`）与 `Caddyfile` 中的 `on_demand_tls`（`ask http://webide:47321/tls-ask`）即可一键开启每款工具的独立 HTTPS 子域名直达入口。
+- `WEBIDE_TOOL_DOMAIN`：可选的工具独立二级子域名基础域名（逗号分隔，如 `example.com` 或 `tools.example.com`）；不填时自动从 `WEBIDE_PUBLIC_HOSTS` 推导（`docker-compose.yml` 中 Caddy 默认回退到 `WEBIDE_DOMAIN`），本机始终内置支持 `*.localhost`。`Caddyfile` 已默认启用泛域名 `on_demand_tls`（`ask http://webide:47321/tls-ask`），配置泛域名 DNS（`*.example.com`）后即可自动为全部工具子域名签发 HTTPS 证书。
 - `WEBIDE_TRUST_PROXY`：置于 Caddy/Nginx 后方时设为 `1`，从反向代理覆盖写入的 `X-Real-IP`（或 `X-Forwarded-For` 最后一跳）解析真实客户端 IP。不信任 `CF-Connecting-IP`（客户端可伪造）；前面再套 Cloudflare 时，请让反向代理只接受 Cloudflare IP 并用 `CF-Connecting-IP` 设置 `X-Real-IP`。
 - `WEBIDE_ORIGINS`：允许访问的额外来源列表（逗号分隔）。
 - `WEBIDE_RL_PAGE` / `WEBIDE_RL_SESSION` / `WEBIDE_RL_PROXY` / `WEBIDE_RL_DL` / `WEBIDE_RL_DL_MB` / `WEBIDE_ALLOW_BOTS`：按单 IP 调节限流阈值及爬虫放行开关（测试用）。
@@ -141,7 +141,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 ### 内置开发者工具箱（47 款小工具）
 
 - **快捷入口**：首页底部 **《开发者工具箱》** 默认展示最常使用的 Top 5 工具（初始为 `json`、`encoder`、`regex`、`timestamp`、`jwt`，按本地使用频次自动排序，点击 **全部** 可展开搜索与分类筛选）；也可通过左侧活动栏工具图标或命令面板 `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` 打开。
-- **独立二级子域名直达**：全部 47 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时配置泛域名解析并启用 [Caddyfile](Caddyfile) 中的 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）即可一键支持全部子域名 HTTPS。
+- **独立二级子域名直达**：全部 47 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时只需配置泛域名 DNS（`*.example.com`），[Caddyfile](Caddyfile) 已默认启用 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）为全部子域名提供 HTTPS。
 - **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 16 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
 - **隐私分层**：包含 **38 款纯前端本地工具**（所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）与 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具需 `--enable-sys-tools`）。
 
@@ -305,7 +305,7 @@ Built-in zero-password abuse protection:
 - `WEBIDE_PORT` / `PORT`: Listening port, default `47321`.
 - `WEBIDE_HOST`: Bind address, default `127.0.0.1` (set `0.0.0.0` in Docker/VPS).
 - `WEBIDE_PUBLIC_HOSTS`: Comma-separated allowed public domain hostnames (e.g. `ide.example.com`).
-- `WEBIDE_TOOL_DOMAIN`: Optional comma-separated base domain(s) for per-tool subdomains (`<toolId>.<domain>`, e.g. `example.com` or `tools.example.com`). When omitted, base domains are derived from `WEBIDE_PUBLIC_HOSTS`, and `*.localhost` is always enabled locally. Pair with wildcard DNS (`*.example.com`) and the commented `on_demand_tls` block (`ask http://webide:47321/tls-ask`) in [Caddyfile](Caddyfile) for automatic HTTPS certificates on every tool subdomain.
+- `WEBIDE_TOOL_DOMAIN`: Optional comma-separated base domain(s) for per-tool subdomains (`<toolId>.<domain>`, e.g. `example.com` or `tools.example.com`). When omitted, base domains are derived from `WEBIDE_PUBLIC_HOSTS` (and Caddy in `docker-compose.yml` defaults to `WEBIDE_DOMAIN`), with `*.localhost` always enabled locally. [Caddyfile](Caddyfile) enables wildcard `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default—just point wildcard DNS (`*.example.com`) at your server for automatic HTTPS on every tool subdomain.
 - `WEBIDE_TRUST_PROXY`: Set `1` behind Caddy/Nginx to read the client IP from `X-Real-IP` (or the last `X-Forwarded-For` hop) written by your reverse proxy. `CF-Connecting-IP` is never trusted (clients can spoof it); behind Cloudflare, have the proxy accept only Cloudflare IPs and set `X-Real-IP` from `CF-Connecting-IP`.
 - `WEBIDE_ORIGINS`: Comma-separated list of additional allowed CORS origins.
 - `WEBIDE_RL_PAGE` / `WEBIDE_RL_SESSION` / `WEBIDE_RL_PROXY` / `WEBIDE_RL_DL` / `WEBIDE_RL_DL_MB` / `WEBIDE_ALLOW_BOTS`: Per-IP rate-limit/bandwidth thresholds and optional bot bypass flag.
@@ -371,7 +371,7 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 ### Built-in Developer Toolbox (47 Mini-Tools)
 
 - **Entry Points**: The **Developer Toolbox** row on the Home screen surfaces your Top 5 most-used tools by default (initially `json`, `encoder`, `regex`, `timestamp`, `jwt`, re-sorted by local usage; click **All** to expand search and category filters). You can also open it from the Activity Bar icon or via `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` in the Command Palette.
-- **Dedicated Subdomain per Tool**: Every one of the 47 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters can configure wildcard DNS and uncomment `on_demand_tls` (`ask http://webide:47321/tls-ask`) in [Caddyfile](Caddyfile) for automatic HTTPS across all tool subdomains.
+- **Dedicated Subdomain per Tool**: Every one of the 47 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters only need wildcard DNS (`*.example.com`); [Caddyfile](Caddyfile) enables `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default for automatic HTTPS across all tool subdomains.
 - **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `ssh.js`, `sys.js`). The 16 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
 - **Privacy Tiers**: **38 pure browser-local tools** (all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads) and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools require `--enable-sys-tools`).
 

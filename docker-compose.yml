@@ -32,6 +32,7 @@ services:
       - "443:443"
     environment:
       WEBIDE_DOMAIN: ${WEBIDE_DOMAIN:-localhost}
+      WEBIDE_TOOL_DOMAIN: ${WEBIDE_TOOL_DOMAIN:-${WEBIDE_DOMAIN:-localhost}}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
