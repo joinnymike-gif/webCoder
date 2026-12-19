@@ -226,8 +226,8 @@
     wispDrawer.hidden = true;
     wispDrawer.style.flex = 'none';
     const wispTitle = el('div', 'tb-lbl', zh
-      ? '配置手机上网的 Wisp WebSocket 中继（留空自动使用 WebIDE 内置中继；填 0 表示离线；或填入本机私有中继 ws://127.0.0.1:6001/）'
-      : 'Configure Wisp WebSocket relay (leave empty for built-in WebIDE relay, 0 for offline, or ws://127.0.0.1:6001/ for private relay)');
+      ? '配置手机上网的 Wisp WebSocket 中继（留空默认保留虚拟网卡以秒开快照；公网未设 WEBIDE_ANDROID_WISP=1 时自动离线；填 0 将禁用网卡并强制冷启动；也可填私有中继 ws://127.0.0.1:6001/）'
+      : 'Configure Wisp WebSocket relay (leave empty to keep virtual NIC for snapshot boot — offline on public hosts unless WEBIDE_ANDROID_WISP=1; 0 disables NIC & forces cold boot; or ws://127.0.0.1:6001/)');
     wispTitle.style.whiteSpace = 'normal';
     const wispRow = el('div', 'tb-row');
     const wispInp = el('input', 'tb-inp tb-mono');
@@ -283,17 +283,21 @@
       const raw = (wispInp.value || customWisp || '').trim();
       if (raw === '0') return '0';
       const valid = isValidWispUrl(raw);
-      if (valid) return valid;
-      return serverStatus.wispEnabled ? builtInWisp : '0';
+      return valid || builtInWisp;
     }
 
     function syncNetBadge(param) {
       if (param === '0') {
         netBadge.className = 'tb-badge warn';
-        netBadge.textContent = zh ? '○ 离线模式 (可本地装 APK)' : '○ Offline (local APKs work)';
+        netBadge.textContent = zh ? '○ 已禁用网卡 (将跳过快照冷启动)' : '○ NIC disabled (cold boot)';
       } else if (param === builtInWisp) {
-        netBadge.className = 'tb-badge ok';
-        netBadge.textContent = zh ? '● 内置 Wisp 联网就绪' : '● Built-in Wisp Network';
+        if (serverStatus.wispEnabled) {
+          netBadge.className = 'tb-badge ok';
+          netBadge.textContent = zh ? '● 内置 Wisp 联网就绪' : '● Built-in Wisp Network';
+        } else {
+          netBadge.className = 'tb-badge warn';
+          netBadge.textContent = zh ? '○ 离线模式 (快照正常启动，可本地装 APK)' : '○ Offline (snapshot boots, local APKs work)';
+        }
       } else {
         netBadge.className = 'tb-badge ok';
         netBadge.textContent = zh ? '● 自定义 Wisp 中继' : '● Custom Wisp Relay';

@@ -33,6 +33,15 @@ export const WASMDROID_ISOLATION_HEADERS = {
   'x-wasmdroid': '1',
 };
 
+const ASSET_PREFIX_REV = '/android-vm/r2/assets/';
+const REWRITE_ASSET_PREFIX_FILES = new Set([
+  'index.html',
+  'assets/android-DA4Iv_QD.js',
+  'assets/_virtual_unkernel-kernel-W84GjTRc.js',
+  'assets/web-worker-entry-CBnDyned.js',
+  'assets/android-BLpEzfOT.css',
+]);
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -68,6 +77,7 @@ export function resolveWasmdroidStreamAsset(pathname) {
 export function isWasmdroidStaticPath(pathname) {
   if (pathname === '/android-vm' || pathname === '/android-vm/' || pathname === '/android-vm/index.html') return true;
   if (pathname === '/licenses.md') return true;
+  if (pathname.startsWith(ASSET_PREFIX_REV) && !pathname.includes('..')) return true;
   if (pathname.startsWith('/assets/') && !pathname.includes('..')) return true;
   if (pathname.startsWith('/_android/') && !pathname.includes('..')) return true;
   if (/^\/lineage\/v6\/(?:[a-z0-9_-]+\/){0,2}[a-z0-9_-]+\.json$/.test(pathname)) return true;
@@ -76,6 +86,7 @@ export function isWasmdroidStaticPath(pathname) {
 
 function zipNameForPath(pathname) {
   if (pathname === '/android-vm' || pathname === '/android-vm/' || pathname === '/android-vm/index.html') return 'index.html';
+  if (pathname.startsWith(ASSET_PREFIX_REV)) return 'assets/' + pathname.slice(ASSET_PREFIX_REV.length);
   return pathname.startsWith('/') ? pathname.slice(1) : pathname;
 }
 
@@ -211,8 +222,11 @@ export function createWasmdroidHandler({ baseUrl = WASMDROID_DEFAULT_BASE, verif
     const meta = st.entries.get(zipName);
     if (!meta) return null;
     const slice = st.rawBuf.subarray(meta.dataOffset, meta.dataOffset + meta.compSize);
-    const raw = meta.method === 8 ? zlib.inflateRawSync(slice) : meta.method === 0 ? Buffer.from(slice) : null;
+    let raw = meta.method === 8 ? zlib.inflateRawSync(slice) : meta.method === 0 ? Buffer.from(slice) : null;
     if (!raw) throw new Error(`Unsupported ZIP method ${meta.method} for ${zipName}`);
+    if (REWRITE_ASSET_PREFIX_FILES.has(zipName)) {
+      raw = Buffer.from(raw.toString('utf8').replace(/(?<=["'`(])\/assets\//g, ASSET_PREFIX_REV), 'utf8');
+    }
     const etag = '"' + crypto.createHash('sha256').update(raw).digest('base64url').slice(0, 16) + '"';
     const ext = extname(zipName);
     const gzippable = ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css' || ext === '.json' || ext === '.svg' || ext === '.wasm' || ext === '.md';
@@ -255,7 +269,7 @@ export function createWasmdroidHandler({ baseUrl = WASMDROID_DEFAULT_BASE, verif
     }
     const isHtml = zipName === 'index.html';
     const isImmutable = zipName.startsWith('assets/') || zipName.startsWith('_android/');
-    const cacheCtl = isHtml ? 'no-cache' : isImmutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600';
+    const cacheCtl = isHtml ? 'no-cache' : isImmutable ? 'public, max-age=86400' : 'public, max-age=3600';
     if (req.headers['if-none-match'] === entry.etag) {
       res.writeHead(304, { ...WASMDROID_ISOLATION_HEADERS, etag: entry.etag, 'cache-control': cacheCtl });
       res.end();
@@ -265,8 +279,7 @@ export function createWasmdroidHandler({ baseUrl = WASMDROID_DEFAULT_BASE, verif
     const useGz = req.method === 'GET' && entry.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
     const body = req.method === 'HEAD' ? '' : (useGz ? entry.gz : entry.raw);
     const headers = {
-      'cross-origin-resource-policy': 'same-origin',
-      'x-wasmdroid': '1',
+      ...WASMDROID_ISOLATION_HEADERS,
       'content-type': mime,
       'cache-control': cacheCtl,
       etag: entry.etag,
@@ -276,8 +289,6 @@ export function createWasmdroidHandler({ baseUrl = WASMDROID_DEFAULT_BASE, verif
       ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
     };
     if (isHtml) {
-      headers['cross-origin-opener-policy'] = 'same-origin';
-      headers['cross-origin-embedder-policy'] = 'require-corp';
       headers['x-frame-options'] = 'SAMEORIGIN';
       headers['content-security-policy'] = ANDROID_VM_CSP;
     }
@@ -337,8 +348,7 @@ export function createWasmdroidHandler({ baseUrl = WASMDROID_DEFAULT_BASE, verif
       }
 
       const headers = {
-        'cross-origin-resource-policy': 'same-origin',
-        'x-wasmdroid': '1',
+        ...WASMDROID_ISOLATION_HEADERS,
         'content-type': 'application/octet-stream',
         'accept-ranges': 'bytes',
         'cache-control': 'public, max-age=31536000, immutable',

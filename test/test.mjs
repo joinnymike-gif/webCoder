@@ -734,15 +734,24 @@ try {
     assert.equal(vmIdx.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(vmIdx.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.ok((vmIdx.headers.get('content-security-policy') || '').includes("'wasm-unsafe-eval'"), '/android-vm/ allows wasm-unsafe-eval');
-    assert.ok((await vmIdx.text()).includes('mock wasmdroid'));
+    assert.ok((await vmIdx.text()).includes('/android-vm/r2/assets/app.js'), '/android-vm/ rewrites /assets/ to /android-vm/r2/assets/');
 
     const vmWasm = await wdf('/_android/unkernel.wasm');
     assert.equal(vmWasm.status, 200, 'serves unpacked /_android/unkernel.wasm');
+    assert.equal(vmWasm.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(vmWasm.headers.get('cross-origin-embedder-policy'), 'require-corp');
     assert.equal(vmWasm.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(vmWasm.headers.get('x-wasmdroid'), '1');
 
+    const vmRevJs = await wdf('/android-vm/r2/assets/app.js');
+    assert.equal(vmRevJs.status, 200, 'serves cache-busted /android-vm/r2/assets/app.js');
+    assert.equal(vmRevJs.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(vmRevJs.headers.get('cross-origin-embedder-policy'), 'require-corp');
+    assert.equal(vmRevJs.headers.get('cross-origin-resource-policy'), 'same-origin');
+
     const vmJs = await wdf('/assets/app.js');
     assert.equal(vmJs.status, 200, 'serves unpacked /assets/app.js');
+    assert.equal(vmJs.headers.get('cross-origin-embedder-policy'), 'require-corp');
     const vmJson = await wdf('/lineage/v6/1080/set.json');
     assert.equal(vmJson.status, 200, 'serves unpacked /lineage/v6/1080/set.json');
 
@@ -760,8 +769,14 @@ try {
 
     const rangeImg = await wdf('/files/distros/android-25b3694716302df8.erofs', { headers: { 'sec-fetch-site': 'same-origin', range: 'bytes=0-15' } });
     assert.equal(rangeImg.status, 206, 'Range request streams 206 Partial Content');
+    assert.equal(rangeImg.headers.get('cross-origin-opener-policy'), 'same-origin');
+    assert.equal(rangeImg.headers.get('cross-origin-embedder-policy'), 'require-corp');
+    assert.equal(rangeImg.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(rangeImg.headers.get('content-range'), `bytes 0-15/${mockErofs.length}`);
     assert.equal(await rangeImg.text(), '0123456789ABCDEF');
+
+    const androidToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'android.js'), 'utf8');
+    assert.ok(!androidToolSrc.includes("serverStatus.wispEnabled ? builtInWisp : '0'"), 'android.js must not disable virtual NIC with ?wisp=0 by default');
   } finally {
     wdBridge.kill();
     mockReleaseSrv.close();
