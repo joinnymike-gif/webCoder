@@ -16,6 +16,7 @@ import {
   resolveWasmdroidStreamAsset,
   acceptWisp,
 } from './wasmdroid.mjs';
+import { createRemoteSignaler } from './remote-signal.mjs';
 
 const PORT = +(process.env.WEBIDE_PORT || process.env.PORT || 47321);
 const HOST = process.env.WEBIDE_HOST || '127.0.0.1';
@@ -41,6 +42,7 @@ const wasmdroid = createWasmdroidHandler({
   baseUrl: WASMDROID_BASE_URL || undefined,
   verifyPageSha256: !WASMDROID_BASE_URL,
 });
+const remoteSignal = createRemoteSignaler();
 
 const envPosInt = (name, def) => {
   const n = Number(process.env[name]);
@@ -75,7 +77,7 @@ const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'sel
 // connect-src additionally allows loopback only (127.0.0.1 / localhost, any port) so the page
 // can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
 // stay on the user's own machine; this server still executes nothing.
-const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://127.0.0.1:* wss://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'";
+const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; media-src 'self' blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://127.0.0.1:* wss://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'";
 const pageCache = new Map(); // `${file}|${origin}|${toolId}|${toolBase}` -> { stamp, raw, gz }
 
 function loadToolRegistry() {
@@ -513,6 +515,7 @@ function assetVersion(name) {
 }
 function isStaticPath(p) {
   return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html'
+    || p === '/mp-sandbox.html' || p === '/mp-sandbox.js' || p === '/mp-sandbox.css'
     || p.startsWith('/vendor/') || p.startsWith('/tools/');
 }
 
@@ -845,7 +848,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/robots.txt' && req.method === 'GET') {
       const body = NOINDEX
         ? 'User-agent: *\nDisallow: /\n'
-        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\nDisallow: /android-vm/\nDisallow: /files/\nDisallow: /lineage/\n\nSitemap: ${origin0}/sitemap.xml\n`;
+        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\nDisallow: /android-vm/\nDisallow: /files/\nDisallow: /lineage/\nDisallow: /remote/\n\nSitemap: ${origin0}/sitemap.xml\n`;
       return reply(res, 200, body, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
     }
 
@@ -875,11 +878,16 @@ const server = http.createServer(async (req, res) => {
         res.writeHead(304, { etag: payload.etag, 'cache-control': cacheCtl }); return res.end();
       }
       const useGz = req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      const isMpSandbox = p === '/mp-sandbox.html' || p === '/mp-sandbox.js' || p === '/mp-sandbox.css';
+      const mpCsp = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'";
       return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? payload.gz : payload.raw, STATIC_MIME[path.extname(abs).toLowerCase()], {
         'cache-control': cacheCtl, etag: payload.etag,
         'cross-origin-resource-policy': 'same-origin',
-        ...(p === '/ext-host.html' && { 'cross-origin-embedder-policy': 'credentialless', 'x-frame-options': 'SAMEORIGIN' }),
-        'content-security-policy': p === '/ext-host.html' ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'" : APP_CSP,
+        ...((p === '/ext-host.html' || isMpSandbox) && { 'cross-origin-embedder-policy': 'credentialless' }),
+        ...((p === '/ext-host.html' || p === '/mp-sandbox.html') && { 'x-frame-options': 'SAMEORIGIN' }),
+        'content-security-policy': p === '/ext-host.html'
+          ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'"
+          : p === '/mp-sandbox.html' ? mpCsp : APP_CSP,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }
@@ -1057,6 +1065,21 @@ server.on('upgrade', (req, socket, head) => {
       return;
     }
     const u = new URL(req.url || '/', `http://${rawHost || `${HOST}:${PORT}`}`);
+    if (u.pathname === '/remote/signal' || u.pathname === '/remote/signal/') {
+      const origin = req.headers.origin;
+      if (!origin || !allowedOrigins(rawHost).has(origin)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+        return;
+      }
+      const ip = getClientIp(req);
+      const rl = checkRateLimit(`signal:${ip}`, envPosInt('WEBIDE_RL_SIGNAL', 60), 60_000);
+      if (!rl.ok) {
+        socket.end(`HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${rl.retryAfter}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        return;
+      }
+      remoteSignal.handleUpgrade(req, socket, head);
+      return;
+    }
     if (u.pathname !== '/android-vm/wisp' && u.pathname !== '/android-vm/wisp/') {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
@@ -1083,6 +1106,6 @@ server.listen(PORT, HOST, () => {
   console.log(`webide bridge on http://${HOST}:${PORT}`);
 });
 
-const shutdown = () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); };
+const shutdown = () => { remoteSignal.close(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); };
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

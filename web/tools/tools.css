@@ -209,6 +209,61 @@
 /* PDF Native Viewer */
 .doc-pdf-frame { width: 100%; height: 100%; border: 0; flex: 1; min-height: 0; background: #1a1a24; }
 
+/* Browser-Native P2P Remote Desktop */
+.rm-root { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
+.rm-stage { position: relative; flex: 1; min-height: 360px; border-radius: 10px; border: 1px solid var(--border); background: #05050a; overflow: auto; display: flex; align-items: center; justify-content: center; outline: none; }
+.rm-stage:focus { border-color: var(--accent); }
+.rm-video { display: block; max-width: 100%; max-height: 100%; background: #000; user-select: none; -webkit-user-select: none; }
+.rm-video.fit { width: 100%; height: 100%; object-fit: contain; }
+.rm-video.fill { width: 100%; height: 100%; object-fit: cover; }
+.rm-video.actual { width: auto; height: auto; max-width: none; max-height: none; }
+.rm-hud { position: absolute; top: 10px; left: 10px; z-index: 4; padding: 6px 10px; border-radius: 8px; background: #06060bcc; border: 1px solid #ffffff22; font: 11px/1.5 var(--mono); color: #e2e8f0; pointer-events: none; white-space: pre; backdrop-filter: blur(6px); }
+.rm-laser { position: absolute; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #f43f5e; background: #f43f5e55; transform: translate(-50%, -50%); pointer-events: none; z-index: 5; }
+.rm-ripple { position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #38bdf8; transform: translate(-50%, -50%) scale(.4); opacity: 1; pointer-events: none; z-index: 5; animation: rm-rip .45s ease-out forwards; }
+@keyframes rm-rip { to { transform: translate(-50%, -50%) scale(1.6); opacity: 0; } }
+.rm-kbbar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: #0d0d16; flex: none; }
+.rm-mod.on { background: #38bdf833; border-color: #38bdf8aa; color: #fff; }
+.rm-qr { border-radius: 10px; background: #fff; padding: 8px; width: 176px; height: 176px; display: grid; place-items: center; }
+
+/* WeChat Mini Program Simulator Workbench */
+.mp-toolbar { flex: none; gap: 6px; }
+.mp-sel { width: auto; max-width: 195px; height: 24px; font-size: 11px; padding: 0 8px; }
+.mp-sel-sm { width: auto; max-width: 96px; height: 24px; font-size: 11px; padding: 0 6px; }
+.mp-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; flex: 1; min-height: 0; overflow: hidden; margin-top: 8px; }
+.mp-stage-wrap { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: #07070c; overflow: hidden; padding: 8px; gap: 8px; }
+.mp-route-bar { display: flex; align-items: center; gap: 6px; flex: none; }
+.mp-route-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--dim); background: #101018; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; }
+.mp-phone-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: flex-start; justify-content: center; padding: 4px; }
+.mp-bezel { flex: none; transform-origin: top left; border-radius: 36px; border: 8px solid #1e1e26; background: #000; box-shadow: 0 18px 44px #000000aa, 0 0 0 1px #ffffff1a; overflow: hidden; }
+.mp-iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.mp-right { display: grid; grid-template-rows: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 10px; min-width: 0; min-height: 0; }
+.mp-editor-card, .mp-dt-card { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: #101018; overflow: hidden; }
+.mp-pane-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: #0d0d15; flex: none; font-size: 12px; color: var(--dim); }
+.mp-pane-title { color: var(--strong); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp-editor-split { display: grid; grid-template-columns: 185px minmax(0, 1fr); flex: 1; min-height: 0; }
+.mp-file-tree { border-right: 1px solid var(--border); background: #0b0b12; overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.mp-file-item { border: 1px solid transparent; background: transparent; color: var(--dim); border-radius: 6px; padding: 4px 7px; text-align: left; font: 11px/1.35 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; flex: none; }
+.mp-file-item:hover { background: #ffffff0a; color: var(--fg); }
+.mp-file-item.on { background: #07c16022; border-color: #07c16055; color: #6ee7b7; }
+.mp-code-ta { width: 100%; height: 100%; border: 0; outline: none; resize: none; background: #07070b; color: #e2e8f0; padding: 10px 12px; font: 12px/1.5 var(--mono); tab-size: 2; }
+.mp-dt-tabs { display: flex; align-items: center; gap: 5px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: #0d0d15; flex: none; flex-wrap: wrap; }
+.mp-dt-body { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.mp-log-row { font: 11.5px/1.45 var(--mono); padding: 3px 6px; border-bottom: 1px solid #ffffff08; white-space: pre-wrap; word-break: break-word; color: #cbd5e1; }
+.mp-log-row.lvl-warn { color: #fde68a; background: #f59e0b12; }
+.mp-log-row.lvl-error { color: #fca5a5; background: #ef444416; }
+.mp-appdata-ta { flex: 1; min-height: 120px; resize: none; font-size: 11.5px; }
+.mp-wxml-tree { font-size: 11.5px; line-height: 1.5; color: #93c5fd; }
+.mp-wxml-row { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-wxml-txt { color: #a7f3d0; }
+.mp-mock-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: #0b0b12; display: grid; gap: 6px; }
+.mp-mock-box summary { cursor: pointer; }
+
+@media (max-width: 960px) {
+  .mp-shell { grid-template-columns: minmax(0, 1fr); overflow: auto; }
+  .mp-right { grid-template-rows: 320px 260px; }
+  .mp-editor-split { grid-template-columns: 140px minmax(0, 1fr); }
+}
+
 @media (max-width: 780px) {
   .ssh-shell { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 360px; }
   .ssh-right { min-height: 360px; }

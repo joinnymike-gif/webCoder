@@ -241,8 +241,10 @@ const activeTunnels = new Map(); // id -> { id, kind, target, cmd, proc, status,
 const activeSshProcs = new Set();
 let tunnelSeq = 0;
 let lanShare = null; // { server, port, pin, url, sessions: Set, fails: number, lockedUntil: number, texts: [], files: Map, tmpDir }
+let remoteInputWorker = null; // persistent stdin-driven OS input injector process
 
 function cleanupSysProcs() {
+  if (remoteInputWorker) { try { remoteInputWorker.kill('SIGTERM'); } catch {} remoteInputWorker = null; }
   for (const t of activeTunnels.values()) { try { t.proc?.kill('SIGTERM'); } catch {} }
   activeTunnels.clear();
   for (const p of activeSshProcs) { try { p.kill('SIGKILL'); } catch {} }
@@ -1047,7 +1049,283 @@ async function handleSysRoute(u, req, res) {
     if (kind === 'npm') return sendJson(res, 200, await run('npm', ['install', '-g', `${name}@latest`], { timeoutMs: 120000 }));
     return sendJson(res, 400, { error: 'Unknown package kind.' });
   }
+  if (p === '/sys/remote/caps' && req.method === 'GET') {
+    return sendJson(res, 200, await getRemoteInputCaps());
+  }
+  if (p === '/sys/remote/input' && req.method === 'POST') {
+    const ev = await readJson(req);
+    const out = await injectRemoteInput(ev);
+    return sendJson(res, out.ok ? 200 : 400, out);
+  }
+  if (p === '/sys/remote/clipboard' && req.method === 'GET') {
+    return sendJson(res, 200, await readOsClipboard());
+  }
+  if (p === '/sys/remote/clipboard' && req.method === 'POST') {
+    const { text = '' } = await readJson(req);
+    const out = await writeOsClipboard(String(text || '').slice(0, 262144));
+    return sendJson(res, out.ok ? 200 : 500, out);
+  }
   return sendJson(res, 404, { error: 'Unknown /sys endpoint.' });
+}
+
+// ---------- Remote Desktop OS Input & Clipboard (optional, loopback + pairing token + --enable-sys-tools) ----------
+const DARWIN_KEYCODES = {
+  KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7, KeyC: 8, KeyV: 9,
+  KeyB: 11, KeyQ: 12, KeyW: 13, KeyE: 14, KeyR: 15, KeyY: 16, KeyT: 17,
+  Digit1: 18, Digit2: 19, Digit3: 20, Digit4: 21, Digit6: 22, Digit5: 23, Equal: 24, Digit9: 25,
+  Digit7: 26, Minus: 27, Digit8: 28, Digit0: 29, BracketRight: 30, KeyO: 31, KeyU: 32,
+  BracketLeft: 33, KeyI: 34, KeyP: 35, Enter: 36, KeyL: 37, KeyJ: 38, Quote: 39, KeyK: 40,
+  Semicolon: 41, Backslash: 42, Comma: 43, Slash: 44, KeyN: 45, KeyM: 46, Period: 47,
+  Tab: 48, Space: 49, Backquote: 50, Backspace: 51, Escape: 53,
+  MetaLeft: 55, ShiftLeft: 56, CapsLock: 57, AltLeft: 58, ControlLeft: 59,
+  ShiftRight: 60, AltRight: 61, ControlRight: 62, MetaRight: 54,
+  ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126,
+  Home: 115, End: 119, PageUp: 116, PageDown: 121, Delete: 117,
+  F1: 122, F2: 120, F3: 99, F4: 118, F5: 96, F6: 97, F7: 98, F8: 100, F9: 101, F10: 109, F11: 103, F12: 111,
+};
+
+const WIN_VKS = {
+  Backspace: 0x08, Tab: 0x09, Enter: 0x0D, ShiftLeft: 0xA0, ShiftRight: 0xA1,
+  ControlLeft: 0xA2, ControlRight: 0xA3, AltLeft: 0xA4, AltRight: 0xA5, CapsLock: 0x14,
+  Escape: 0x1B, Space: 0x20, PageUp: 0x21, PageDown: 0x22, End: 0x23, Home: 0x24,
+  ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28, Delete: 0x2E,
+  MetaLeft: 0x5B, MetaRight: 0x5C,
+  F1: 0x70, F2: 0x71, F3: 0x72, F4: 0x73, F5: 0x74, F6: 0x75, F7: 0x76, F8: 0x77, F9: 0x78, F10: 0x79, F11: 0x7A, F12: 0x7B,
+  Semicolon: 0xBA, Equal: 0xBB, Comma: 0xBC, Minus: 0xBD, Period: 0xBE, Slash: 0xBF, Backquote: 0xC0,
+  BracketLeft: 0xDB, Backslash: 0xDC, BracketRight: 0xDD, Quote: 0xDE,
+};
+for (let i = 0; i <= 9; i++) WIN_VKS['Digit' + i] = 0x30 + i;
+for (let i = 0; i < 26; i++) WIN_VKS['Key' + String.fromCharCode(65 + i)] = 0x41 + i;
+
+const DARWIN_WORKER_JXA = `
+ObjC.import("CoreGraphics");
+ObjC.import("Foundation");
+ObjC.import("ApplicationServices");
+const stdin = $.NSFileHandle.fileHandleWithStandardInput;
+const kcMap = ${JSON.stringify(DARWIN_KEYCODES)};
+let buf = "";
+function bounds() { const b = $.CGDisplayBounds($.CGMainDisplayID()); return { w: b.size.width, h: b.size.height }; }
+function flagsFor(mods) {
+  let f = 0;
+  if (!mods) return f;
+  if (mods.ctrl) f |= $.kCGEventFlagMaskControl;
+  if (mods.alt) f |= $.kCGEventFlagMaskAlternate;
+  if (mods.shift) f |= $.kCGEventFlagMaskShift;
+  if (mods.meta) f |= $.kCGEventFlagMaskCommand;
+  return f;
+}
+function handle(ev) {
+  const b = bounds();
+  const x = Math.max(0, Math.min(1, Number(ev.x || 0))) * b.w;
+  const y = Math.max(0, Math.min(1, Number(ev.y || 0))) * b.h;
+  const btn = ev.button === 2 ? "right" : "left";
+  if (ev.kind === "move") {
+    const type = ev.dragging ? (btn === "right" ? $.kCGEventRightMouseDragged : $.kCGEventLeftMouseDragged) : $.kCGEventMouseMoved;
+    const e = $.CGEventCreateMouseEvent(null, type, $.CGPointMake(x, y), btn === "right" ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft);
+    $.CGEventPost($.kCGHIDEventTap, e);
+  } else if (ev.kind === "down" || ev.kind === "up") {
+    const isDown = ev.kind === "down";
+    const type = btn === "right" ? (isDown ? $.kCGEventRightMouseDown : $.kCGEventRightMouseUp) : (isDown ? $.kCGEventLeftMouseDown : $.kCGEventLeftMouseUp);
+    const e = $.CGEventCreateMouseEvent(null, type, $.CGPointMake(x, y), btn === "right" ? $.kCGMouseButtonRight : $.kCGMouseButtonLeft);
+    if (ev.clicks) $.CGEventSetIntegerValueField(e, $.kCGMouseEventClickState, ev.clicks);
+    $.CGEventPost($.kCGHIDEventTap, e);
+  } else if (ev.kind === "wheel") {
+    const dy = Math.max(-120, Math.min(120, Math.round(-Number(ev.dy || 0) / 8)));
+    const dx = Math.max(-120, Math.min(120, Math.round(-Number(ev.dx || 0) / 8)));
+    const e = $.CGEventCreateScrollWheelEvent(null, $.kCGScrollEventUnitLine, 2, dy, dx);
+    $.CGEventPost($.kCGHIDEventTap, e);
+  } else if (ev.kind === "key") {
+    const kc = kcMap[ev.code];
+    if (kc !== undefined) {
+      const isDown = ev.action !== "up";
+      const e = $.CGEventCreateKeyboardEvent(null, kc, isDown);
+      const fl = flagsFor(ev.mods);
+      if (fl) $.CGEventSetFlags(e, fl);
+      $.CGEventPost($.kCGHIDEventTap, e);
+    }
+  } else if (ev.kind === "text" && ev.text) {
+    const s = String(ev.text).slice(0, 200);
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charCodeAt(i);
+      const eDown = $.CGEventCreateKeyboardEvent(null, 0, true);
+      $.CGEventKeyboardSetUnicodeString(eDown, 1, [ch]);
+      $.CGEventPost($.kCGHIDEventTap, eDown);
+      const eUp = $.CGEventCreateKeyboardEvent(null, 0, false);
+      $.CGEventKeyboardSetUnicodeString(eUp, 1, [ch]);
+      $.CGEventPost($.kCGHIDEventTap, eUp);
+    }
+  }
+}
+while (true) {
+  const data = stdin.availableData;
+  if (!data || data.length === 0) break;
+  const nsStr = $.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding);
+  buf += ObjC.unwrap(nsStr);
+  let idx;
+  while ((idx = buf.indexOf("\\n")) >= 0) {
+    const line = buf.slice(0, idx).trim();
+    buf = buf.slice(idx + 1);
+    if (!line) continue;
+    try { handle(JSON.parse(line)); } catch {}
+  }
+}
+`;
+
+const WIN_WORKER_PS = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class WebIDERemoteInput {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, int dx, int dy, int dwData, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int nIndex);
+}
+"@
+$w = [WebIDERemoteInput]::GetSystemMetrics(0)
+$h = [WebIDERemoteInput]::GetSystemMetrics(1)
+while (($line = [Console]::In.ReadLine()) -ne $null) {
+  if (-not $line) { continue }
+  try {
+    $ev = $line | ConvertFrom-Json
+    $x = [int]([Math]::Max(0, [Math]::Min(1, [double]$ev.x)) * $w)
+    $y = [int]([Math]::Max(0, [Math]::Min(1, [double]$ev.y)) * $h)
+    if ($ev.kind -eq "move") {
+      [WebIDERemoteInput]::SetCursorPos($x, $y) | Out-Null
+    } elseif ($ev.kind -eq "down") {
+      [WebIDERemoteInput]::SetCursorPos($x, $y) | Out-Null
+      $f = if ($ev.button -eq 2) { 0x0008 } else { 0x0002 }
+      [WebIDERemoteInput]::mouse_event($f, 0, 0, 0, [UIntPtr]::Zero)
+    } elseif ($ev.kind -eq "up") {
+      [WebIDERemoteInput]::SetCursorPos($x, $y) | Out-Null
+      $f = if ($ev.button -eq 2) { 0x0010 } else { 0x0004 }
+      [WebIDERemoteInput]::mouse_event($f, 0, 0, 0, [UIntPtr]::Zero)
+    } elseif ($ev.kind -eq "wheel") {
+      $dy = [int]([Math]::Max(-1200, [Math]::Min(1200, -[double]$ev.dy)))
+      [WebIDERemoteInput]::mouse_event(0x0800, 0, 0, $dy, [UIntPtr]::Zero)
+    } elseif ($ev.kind -eq "key" -and $ev.vk) {
+      $fl = if ($ev.action -eq "up") { 0x0002 } else { 0 }
+      [WebIDERemoteInput]::keybd_event([byte]$ev.vk, 0, $fl, [UIntPtr]::Zero)
+    }
+  } catch {}
+}
+`;
+
+async function getRemoteInputCaps() {
+  if (process.platform === 'darwin') {
+    const r = await run('osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("CoreGraphics"); ObjC.import("ApplicationServices"); const b=$.CGDisplayBounds($.CGMainDisplayID()); JSON.stringify({trusted:Boolean($.AXIsProcessTrusted()),w:b.size.width,h:b.size.height});'], { timeoutMs: 5000 }).catch(() => null);
+    let parsed = { trusted: false, w: 0, h: 0 };
+    if (r?.stdout) { try { parsed = JSON.parse(r.stdout.trim()); } catch {} }
+    return {
+      ok: true,
+      platform: 'darwin',
+      supported: true,
+      trusted: Boolean(parsed.trusted),
+      screen: { w: parsed.w || 0, h: parsed.h || 0 },
+      hint: parsed.trusted ? '' : 'Grant Accessibility permission to your Terminal / Companion binary in System Settings → Privacy & Security → Accessibility.',
+    };
+  }
+  if (process.platform === 'win32') {
+    return { ok: true, platform: 'win32', supported: true, trusted: true, screen: { w: 0, h: 0 }, hint: '' };
+  }
+  const hasXdo = (await run('which', ['xdotool'], { timeoutMs: 2000 }).catch(() => null))?.code === 0;
+  const hasYdo = !hasXdo && (await run('which', ['ydotool'], { timeoutMs: 2000 }).catch(() => null))?.code === 0;
+  const tool = hasXdo ? 'xdotool' : hasYdo ? 'ydotool' : '';
+  return {
+    ok: true,
+    platform: process.platform,
+    supported: Boolean(tool),
+    trusted: Boolean(tool),
+    tool,
+    hint: tool ? '' : 'Install xdotool (X11) or ydotool (Wayland) on Linux to enable OS input injection.',
+  };
+}
+
+function ensureInputWorker() {
+  if (remoteInputWorker && !remoteInputWorker.killed && remoteInputWorker.exitCode === null) return remoteInputWorker;
+  if (process.platform === 'darwin') {
+    const p = spawn('osascript', ['-l', 'JavaScript', '-e', DARWIN_WORKER_JXA], { stdio: ['pipe', 'ignore', 'ignore'] });
+    p.on('exit', () => { if (remoteInputWorker === p) remoteInputWorker = null; });
+    p.on('error', () => { if (remoteInputWorker === p) remoteInputWorker = null; });
+    remoteInputWorker = p;
+    return p;
+  }
+  if (process.platform === 'win32') {
+    const p = spawn('powershell', ['-NoProfile', '-NonInteractive', '-Command', WIN_WORKER_PS], { stdio: ['pipe', 'ignore', 'ignore'] });
+    p.on('exit', () => { if (remoteInputWorker === p) remoteInputWorker = null; });
+    p.on('error', () => { if (remoteInputWorker === p) remoteInputWorker = null; });
+    remoteInputWorker = p;
+    return p;
+  }
+  return null;
+}
+
+async function injectRemoteInput(ev) {
+  if (!ev || typeof ev !== 'object') return { ok: false, error: 'Invalid input event' };
+  const kind = String(ev.kind || '');
+  if (!['move', 'down', 'up', 'wheel', 'key', 'text'].includes(kind)) return { ok: false, error: 'Unknown input kind' };
+  const clean = {
+    kind,
+    x: Math.max(0, Math.min(1, Number(ev.x || 0))),
+    y: Math.max(0, Math.min(1, Number(ev.y || 0))),
+    button: ev.button === 2 ? 2 : 0,
+    dragging: Boolean(ev.dragging),
+    clicks: Math.max(0, Math.min(3, Math.floor(Number(ev.clicks || 0)))),
+    dx: Math.max(-2000, Math.min(2000, Number(ev.dx || 0))),
+    dy: Math.max(-2000, Math.min(2000, Number(ev.dy || 0))),
+    code: String(ev.code || '').slice(0, 32),
+    action: ev.action === 'up' ? 'up' : 'down',
+    mods: (ev.mods && typeof ev.mods === 'object') ? {
+      ctrl: Boolean(ev.mods.ctrl), alt: Boolean(ev.mods.alt), shift: Boolean(ev.mods.shift), meta: Boolean(ev.mods.meta),
+    } : undefined,
+    text: ev.text ? String(ev.text).slice(0, 200) : '',
+    vk: WIN_VKS[String(ev.code || '')] || 0,
+  };
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    const w = ensureInputWorker();
+    if (!w || !w.stdin?.writable) return { ok: false, error: 'Input worker unavailable' };
+    try { w.stdin.write(JSON.stringify(clean) + '\n'); return { ok: true }; }
+    catch (e) { return { ok: false, error: e.message }; }
+  }
+  const hasXdo = (await run('which', ['xdotool'], { timeoutMs: 2000 }).catch(() => null))?.code === 0;
+  if (!hasXdo) return { ok: false, error: 'xdotool not installed' };
+  if (kind === 'down' || kind === 'up') {
+    const btn = clean.button === 2 ? '3' : '1';
+    await run('xdotool', [kind === 'down' ? 'mousedown' : 'mouseup', btn], { timeoutMs: 2000 }).catch(() => {});
+  } else if (kind === 'wheel') {
+    const btn = clean.dy > 0 ? '5' : '4';
+    await run('xdotool', ['click', btn], { timeoutMs: 2000 }).catch(() => {});
+  } else if (kind === 'text' && clean.text) {
+    await run('xdotool', ['type', '--', clean.text], { timeoutMs: 3000 }).catch(() => {});
+  }
+  return { ok: true };
+}
+
+async function readOsClipboard() {
+  if (process.platform === 'darwin') {
+    const r = await run('pbpaste', [], { timeoutMs: 3000 }).catch(() => null);
+    return { ok: !!r && r.code === 0, text: (r?.stdout || '').slice(0, 262144) };
+  }
+  if (process.platform === 'win32') {
+    const r = await run('powershell', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { timeoutMs: 4000 }).catch(() => null);
+    return { ok: !!r && r.code === 0, text: (r?.stdout || '').slice(0, 262144) };
+  }
+  const r = await run('xclip', ['-o', '-selection', 'clipboard'], { timeoutMs: 3000 }).catch(() => null);
+  return { ok: !!r && r.code === 0, text: (r?.stdout || '').slice(0, 262144) };
+}
+
+async function writeOsClipboard(text) {
+  const cmd = process.platform === 'darwin' ? ['pbcopy', []]
+    : process.platform === 'win32' ? ['powershell', ['-NoProfile', '-Command', '$input | Set-Clipboard']]
+    : ['xclip', ['-selection', 'clipboard']];
+  return new Promise(resolve => {
+    try {
+      const p = spawn(cmd[0], cmd[1], { stdio: ['pipe', 'ignore', 'ignore'] });
+      p.on('error', e => resolve({ ok: false, error: e.message }));
+      p.on('close', code => resolve({ ok: code === 0 }));
+      p.stdin.end(String(text || ''), 'utf8');
+    } catch (e) { resolve({ ok: false, error: e.message }); }
+  });
 }
 
 function cleanupSysLanShareOnly() {

@@ -1,0 +1,1202 @@
+/* WeChat Mini Program Web Sandbox — Authentic Chrome & WeUI Component Defaults */
+:root {
+  --wx-rpx: 0.5px;
+  --wx-bg: #f7f7f7;
+  --wx-page-bg: #f7f7f7;
+  --wx-card-bg: #ffffff;
+  --wx-fg: #191919;
+  --wx-fg-dim: #7f7f7f;
+  --wx-fg-faint: #b2b2b2;
+  --wx-border: #e5e5e5;
+  --wx-green: #07c160;
+  --wx-green-active: #06ad56;
+  --wx-red: #fa5151;
+  --wx-red-active: #e04646;
+  --wx-nav-bg: #ffffff;
+  --wx-nav-fg: #000000;
+  --wx-tab-bg: #f7f7f7;
+  --wx-tab-border: #e5e5e5;
+  --wx-overlay-bg: rgba(0, 0, 0, 0.55);
+  --wx-sheet-bg: #ffffff;
+  --wx-capsule-bg: rgba(255, 255, 255, 0.72);
+  --wx-capsule-border: rgba(0, 0, 0, 0.1);
+  --wx-capsule-fg: #111111;
+  --wx-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+}
+
+[data-theme="dark"] {
+  --wx-bg: #111111;
+  --wx-page-bg: #111111;
+  --wx-card-bg: #1e1e1e;
+  --wx-fg: rgba(255, 255, 255, 0.88);
+  --wx-fg-dim: rgba(255, 255, 255, 0.55);
+  --wx-fg-faint: rgba(255, 255, 255, 0.3);
+  --wx-border: rgba(255, 255, 255, 0.1);
+  --wx-nav-bg: #191919;
+  --wx-nav-fg: #ffffff;
+  --wx-tab-bg: #191919;
+  --wx-tab-border: rgba(255, 255, 255, 0.08);
+  --wx-sheet-bg: #232323;
+  --wx-capsule-bg: rgba(0, 0, 0, 0.35);
+  --wx-capsule-border: rgba(255, 255, 255, 0.22);
+  --wx-capsule-fg: #ffffff;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--wx-font);
+  font-size: 16px;
+  color: var(--wx-fg);
+  background: var(--wx-bg);
+  user-select: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#mp-app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--wx-bg);
+}
+
+#mp-app.mp-vibrate {
+  animation: mp-shake 0.18s linear 2;
+}
+
+@keyframes mp-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
+/* Status Bar */
+.mp-status-bar {
+  flex: none;
+  height: 24px;
+  padding: 0 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--wx-nav-bg);
+  color: var(--wx-nav-fg);
+  position: relative;
+  z-index: 20;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.mp-status-bar.style-island {
+  height: 44px;
+  padding-top: 8px;
+}
+
+.mp-status-bar.style-notch {
+  height: 38px;
+  padding-top: 6px;
+}
+
+.mp-status-bar.style-punch {
+  height: 30px;
+}
+
+.mp-status-cutout {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.mp-status-bar.style-island .mp-status-cutout {
+  top: 9px;
+  width: 104px;
+  height: 26px;
+  border-radius: 999px;
+  background: #000;
+}
+
+.mp-status-bar.style-notch .mp-status-cutout {
+  top: 0;
+  width: 140px;
+  height: 24px;
+  border-radius: 0 0 16px 16px;
+  background: #000;
+}
+
+.mp-status-bar.style-punch .mp-status-cutout {
+  top: 8px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #000;
+}
+
+.mp-status-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.mp-status-right svg {
+  display: block;
+}
+
+/* Navigation Bar */
+.mp-navbar {
+  flex: none;
+  height: 44px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--wx-nav-bg);
+  color: var(--wx-nav-fg);
+  position: relative;
+  z-index: 19;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.mp-navbar.custom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  background: transparent !important;
+  border-bottom-color: transparent;
+  pointer-events: none;
+}
+
+.mp-navbar.custom .mp-capsule,
+.mp-navbar.custom .mp-nav-left {
+  pointer-events: auto;
+}
+
+.mp-nav-left {
+  width: 88px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 2;
+}
+
+.mp-nav-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.mp-nav-btn:active {
+  background: rgba(128, 128, 128, 0.16);
+}
+
+.mp-nav-title-wrap {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mp-nav-title {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-nav-spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mp-spin 0.7s linear infinite;
+}
+
+@keyframes mp-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* WeChat Capsule Pill */
+.mp-capsule {
+  width: 86px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--wx-capsule-border);
+  background: var(--wx-capsule-bg);
+  color: var(--wx-capsule-fg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  flex: none;
+  z-index: 2;
+  backdrop-filter: blur(8px);
+}
+
+.mp-capsule.light-ink {
+  background: rgba(0, 0, 0, 0.2);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #fff;
+}
+
+.mp-capsule.dark-ink {
+  background: rgba(255, 255, 255, 0.68);
+  border-color: rgba(0, 0, 0, 0.1);
+  color: #111;
+}
+
+.mp-capsule-btn {
+  flex: 1;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.mp-capsule-btn:active {
+  opacity: 0.55;
+}
+
+.mp-capsule-div {
+  width: 1px;
+  height: 16px;
+  background: currentColor;
+  opacity: 0.2;
+}
+
+/* Viewport & Page Container */
+.mp-viewport {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: var(--wx-page-bg);
+}
+
+.mp-page-wrap {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  background: var(--wx-page-bg);
+  color: var(--wx-fg);
+  user-select: text;
+}
+
+.mp-page-wrap.hidden-page {
+  display: none;
+}
+
+.mp-ptr {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--wx-fg-dim);
+  transition: height 0.2s ease;
+}
+
+.mp-ptr.active {
+  height: 44px;
+}
+
+.mp-ptr-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.mp-ptr-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: mp-dot 1s infinite ease-in-out;
+}
+
+.mp-ptr-dots i:nth-child(2) { animation-delay: 0.16s; }
+.mp-ptr-dots i:nth-child(3) { animation-delay: 0.32s; }
+
+@keyframes mp-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+  40% { opacity: 1; transform: scale(1.1); }
+}
+
+.mp-page-body {
+  min-height: 100%;
+  display: block;
+}
+
+/* TabBar */
+.mp-tabbar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  min-height: 50px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--wx-tab-bg);
+  border-top: 1px solid var(--wx-tab-border);
+  z-index: 18;
+}
+
+.mp-tabbar.border-white {
+  border-top-color: rgba(255, 255, 255, 0.22);
+}
+
+.mp-tab-item {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 5px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  color: inherit;
+  position: relative;
+}
+
+.mp-tab-icon-wrap {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+}
+
+.mp-tab-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  display: block;
+}
+
+.mp-tab-icon-fallback {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.mp-tab-lbl {
+  font-size: 10.5px;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mp-tab-badge {
+  position: absolute;
+  top: -4px;
+  right: -10px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #fa5151;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.mp-tab-dot {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fa5151;
+}
+
+/* Home Indicator */
+.mp-home-ind {
+  flex: none;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wx-tab-bg);
+}
+
+.mp-home-ind i {
+  width: 112px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--wx-fg);
+  opacity: 0.28;
+}
+
+/* Empty / Error banner */
+.mp-boot-msg {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--wx-fg-dim);
+  font-size: 13px;
+}
+
+.mp-boot-err {
+  color: #fa5151;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 92%;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  background: rgba(250, 81, 81, 0.08);
+  border: 1px solid rgba(250, 81, 81, 0.25);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+/* ---------- WeUI-Faithful Built-in wx-* Components ---------- */
+wx-page, wx-view, wx-scroll-view, wx-swiper, wx-swiper-item,
+wx-form, wx-checkbox-group, wx-radio-group, wx-movable-area,
+wx-cover-view, wx-block, wx-slot {
+  display: block;
+}
+
+wx-text {
+  display: inline;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+wx-text.selectable {
+  user-select: text;
+}
+
+wx-label {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+wx-navigator {
+  display: block;
+  cursor: pointer;
+}
+
+wx-button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 8px 20px;
+  width: 184px;
+  max-width: 100%;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  border-radius: 6px;
+  background: #f2f2f2;
+  color: #06ae56;
+  cursor: pointer;
+  border: 0;
+  transition: opacity 0.12s, background-color 0.12s;
+}
+
+[data-theme="dark"] wx-button {
+  background: #2b2b2b;
+  color: #07c160;
+}
+
+wx-button:active {
+  opacity: 0.78;
+}
+
+wx-button[data-type="primary"] {
+  background: var(--wx-green);
+  color: #ffffff;
+}
+
+wx-button[data-type="primary"]:active {
+  background: var(--wx-green-active);
+}
+
+wx-button[data-type="warn"] {
+  background: var(--wx-red);
+  color: #ffffff;
+}
+
+wx-button[data-type="warn"]:active {
+  background: var(--wx-red-active);
+}
+
+wx-button[data-plain="true"] {
+  background: transparent;
+  border: 1px solid #353535;
+  color: #353535;
+}
+
+[data-theme="dark"] wx-button[data-plain="true"] {
+  border-color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+wx-button[data-plain="true"][data-type="primary"] {
+  background: transparent;
+  border-color: var(--wx-green);
+  color: var(--wx-green);
+}
+
+wx-button[data-plain="true"][data-type="warn"] {
+  background: transparent;
+  border-color: var(--wx-red);
+  color: var(--wx-red);
+}
+
+wx-button[data-size="mini"] {
+  display: inline-flex;
+  width: auto;
+  padding: 4px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-left: 0;
+  margin-right: 0;
+}
+
+wx-button[data-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wx-btn-spin {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mp-spin 0.7s linear infinite;
+}
+
+wx-image, wx-cover-image {
+  display: inline-block;
+  width: 320px;
+  height: 240px;
+  max-width: 100%;
+  overflow: hidden;
+  position: relative;
+  vertical-align: middle;
+}
+
+wx-image > img, wx-cover-image > img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+wx-input {
+  display: block;
+  min-height: 1.4em;
+  line-height: 1.4em;
+}
+
+wx-input > input {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+}
+
+wx-textarea {
+  display: block;
+  width: 100%;
+  min-height: 80px;
+  line-height: 1.45;
+}
+
+wx-textarea > textarea {
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  margin: 0;
+  resize: none;
+}
+
+wx-scroll-view {
+  overflow: hidden;
+  position: relative;
+}
+
+wx-scroll-view.scroll-y {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+wx-scroll-view.scroll-x {
+  overflow-x: auto;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+}
+
+wx-swiper {
+  position: relative;
+  overflow: hidden;
+  height: 150px;
+}
+
+.wx-swiper-track {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  transition: transform 0.35s cubic-bezier(0.22, 0.61, 0.36, 1);
+  will-change: transform;
+}
+
+.wx-swiper-track.dragging {
+  transition: none;
+}
+
+.wx-swiper-track.vertical {
+  flex-direction: column;
+}
+
+wx-swiper-item {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.wx-swiper-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.wx-swiper-dots.vertical {
+  left: auto;
+  right: 10px;
+  top: 0;
+  bottom: 0;
+  flex-direction: column;
+}
+
+.wx-swiper-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+  transition: width 0.2s, background-color 0.2s;
+}
+
+.wx-swiper-dot.on {
+  background: #ffffff;
+}
+
+wx-switch {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.wx-switch-track {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 15px;
+  background: #dfdfdf;
+  transition: background-color 0.2s;
+}
+
+[data-theme="dark"] .wx-switch-track {
+  background: #404040;
+}
+
+.wx-switch-track.on {
+  background: var(--wx-green);
+}
+
+.wx-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  transition: transform 0.2s;
+}
+
+.wx-switch-track.on .wx-switch-thumb {
+  transform: translateX(20px);
+}
+
+.wx-switch-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid #c9c9c9;
+  display: grid;
+  place-items: center;
+  background: #fff;
+}
+
+wx-slider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+wx-slider > input[type="range"] {
+  flex: 1;
+  accent-color: var(--wx-green);
+  cursor: pointer;
+}
+
+.wx-slider-val {
+  font-size: 13px;
+  color: var(--wx-fg-dim);
+  min-width: 28px;
+  text-align: right;
+}
+
+wx-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.wx-prog-track {
+  flex: 1;
+  height: 4px;
+  background: #ebebeb;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .wx-prog-track {
+  background: #333;
+}
+
+.wx-prog-fill {
+  height: 100%;
+  background: var(--wx-green);
+  transition: width 0.25s ease;
+}
+
+.wx-prog-info {
+  font-size: 12px;
+  color: var(--wx-fg-dim);
+  min-width: 34px;
+  text-align: right;
+}
+
+wx-checkbox, wx-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+.wx-box-ic {
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #c8c9cc;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  flex: none;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+[data-theme="dark"] .wx-box-ic {
+  background: #222;
+  border-color: #555;
+}
+
+wx-checkbox .wx-box-ic {
+  border-radius: 4px;
+}
+
+wx-radio .wx-box-ic {
+  border-radius: 50%;
+}
+
+.wx-box-ic.on {
+  border-color: var(--wx-green);
+  background: var(--wx-green);
+  color: #fff;
+}
+
+wx-picker {
+  display: block;
+  cursor: pointer;
+}
+
+wx-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+wx-rich-text {
+  display: block;
+  line-height: 1.55;
+}
+
+wx-movable-area {
+  position: relative;
+  width: 100px;
+  height: 100px;
+  overflow: hidden;
+}
+
+wx-movable-view {
+  position: absolute;
+  left: 0;
+  top: 0;
+  touch-action: none;
+  cursor: grab;
+}
+
+wx-movable-view:active {
+  cursor: grabbing;
+}
+
+wx-canvas {
+  display: block;
+  width: 300px;
+  height: 150px;
+}
+
+wx-canvas > canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+wx-video {
+  display: block;
+  width: 100%;
+  height: 200px;
+  background: #000;
+}
+
+wx-video > video {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ---------- WeChat Overlays (Toast, Modal, ActionSheet, Picker, Lightbox, Capsule) ---------- */
+.mp-mask {
+  position: absolute;
+  inset: 0;
+  background: var(--wx-overlay-bg);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: mp-fade 0.16s ease;
+}
+
+.mp-mask.sheet-mode {
+  align-items: flex-end;
+  padding: 0;
+}
+
+@keyframes mp-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mp-toast {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 80;
+  min-width: 112px;
+  max-width: 240px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(24, 24, 24, 0.88);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.4;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.mp-toast.text-only {
+  min-width: auto;
+  padding: 10px 16px;
+  font-size: 13.5px;
+}
+
+.mp-toast-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 79;
+  background: transparent;
+}
+
+.mp-modal {
+  width: 100%;
+  max-width: 300px;
+  border-radius: 12px;
+  background: var(--wx-sheet-bg);
+  color: var(--wx-fg);
+  overflow: hidden;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.3);
+}
+
+.mp-modal-hd {
+  padding: 20px 20px 6px;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.mp-modal-bd {
+  padding: 10px 22px 20px;
+  text-align: center;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--wx-fg-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.mp-modal-inp {
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--wx-border);
+  background: var(--wx-bg);
+  color: var(--wx-fg);
+  font-size: 14px;
+  outline: none;
+}
+
+.mp-modal-ft {
+  display: flex;
+  border-top: 1px solid var(--wx-border);
+}
+
+.mp-modal-btn {
+  flex: 1;
+  height: 48px;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--wx-fg);
+}
+
+.mp-modal-btn + .mp-modal-btn {
+  border-left: 1px solid var(--wx-border);
+}
+
+.mp-modal-btn:active {
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.mp-sheet {
+  width: 100%;
+  border-radius: 14px 14px 0 0;
+  background: var(--wx-sheet-bg);
+  color: var(--wx-fg);
+  overflow: hidden;
+  max-height: 75%;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-sheet-item {
+  width: 100%;
+  padding: 14px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--wx-border);
+  background: transparent;
+  color: inherit;
+  font-size: 15.5px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.mp-sheet-item:active {
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.mp-sheet-gap {
+  height: 8px;
+  background: var(--wx-bg);
+}
+
+.mp-picker-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--wx-border);
+}
+
+.mp-picker-hd button {
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.mp-picker-bd {
+  padding: 12px 16px 20px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.mp-picker-opt {
+  padding: 10px 12px;
+  text-align: center;
+  border-radius: 8px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.mp-picker-opt.on {
+  background: rgba(7, 193, 96, 0.14);
+  color: var(--wx-green);
+  font-weight: 600;
+}
+
+.mp-picker-cols {
+  display: flex;
+  gap: 8px;
+}
+
+.mp-picker-col {
+  flex: 1;
+  max-height: 210px;
+  overflow: auto;
+}
+
+.mp-lightbox {
+  position: absolute;
+  inset: 0;
+  z-index: 90;
+  background: #000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.mp-lightbox img {
+  max-width: 100%;
+  max-height: 82%;
+  object-fit: contain;
+}
+
+.mp-lightbox-bar {
+  position: absolute;
+  bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 13px;
+}
+
+.mp-lightbox-bar button {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  border-radius: 999px;
+  padding: 4px 12px;
+  cursor: pointer;
+}

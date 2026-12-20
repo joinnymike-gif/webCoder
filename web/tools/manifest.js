@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (47 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (49 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -100,6 +100,11 @@
       descZh: '当前页直接运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网与 APK arm64 预检）',
       descEn: 'In-tab Android 17 emulator (wasmdroid Wasm + OPFS + built-in Wisp network & APK arm64 inspector)',
       kw: 'android emulator wasmdroid lineageos apk apks xapk apkm arm64 wasm unkernel mobile' },
+    { id: 'miniprogram', cat: 'dev', tier: 'A', icon: '📱', color: '#07c160',
+      zh: '微信小程序模拟器', en: 'WeChat Mini Program Simulator',
+      descZh: '纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、wx.* API 与 DevTools 调试器',
+      descEn: 'Browser-native WXML/WXSS/JS/WXS sandbox with rpx, custom components, wx.* APIs & DevTools',
+      kw: 'wechat miniprogram wxapp wxml wxss wxs simulator preview weixin 小程序 微信 模拟器' },
 
     // --- Tier A: 7 Productivity & AI Tools ---
     { id: 'snippets', cat: 'extra', tier: 'A', icon: '✂', color: '#facc15',
@@ -173,7 +178,12 @@
       descZh: '纯浏览器本地高清预览 PDF 文档、目录检索与页码跳转', descEn: 'Read-only browser-local native PDF viewer with zoom, search & print',
       kw: 'pdf preview viewer reader document office' },
 
-    // --- Tier B: 9 Companion-Backed System & SSH Tools ---
+    // --- Tier B: 10 System, SSH & Remote Tools (1 Browser-Native + 9 Companion-Backed) ---
+    { id: 'remote', cat: 'sys', tier: 'A', icon: '🖥️', color: '#38bdf8',
+      zh: '远程桌面控制', en: 'Remote Desktop',
+      descZh: '浏览器原生 P2P WebRTC 远程桌面（60fps 硬件流、扫码直连、剪贴板/文件互传与可选本机键鼠控制）',
+      descEn: 'Browser-native P2P WebRTC remote desktop (60fps HW stream, QR join, clipboard/files & optional OS input)',
+      kw: 'remote desktop tailremote webrtc screen share control rdp vnc p2p lan tailscale' },
     { id: 'ssh', cat: 'sys', tier: 'B', icon: '>_', color: '#22d3ee',
       zh: 'SSH 终端', en: 'SSH Terminal',
       descZh: '仿 Tabby 多标签远程 VPS 终端（本地直连不上云）', descEn: 'Tabby-style multi-tab local SSH client (zero cloud)',

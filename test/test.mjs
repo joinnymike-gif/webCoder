@@ -23,16 +23,24 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'sys.js', 'ssh.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'remote.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
   assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(src), `no CDN hosts in web/tools/${tf}`);
   assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(src), `no eval/new Function in web/tools/${tf}`);
 }
+const mpSandboxJs = fs.readFileSync(path.join(rootDir, 'web', 'mp-sandbox.js'), 'utf8');
+new Function(mpSandboxJs);
+assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(mpSandboxJs), 'no CDN hosts in web/mp-sandbox.js');
+assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(mpSandboxJs), 'no eval/new Function in web/mp-sandbox.js');
+const mpToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'miniprogram.js'), 'utf8');
+assert.ok(mpToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !mpToolSrc.includes('allow-same-origin'), 'miniprogram iframe is sandboxed without allow-same-origin');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 47, 'toolbox manifest registers all 47 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 49, 'toolbox manifest registers all 49 Tier A + B tools');
 assert.ok(/id:\s*'android',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers android tool under dev');
+assert.ok(/id:\s*'miniprogram',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under dev');
+assert.ok(/id:\s*'remote',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers remote tool under sys');
 assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
 for (const docId of ['wordview', 'excelview', 'pptview', 'pdfview']) {
   assert.ok(new RegExp(`id:\\s*'${docId}',\\s*cat:\\s*'media'`).test(manifestSrc), `toolbox manifest registers ${docId} under media`);
@@ -59,8 +67,10 @@ assert.ok(/^https:\/\/\s*\{/m.test(caddySrc) && /^\s*on_demand\s*$/m.test(caddyS
 
 const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
 const wasmdroidFile = path.join(rootDir, 'wasmdroid.mjs');
+const remoteSignalFile = path.join(rootDir, 'remote-signal.mjs');
 const companionFile = path.join(rootDir, 'companion', 'companion.mjs');
 assert.equal(spawnSync(process.execPath, ['--check', wasmdroidFile]).status, 0, 'wasmdroid parses');
+assert.equal(spawnSync(process.execPath, ['--check', remoteSignalFile]).status, 0, 'remote-signal parses');
 assert.equal(spawnSync(process.execPath, ['--check', companionFile]).status, 0, 'companion parses');
 assert.ok(bridgeSrc.includes('ws://127.0.0.1:*') && bridgeSrc.includes('wss://127.0.0.1:*') && bridgeSrc.includes('wss://localhost:*') && bridgeSrc.includes('http://localhost:*'), 'app CSP connect-src allows loopback companion (ws/wss) only');
 assert.ok(bridgeSrc.includes("object-src 'self' blob:"), 'app CSP allows blob object-src for local PDF preview');
@@ -234,10 +244,32 @@ try {
   assert.equal(jsonSess.status, 200, 'issues session on tool subdomain origin');
   const androidJsRes = await f('/tools/android.js');
   assert.equal(androidJsRes.status, 200, 'serves /tools/android.js');
+  const remoteJsRes = await f('/tools/remote.js');
+  assert.equal(remoteJsRes.status, 200, 'serves /tools/remote.js');
+  const remoteSubRes = await rawHttp(PORT, '/', 'GET', { host: `remote.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(remoteSubRes.status, 200, 'serves remote.localhost tool subdomain');
+  assert.ok(remoteSubRes.body.includes('<meta name="webide-tool" content="remote">'), 'injects webide-tool=remote');
+  assert.ok(remoteSubRes.body.includes('<title>Remote Desktop'), 'sets tool-specific title on remote subdomain');
   const androidSubRes = await rawHttp(PORT, '/', 'GET', { host: `android.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(androidSubRes.status, 200, 'serves android.localhost tool subdomain');
   assert.ok(androidSubRes.body.includes('<meta name="webide-tool" content="android">'), 'injects webide-tool=android');
   assert.ok(androidSubRes.body.includes('<title>Android Emulator'), 'sets tool-specific title on android subdomain');
+  const mpHtmlRes = await f('/mp-sandbox.html');
+  assert.equal(mpHtmlRes.status, 200, 'serves /mp-sandbox.html');
+  assert.equal(mpHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.html sets COEP credentialless');
+  assert.equal(mpHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'mp-sandbox.html sets X-Frame-Options SAMEORIGIN');
+  const mpCsp = mpHtmlRes.headers.get('content-security-policy') || '';
+  assert.ok(mpCsp.includes("frame-ancestors 'self'") && !mpCsp.includes("'unsafe-eval'"), 'mp-sandbox.html CSP allows same-origin framing without unsafe-eval');
+  const mpJsRes = await f('/mp-sandbox.js');
+  assert.equal(mpJsRes.status, 200, 'serves /mp-sandbox.js');
+  assert.equal(mpJsRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.js sets COEP credentialless');
+  const mpCssRes = await f('/mp-sandbox.css');
+  assert.equal(mpCssRes.status, 200, 'serves /mp-sandbox.css');
+  assert.equal(mpCssRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.css sets COEP credentialless');
+  const mpSubRes = await rawHttp(PORT, '/', 'GET', { host: `miniprogram.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(mpSubRes.status, 200, 'serves miniprogram.localhost tool subdomain');
+  assert.ok(mpSubRes.body.includes('<meta name="webide-tool" content="miniprogram">'), 'injects webide-tool=miniprogram');
+  assert.ok(mpSubRes.body.includes('<title>WeChat Mini Program Simulator'), 'sets tool-specific title on miniprogram subdomain');
   const evilSubRes = await rawHttp(PORT, '/', 'GET', { host: `evil.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(evilSubRes.status, 403, 'rejects unknown tool subdomain on localhost');
 
@@ -251,7 +283,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (47 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (49 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -263,7 +295,7 @@ try {
   const llmsTxtBody = await (await f('/llms.txt')).text();
   assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
   const llmsFullBody = await (await f('/llms-full.txt')).text();
-  for (const sub of ['json', 'android', 'wordview', 'ssh', 'updater']) {
+  for (const sub of ['json', 'android', 'miniprogram', 'remote', 'wordview', 'ssh', 'updater']) {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
@@ -275,7 +307,7 @@ try {
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 47, `${pth} has 47-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 49, `${pth} has 49-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy
@@ -563,6 +595,7 @@ try {
     assert.equal(h.sysTools, false, 'companion --enable-ssh keeps sysTools: false');
     assert.equal((await fetch(CSHB + '/sys/ssh/keys', { headers: ch })).status, 200, '--enable-ssh allows /sys/ssh/keys');
     assert.equal((await fetch(CSHB + '/sys/metrics', { headers: ch })).status, 403, '--enable-ssh keeps /sys/metrics disabled');
+    assert.equal((await fetch(CSHB + '/sys/remote/caps', { headers: ch })).status, 403, '--enable-ssh keeps /sys/remote/caps disabled');
     const compSrc = fs.readFileSync(companionFile, 'utf8');
     assert.ok(compSrc.includes("'ServerAliveInterval=15'") && compSrc.includes("'ServerAliveCountMax=6'") && compSrc.includes("'TCPKeepAlive=yes'"), 'companion.mjs sets hardened SSH keepalive options');
     // Verify WS /sys/ssh responds to JSON ping even when piggybacked in Upgrade head buffer
@@ -612,6 +645,11 @@ try {
     assert.equal(lookalike.status, 403, 'companion rejects lookalike domain');
     const schemeBad = await fetch(CSUB + '/health', { headers: { origin: 'http://sysmon.mywebide.com' } });
     assert.equal(schemeBad.status, 403, 'companion rejects http:// scheme when https:// is allowlisted');
+    const remCaps = await fetch(CSUB + '/sys/remote/caps', { headers: { authorization: 'Bearer ' + CT } });
+    assert.equal(remCaps.status, 200, '--enable-sys-tools enables /sys/remote/caps');
+    const remCapsJson = await remCaps.json();
+    assert.equal(remCapsJson.ok, true);
+    assert.equal(remCapsJson.platform, process.platform, '/sys/remote/caps reports platform');
   } finally {
     subCompProc.kill();
     fs.rmSync(compRoot, { recursive: true, force: true });
@@ -794,6 +832,105 @@ try {
     wdBridge.kill();
     mockReleaseSrv.close();
   }
+
+  // End-to-end WebSocket test for /remote/signal signaling relay (create -> bad PIN -> join -> relay -> host-left + cross-origin 403)
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('/remote/signal test timed out')), 8000);
+    const badSock = net.connect(PORT, '127.0.0.1');
+    badSock.on('connect', () => {
+      badSock.write(`GET /remote/signal HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nOrigin: https://evil.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ${Buffer.from('0123456789abcdef').toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    });
+    let badResp = '';
+    badSock.on('data', d => { badResp += d.toString('utf8'); });
+    badSock.on('end', () => {
+      try {
+        assert.ok(badResp.includes('403 Forbidden'), 'rejects cross-origin /remote/signal upgrade');
+        function openSignalWs(origin) {
+          return new Promise((res2, rej2) => {
+            const s = net.connect(PORT, '127.0.0.1');
+            let raw = Buffer.alloc(0), pastHttp = false;
+            const queue = [], waiters = [];
+            const push = (obj) => { if (waiters.length) waiters.shift()(obj); else queue.push(obj); };
+            const send = (obj) => {
+              const payload = Buffer.from(JSON.stringify(obj), 'utf8');
+              const mask = Buffer.from([7, 3, 9, 1]);
+              let hdr;
+              if (payload.length < 126) hdr = Buffer.from([0x81, 0x80 | payload.length]);
+              else { hdr = Buffer.alloc(4); hdr[0] = 0x81; hdr[1] = 0x80 | 126; hdr.writeUInt16BE(payload.length, 2); }
+              s.write(Buffer.concat([hdr, mask, Buffer.from(payload.map((b, i) => b ^ mask[i % 4]))]));
+            };
+            const recv = () => queue.length ? Promise.resolve(queue.shift()) : new Promise(r => waiters.push(r));
+            s.on('connect', () => s.write(`GET /remote/signal HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\nOrigin: ${origin}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: ${Buffer.from('abcdef0123456789').toString('base64')}\r\nSec-WebSocket-Version: 13\r\n\r\n`));
+            s.on('data', chunk => {
+              raw = Buffer.concat([raw, chunk]);
+              if (!pastHttp) {
+                const i = raw.indexOf('\r\n\r\n');
+                if (i < 0) return;
+                const head = raw.subarray(0, i).toString('utf8');
+                if (!head.includes('101 Switching Protocols')) return rej2(new Error('WS upgrade failed: ' + head));
+                raw = raw.subarray(i + 4);
+                pastHttp = true;
+                res2({ send, recv, close: () => s.destroy() });
+              }
+              while (raw.length >= 2) {
+                const op = raw[0] & 0x0f;
+                let len = raw[1] & 0x7f, at = 2;
+                if (len === 126) { if (raw.length < 4) return; len = raw.readUInt16BE(2); at = 4; }
+                if (raw.length < at + len) return;
+                const body = raw.subarray(at, at + len);
+                raw = raw.subarray(at + len);
+                if (op === 0x01) push(JSON.parse(body.toString('utf8')));
+              }
+            });
+            s.on('error', rej2);
+          });
+        }
+        (async () => {
+          const host = await openSignalWs(B);
+          const viewer = await openSignalWs(B);
+          try {
+            host.send({ t: 'create', room: 'RM2026', pin: '654321', meta: { label: 'Mac', osInput: true } });
+            const created = await host.recv();
+            assert.equal(created.t, 'created');
+            assert.equal(created.room, 'RM2026');
+
+            viewer.send({ t: 'join', room: 'RM2026', pin: '000000' });
+            const badPin = await viewer.recv();
+            assert.equal(badPin.t, 'error');
+            assert.equal(badPin.code, 'bad-pin');
+
+            viewer.send({ t: 'join', room: 'RM2026', pin: '654321', name: 'TestViewer' });
+            const joined = await viewer.recv();
+            assert.equal(joined.t, 'joined');
+            const peerJoin = await host.recv();
+            assert.equal(peerJoin.t, 'peer-join');
+            assert.equal(peerJoin.peerId, joined.peerId);
+
+            host.send({ t: 'offer', to: joined.peerId, sdp: { type: 'offer', sdp: 'v=0' } });
+            const offer = await viewer.recv();
+            assert.equal(offer.t, 'offer');
+            assert.equal(offer.from, 'host');
+            assert.equal(offer.sdp.sdp, 'v=0');
+
+            viewer.send({ t: 'answer', sdp: { type: 'answer', sdp: 'v=0-ans' } });
+            const ans = await host.recv();
+            assert.equal(ans.t, 'answer');
+            assert.equal(ans.from, joined.peerId);
+
+            host.close();
+            const left = await viewer.recv();
+            assert.equal(left.t, 'host-left');
+            clearTimeout(timer);
+            resolve();
+          } finally {
+            host.close();
+            viewer.close();
+          }
+        })().catch(e => { clearTimeout(timer); reject(e); });
+      } catch (e) { clearTimeout(timer); reject(e); }
+    });
+    badSock.on('error', e => { clearTimeout(timer); reject(e); });
+  });
 
   // Verify ZERO files/folders were created on the server (stateless host)
   assert.deepEqual(fs.readdirSync(home), [], 'server never writes user files or state to disk');

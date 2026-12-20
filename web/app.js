@@ -5522,6 +5522,16 @@ window.webideHost = {
     const { files } = await vfsAllFiles(p);
     return files;
   },
+  readWorkspaceFile: async (rel) => {
+    const p = activeProj();
+    if (!p) throw new Error('No open workspace');
+    return vfsReadFile(p, rel);
+  },
+  readWorkspaceBytes: async (rel) => {
+    const p = activeProj();
+    if (!p) throw new Error('No open workspace');
+    return vfsReadBytes(p, rel);
+  },
   renameWorkspaceFile: async (oldRel, newRel) => {
     const p = activeProj();
     if (!p) throw new Error('No open workspace');

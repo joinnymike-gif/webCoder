@@ -2,7 +2,7 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-COPY bridge.mjs wasmdroid.mjs ./
+COPY bridge.mjs wasmdroid.mjs remote-signal.mjs ./
 COPY companion/companion.mjs companion/install.sh companion/install.ps1 ./companion/
 COPY web ./web
 COPY site ./site
