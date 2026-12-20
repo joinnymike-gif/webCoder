@@ -874,15 +874,26 @@ const server = http.createServer(async (req, res) => {
       try { payload = staticPayload(abs); } catch { return reply(res, 404, 'not found'); }
       const immutable = p.startsWith('/vendor/');
       const cacheCtl = immutable ? 'public, max-age=31536000, immutable' : 'no-cache';
+      const isMpAsset = p === '/mp-sandbox.js' || p === '/mp-sandbox.css';
+      const isMpSandbox = p === '/mp-sandbox.html' || isMpAsset;
+      const mpCsp = `default-src 'none'; script-src ${origin0} blob:; style-src ${origin0} 'unsafe-inline' blob:; img-src ${origin0} data: blob: https:; font-src ${origin0} data:; media-src ${origin0} data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'`;
+      const corp = isMpAsset ? 'cross-origin' : 'same-origin';
       if (req.headers['if-none-match'] === payload.etag) {
-        res.writeHead(304, { etag: payload.etag, 'cache-control': cacheCtl }); return res.end();
+        const hdr304 = { etag: payload.etag, 'cache-control': cacheCtl };
+        if (isMpSandbox) {
+          hdr304['cross-origin-resource-policy'] = corp;
+          hdr304['cross-origin-embedder-policy'] = 'credentialless';
+          if (p === '/mp-sandbox.html') {
+            hdr304['x-frame-options'] = 'SAMEORIGIN';
+            hdr304['content-security-policy'] = mpCsp;
+          }
+        }
+        res.writeHead(304, hdr304); return res.end();
       }
       const useGz = req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
-      const isMpSandbox = p === '/mp-sandbox.html' || p === '/mp-sandbox.js' || p === '/mp-sandbox.css';
-      const mpCsp = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'";
       return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? payload.gz : payload.raw, STATIC_MIME[path.extname(abs).toLowerCase()], {
         'cache-control': cacheCtl, etag: payload.etag,
-        'cross-origin-resource-policy': 'same-origin',
+        'cross-origin-resource-policy': corp,
         ...((p === '/ext-host.html' || isMpSandbox) && { 'cross-origin-embedder-policy': 'credentialless' }),
         ...((p === '/ext-host.html' || p === '/mp-sandbox.html') && { 'x-frame-options': 'SAMEORIGIN' }),
         'content-security-policy': p === '/ext-host.html'

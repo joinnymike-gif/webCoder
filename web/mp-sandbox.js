@@ -2769,7 +2769,8 @@
     const compPath = vnode.compPath;
     const files = runtime.files;
     const capture = {};
-    const def = execModuleSync(compPath + '.js', capture) && capture.component || {};
+    execModuleSync(compPath + '.js', capture);
+    const def = capture.component || {};
     let cfg = {};
     try { cfg = JSON.parse(files[compPath + '.json'] || '{}'); } catch {}
 

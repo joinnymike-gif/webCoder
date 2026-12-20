@@ -259,13 +259,15 @@ try {
   assert.equal(mpHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.html sets COEP credentialless');
   assert.equal(mpHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'mp-sandbox.html sets X-Frame-Options SAMEORIGIN');
   const mpCsp = mpHtmlRes.headers.get('content-security-policy') || '';
-  assert.ok(mpCsp.includes("frame-ancestors 'self'") && !mpCsp.includes("'unsafe-eval'"), 'mp-sandbox.html CSP allows same-origin framing without unsafe-eval');
+  assert.ok(mpCsp.includes(`script-src ${B} blob:`) && mpCsp.includes(`style-src ${B}`) && mpCsp.includes("frame-ancestors 'self'") && !mpCsp.includes("'unsafe-eval'"), 'mp-sandbox.html CSP allows host-origin opaque-iframe assets and same-origin framing without unsafe-eval');
   const mpJsRes = await f('/mp-sandbox.js');
   assert.equal(mpJsRes.status, 200, 'serves /mp-sandbox.js');
   assert.equal(mpJsRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.js sets COEP credentialless');
+  assert.equal(mpJsRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'mp-sandbox.js sets CORP cross-origin for opaque iframe');
   const mpCssRes = await f('/mp-sandbox.css');
   assert.equal(mpCssRes.status, 200, 'serves /mp-sandbox.css');
   assert.equal(mpCssRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.css sets COEP credentialless');
+  assert.equal(mpCssRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'mp-sandbox.css sets CORP cross-origin for opaque iframe');
   const mpSubRes = await rawHttp(PORT, '/', 'GET', { host: `miniprogram.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(mpSubRes.status, 200, 'serves miniprogram.localhost tool subdomain');
   assert.ok(mpSubRes.body.includes('<meta name="webide-tool" content="miniprogram">'), 'injects webide-tool=miniprogram');
