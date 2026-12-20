@@ -875,30 +875,41 @@ const server = http.createServer(async (req, res) => {
       const immutable = p.startsWith('/vendor/');
       const cacheCtl = immutable ? 'public, max-age=31536000, immutable' : 'no-cache';
       const isMpAsset = p === '/mp-sandbox.js' || p === '/mp-sandbox.css';
-      const isMpSandbox = p === '/mp-sandbox.html' || isMpAsset;
+      const isMpHtml = p === '/mp-sandbox.html';
+      const isMpSandbox = isMpHtml || isMpAsset;
       const mpCsp = `default-src 'none'; script-src ${origin0} blob:; style-src ${origin0} 'unsafe-inline' blob:; img-src ${origin0} data: blob: https:; font-src ${origin0} data:; media-src ${origin0} data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'`;
       const corp = isMpAsset ? 'cross-origin' : 'same-origin';
-      if (req.headers['if-none-match'] === payload.etag) {
-        const hdr304 = { etag: payload.etag, 'cache-control': cacheCtl };
+      const cssV = isMpHtml ? assetVersion('mp-sandbox.css') : '';
+      const jsV = isMpHtml ? assetVersion('mp-sandbox.js') : '';
+      const etag = isMpHtml ? `"${payload.etag.slice(1, -1)}-${cssV}-${jsV}"` : payload.etag;
+      if (req.headers['if-none-match'] === etag) {
+        const hdr304 = { etag, 'cache-control': cacheCtl };
         if (isMpSandbox) {
           hdr304['cross-origin-resource-policy'] = corp;
           hdr304['cross-origin-embedder-policy'] = 'credentialless';
-          if (p === '/mp-sandbox.html') {
+          if (isMpHtml) {
             hdr304['x-frame-options'] = 'SAMEORIGIN';
             hdr304['content-security-policy'] = mpCsp;
           }
         }
         res.writeHead(304, hdr304); return res.end();
       }
-      const useGz = req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
-      return reply(res, 200, req.method === 'HEAD' ? '' : useGz ? payload.gz : payload.raw, STATIC_MIME[path.extname(abs).toLowerCase()], {
-        'cache-control': cacheCtl, etag: payload.etag,
+      const useGz = !isMpHtml && req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      const outBody = req.method === 'HEAD'
+        ? ''
+        : isMpHtml
+          ? Buffer.from(payload.raw.toString('utf8')
+              .replaceAll('"/mp-sandbox.css"', `"/mp-sandbox.css?v=${cssV}"`)
+              .replaceAll('"/mp-sandbox.js"', `"/mp-sandbox.js?v=${jsV}"`))
+          : useGz ? payload.gz : payload.raw;
+      return reply(res, 200, outBody, STATIC_MIME[path.extname(abs).toLowerCase()], {
+        'cache-control': cacheCtl, etag,
         'cross-origin-resource-policy': corp,
         ...((p === '/ext-host.html' || isMpSandbox) && { 'cross-origin-embedder-policy': 'credentialless' }),
-        ...((p === '/ext-host.html' || p === '/mp-sandbox.html') && { 'x-frame-options': 'SAMEORIGIN' }),
+        ...((p === '/ext-host.html' || isMpHtml) && { 'x-frame-options': 'SAMEORIGIN' }),
         'content-security-policy': p === '/ext-host.html'
           ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'"
-          : p === '/mp-sandbox.html' ? mpCsp : APP_CSP,
+          : isMpHtml ? mpCsp : APP_CSP,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }

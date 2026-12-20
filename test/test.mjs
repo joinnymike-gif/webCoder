@@ -260,6 +260,13 @@ try {
   assert.equal(mpHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'mp-sandbox.html sets X-Frame-Options SAMEORIGIN');
   const mpCsp = mpHtmlRes.headers.get('content-security-policy') || '';
   assert.ok(mpCsp.includes(`script-src ${B} blob:`) && mpCsp.includes(`style-src ${B}`) && mpCsp.includes("frame-ancestors 'self'") && !mpCsp.includes("'unsafe-eval'"), 'mp-sandbox.html CSP allows host-origin opaque-iframe assets and same-origin framing without unsafe-eval');
+  const mpHtmlBody = await mpHtmlRes.text();
+  const mpCssMatch = mpHtmlBody.match(/href="(\/mp-sandbox\.css\?v=[0-9a-f]{12})"/);
+  const mpJsMatch = mpHtmlBody.match(/src="(\/mp-sandbox\.js\?v=[0-9a-f]{12})"/);
+  assert.ok(mpCssMatch && mpJsMatch, 'mp-sandbox.html pins mp-sandbox.css and mp-sandbox.js by content version');
+  const mpCssVerRes = await f(mpCssMatch[1]);
+  assert.equal(mpCssVerRes.status, 200, 'serves versioned /mp-sandbox.css');
+  assert.equal(mpCssVerRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'versioned mp-sandbox.css sets CORP cross-origin');
   const mpJsRes = await f('/mp-sandbox.js');
   assert.equal(mpJsRes.status, 200, 'serves /mp-sandbox.js');
   assert.equal(mpJsRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.js sets COEP credentialless');
