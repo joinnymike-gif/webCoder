@@ -516,6 +516,7 @@ function assetVersion(name) {
 function isStaticPath(p) {
   return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html'
     || p === '/mp-sandbox.html' || p === '/mp-sandbox.js' || p === '/mp-sandbox.css'
+    || p === '/tg-sandbox.html' || p === '/tg-sandbox.js' || p === '/tg-sandbox.css'
     || p.startsWith('/vendor/') || p.startsWith('/tools/');
 }
 
@@ -874,42 +875,43 @@ const server = http.createServer(async (req, res) => {
       try { payload = staticPayload(abs); } catch { return reply(res, 404, 'not found'); }
       const immutable = p.startsWith('/vendor/');
       const cacheCtl = immutable ? 'public, max-age=31536000, immutable' : 'no-cache';
-      const isMpAsset = p === '/mp-sandbox.js' || p === '/mp-sandbox.css';
-      const isMpHtml = p === '/mp-sandbox.html';
-      const isMpSandbox = isMpHtml || isMpAsset;
-      const mpCsp = `default-src 'none'; script-src ${origin0} blob:; style-src ${origin0} 'unsafe-inline' blob:; img-src ${origin0} data: blob: https:; font-src ${origin0} data:; media-src ${origin0} data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'`;
-      const corp = isMpAsset ? 'cross-origin' : 'same-origin';
-      const cssV = isMpHtml ? assetVersion('mp-sandbox.css') : '';
-      const jsV = isMpHtml ? assetVersion('mp-sandbox.js') : '';
-      const etag = isMpHtml ? `"${payload.etag.slice(1, -1)}-${cssV}-${jsV}"` : payload.etag;
+      const sandboxPrefix = p.startsWith('/mp-sandbox.') ? 'mp-sandbox' : p.startsWith('/tg-sandbox.') ? 'tg-sandbox' : '';
+      const isSandboxAsset = !!sandboxPrefix && (p === `/${sandboxPrefix}.js` || p === `/${sandboxPrefix}.css`);
+      const isSandboxHtml = !!sandboxPrefix && p === `/${sandboxPrefix}.html`;
+      const isSandbox = isSandboxHtml || isSandboxAsset;
+      const sandboxCsp = `default-src 'none'; script-src ${origin0} blob:; style-src ${origin0} 'unsafe-inline' blob:; img-src ${origin0} data: blob: https:; font-src ${origin0} data:; media-src ${origin0} data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'`;
+      const corp = isSandboxAsset ? 'cross-origin' : 'same-origin';
+      const cssV = isSandboxHtml ? assetVersion(`${sandboxPrefix}.css`) : '';
+      const jsV = isSandboxHtml ? assetVersion(`${sandboxPrefix}.js`) : '';
+      const etag = isSandboxHtml ? `"${payload.etag.slice(1, -1)}-${cssV}-${jsV}"` : payload.etag;
       if (req.headers['if-none-match'] === etag) {
         const hdr304 = { etag, 'cache-control': cacheCtl };
-        if (isMpSandbox) {
+        if (isSandbox) {
           hdr304['cross-origin-resource-policy'] = corp;
           hdr304['cross-origin-embedder-policy'] = 'credentialless';
-          if (isMpHtml) {
+          if (isSandboxHtml) {
             hdr304['x-frame-options'] = 'SAMEORIGIN';
-            hdr304['content-security-policy'] = mpCsp;
+            hdr304['content-security-policy'] = sandboxCsp;
           }
         }
         res.writeHead(304, hdr304); return res.end();
       }
-      const useGz = !isMpHtml && req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+      const useGz = !isSandboxHtml && req.method === 'GET' && payload.gz && /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
       const outBody = req.method === 'HEAD'
         ? ''
-        : isMpHtml
+        : isSandboxHtml
           ? Buffer.from(payload.raw.toString('utf8')
-              .replaceAll('"/mp-sandbox.css"', `"/mp-sandbox.css?v=${cssV}"`)
-              .replaceAll('"/mp-sandbox.js"', `"/mp-sandbox.js?v=${jsV}"`))
+              .replaceAll(`"/${sandboxPrefix}.css"`, `"/${sandboxPrefix}.css?v=${cssV}"`)
+              .replaceAll(`"/${sandboxPrefix}.js"`, `"/${sandboxPrefix}.js?v=${jsV}"`))
           : useGz ? payload.gz : payload.raw;
       return reply(res, 200, outBody, STATIC_MIME[path.extname(abs).toLowerCase()], {
         'cache-control': cacheCtl, etag,
         'cross-origin-resource-policy': corp,
-        ...((p === '/ext-host.html' || isMpSandbox) && { 'cross-origin-embedder-policy': 'credentialless' }),
-        ...((p === '/ext-host.html' || isMpHtml) && { 'x-frame-options': 'SAMEORIGIN' }),
+        ...((p === '/ext-host.html' || isSandbox) && { 'cross-origin-embedder-policy': 'credentialless' }),
+        ...((p === '/ext-host.html' || isSandboxHtml) && { 'x-frame-options': 'SAMEORIGIN' }),
         'content-security-policy': p === '/ext-host.html'
           ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'"
-          : isMpHtml ? mpCsp : APP_CSP,
+          : isSandboxHtml ? sandboxCsp : APP_CSP,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }

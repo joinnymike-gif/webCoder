@@ -258,6 +258,13 @@
 .mp-mock-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: #0b0b12; display: grid; gap: 6px; }
 .mp-mock-box summary { cursor: pointer; }
 
+/* Mobile Telegram Mini App Simulator Helpers */
+.tg-form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.tg-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+.tg-theme-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border); background: #0b0b12; font-size: 11px; color: var(--fg); cursor: pointer; }
+.tg-theme-item input[type="color"] { width: 22px; height: 22px; border: 0; padding: 0; background: transparent; cursor: pointer; }
+.tg-ev-row { color: #7dd3fc; }
+
 @media (max-width: 960px) {
   .mp-shell { grid-template-columns: minmax(0, 1fr); overflow: auto; }
   .mp-right { grid-template-rows: 320px 260px; }

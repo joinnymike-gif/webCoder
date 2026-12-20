@@ -18,6 +18,7 @@
   const TOOL_MODULE_PATHS = {
     android: '/tools/android.js',
     miniprogram: '/tools/miniprogram.js',
+    telegram: '/tools/telegram.js',
     remote: '/tools/remote.js',
     ssh: '/tools/ssh.js',
     wordview: '/tools/docs.js',
@@ -25,7 +26,7 @@
     pptview: '/tools/docs.js',
     pdfview: '/tools/docs.js',
   };
-  const FULL_HEIGHT_TOOLS = new Set(['android', 'miniprogram', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
+  const FULL_HEIGHT_TOOLS = new Set(['android', 'miniprogram', 'telegram', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
 
   function isZh() {
     return (host?.getLang?.() || 'en') === 'zh';

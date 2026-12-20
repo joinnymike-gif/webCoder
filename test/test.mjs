@@ -23,7 +23,7 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'remote.js', 'sys.js', 'ssh.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'telegram.js', 'remote.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
@@ -36,10 +36,17 @@ assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(mpSandboxJs), 'no CD
 assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(mpSandboxJs), 'no eval/new Function in web/mp-sandbox.js');
 const mpToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'miniprogram.js'), 'utf8');
 assert.ok(mpToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !mpToolSrc.includes('allow-same-origin'), 'miniprogram iframe is sandboxed without allow-same-origin');
+const tgSandboxJs = fs.readFileSync(path.join(rootDir, 'web', 'tg-sandbox.js'), 'utf8');
+new Function(tgSandboxJs);
+assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(tgSandboxJs), 'no CDN hosts in web/tg-sandbox.js');
+assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(tgSandboxJs), 'no eval/new Function in web/tg-sandbox.js');
+const tgToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'telegram.js'), 'utf8');
+assert.ok(tgToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !tgToolSrc.includes('allow-same-origin'), 'telegram iframe is sandboxed without allow-same-origin');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 49, 'toolbox manifest registers all 49 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 50, 'toolbox manifest registers all 50 Tier A + B tools');
 assert.ok(/id:\s*'android',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers android tool under dev');
 assert.ok(/id:\s*'miniprogram',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under dev');
+assert.ok(/id:\s*'telegram',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers telegram tool under dev');
 assert.ok(/id:\s*'remote',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers remote tool under sys');
 assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
 for (const docId of ['wordview', 'excelview', 'pptview', 'pdfview']) {
@@ -279,6 +286,28 @@ try {
   assert.equal(mpSubRes.status, 200, 'serves miniprogram.localhost tool subdomain');
   assert.ok(mpSubRes.body.includes('<meta name="webide-tool" content="miniprogram">'), 'injects webide-tool=miniprogram');
   assert.ok(mpSubRes.body.includes('<title>WeChat Mini Program Simulator'), 'sets tool-specific title on miniprogram subdomain');
+  const tgHtmlRes = await f('/tg-sandbox.html');
+  assert.equal(tgHtmlRes.status, 200, 'serves /tg-sandbox.html');
+  assert.equal(tgHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'tg-sandbox.html sets COEP credentialless');
+  assert.equal(tgHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'tg-sandbox.html sets X-Frame-Options SAMEORIGIN');
+  const tgCsp = tgHtmlRes.headers.get('content-security-policy') || '';
+  assert.ok(tgCsp.includes(`script-src ${B} blob:`) && tgCsp.includes(`style-src ${B}`) && tgCsp.includes("frame-ancestors 'self'") && !tgCsp.includes("'unsafe-eval'"), 'tg-sandbox.html CSP allows host-origin opaque-iframe assets and same-origin framing without unsafe-eval');
+  const tgHtmlBody = await tgHtmlRes.text();
+  const tgCssMatch = tgHtmlBody.match(/href="(\/tg-sandbox\.css\?v=[0-9a-f]{12})"/);
+  const tgJsMatch = tgHtmlBody.match(/src="(\/tg-sandbox\.js\?v=[0-9a-f]{12})"/);
+  assert.ok(tgCssMatch && tgJsMatch, 'tg-sandbox.html pins tg-sandbox.css and tg-sandbox.js by content version');
+  const tgCssVerRes = await f(tgCssMatch[1]);
+  assert.equal(tgCssVerRes.status, 200, 'serves versioned /tg-sandbox.css');
+  assert.equal(tgCssVerRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'versioned tg-sandbox.css sets CORP cross-origin');
+  assert.equal(tgCssVerRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'versioned tg-sandbox.css sets COEP credentialless');
+  const tgJsVerRes = await f(tgJsMatch[1]);
+  assert.equal(tgJsVerRes.status, 200, 'serves versioned /tg-sandbox.js');
+  assert.equal(tgJsVerRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'versioned tg-sandbox.js sets CORP cross-origin');
+  assert.equal(tgJsVerRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'versioned tg-sandbox.js sets COEP credentialless');
+  const tgSubRes = await rawHttp(PORT, '/', 'GET', { host: `telegram.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(tgSubRes.status, 200, 'serves telegram.localhost tool subdomain');
+  assert.ok(tgSubRes.body.includes('<meta name="webide-tool" content="telegram">'), 'injects webide-tool=telegram');
+  assert.ok(tgSubRes.body.includes('<title>Telegram Mini App Simulator'), 'sets tool-specific title on telegram subdomain');
   const evilSubRes = await rawHttp(PORT, '/', 'GET', { host: `evil.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(evilSubRes.status, 403, 'rejects unknown tool subdomain on localhost');
 
@@ -292,7 +321,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (49 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (50 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -304,7 +333,7 @@ try {
   const llmsTxtBody = await (await f('/llms.txt')).text();
   assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
   const llmsFullBody = await (await f('/llms-full.txt')).text();
-  for (const sub of ['json', 'android', 'miniprogram', 'remote', 'wordview', 'ssh', 'updater']) {
+  for (const sub of ['json', 'android', 'miniprogram', 'telegram', 'remote', 'wordview', 'ssh', 'updater']) {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
@@ -316,7 +345,7 @@ try {
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 49, `${pth} has 49-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 50, `${pth} has 50-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy

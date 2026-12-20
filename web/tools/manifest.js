@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (49 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (50 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -105,6 +105,11 @@
       descZh: '纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、wx.* API 与 DevTools 调试器',
       descEn: 'Browser-native WXML/WXSS/JS/WXS sandbox with rpx, custom components, wx.* APIs & DevTools',
       kw: 'wechat miniprogram wxapp wxml wxss wxs simulator preview weixin 小程序 微信 模拟器' },
+    { id: 'telegram', cat: 'dev', tier: 'A', icon: '✈️', color: '#2aabee',
+      zh: 'Telegram 小程序模拟器', en: 'Telegram Mini App Simulator',
+      descZh: '手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区、Main/SecondaryButton、HMAC 验签与 DevTools）',
+      descEn: 'Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe areas, Main/SecondaryButton, HMAC initData & DevTools)',
+      kw: 'telegram mini app twa tma bot webapp mobile simulator initdata hmac theme mainbutton 飞机 电报 小程序 模拟器' },
 
     // --- Tier A: 7 Productivity & AI Tools ---
     { id: 'snippets', cat: 'extra', tier: 'A', icon: '✂', color: '#facc15',
