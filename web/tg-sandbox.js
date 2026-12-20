@@ -244,7 +244,7 @@
         { id: 'close', type: 'cancel' },
       ],
     }, (id) => {
-      if (id === 'reload') mountProject(state.files);
+      if (id === 'reload') send('requestReload', {});
       else if (id === 'fs') setMode(state.mode === 'fullscreen' ? 'expanded' : 'fullscreen');
     });
   };
@@ -622,6 +622,7 @@
         if (p.has_shine_effect !== undefined) cfg.hasShineEffect = !!p.has_shine_effect;
         if (p.position !== undefined) cfg.position = p.position;
         renderButtons();
+        logEvent(`${eventName}.setParams`, p);
         return api;
       },
     };

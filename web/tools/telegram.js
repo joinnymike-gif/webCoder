@@ -290,6 +290,7 @@
     let devTab = 'console';
     let sessionToken = makeToken();
     let frameReady = false;
+    let bootSeq = 0;
     let consoleLogs = [];
     let eventLogs = [];
     let storageDump = { cloud: [], device: [], secure: [] };
@@ -320,13 +321,10 @@
       await refreshInitData(false);
       sessionToken = makeToken();
       frameReady = false;
-      frame.src = '/tg-sandbox.html';
+      frame.src = '/tg-sandbox.html?r=' + (++bootSeq);
     };
 
-    const reloadSandbox = () => {
-      if (!frameReady) return bootSandbox();
-      sendToSandbox('reload', { files });
-    };
+    const reloadSandbox = () => bootSandbox();
 
     // ---------- Toolbar ----------
     const bar = el('div', 'tb-row mp-toolbar');
@@ -674,6 +672,8 @@
         mode = m.payload?.mode || mode;
         modeSel.value = mode;
         applyPhoneSize();
+      } else if (m.type === 'requestReload') {
+        bootSandbox();
       }
     };
 
