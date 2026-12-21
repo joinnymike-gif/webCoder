@@ -145,7 +145,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 - **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`remote.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 16 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
 - **隐私分层**：包含 **41 款纯前端本地工具**（含浏览器原生 P2P WebRTC 远程桌面控制，所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）与 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具与远程桌面可选键鼠注入需 `--enable-sys-tools`）。
 
-#### 开发工具（23 款 · 纯前端本地运行）
+#### 开发工具（20 款 · 纯前端本地运行）
 
 | 名称 | ID | 二级子域名（点击直达） | 说明 | 编辑器互通 |
 | --- | --- | --- | --- | --- |
@@ -169,9 +169,6 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 测试假数据生成 | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | 姓名/邮箱/手机号/合规身份证与 Luhn 卡号（JSON/CSV） | — |
 | JSONPath 查询 | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | 交互式 `$.store..price` 路径提取与过滤 | 双向读写 |
 | SSL / PEM 证书解析 | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | 本地解析 PEM 公钥、SAN 域名、有效期与 SHA-256 指纹 | 双向读写 |
-| Web 安卓模拟器 | `android` | [android.mywebide.com](https://android.mywebide.com/) | 当前页直接运行 Android 17（基于 wasmdroid Wasm 内核 + OPFS + 内置 Wisp 网络代理 + 本地 `.apk`/`.apks`/`.xapk`/`.apkm` arm64 预检） | — |
-| 微信小程序模拟器 | `miniprogram` | [miniprogram.mywebide.com](https://miniprogram.mywebide.com/) | 纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、`wx.*` API、5 Tab DevTools 与 ZIP 导入导出 | — |
-| Telegram 小程序模拟器 | `telegram` | [telegram.mywebide.com](https://telegram.mywebide.com/) | 手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区标尺、Main/SecondaryButton、HMAC-SHA256 验签与 DevTools） | — |
 
 #### 效率与 AI（7 款 · 纯前端本地运行）
 
@@ -200,10 +197,13 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | PPT 在线查看 | `pptview` | [pptview.mywebide.com](https://pptview.mywebide.com/) | 纯浏览器本地只读预览 `.pptx` 幻灯片、缩略图、备注与全屏放映 |
 | PDF 在线查看 | `pdfview` | [pdfview.mywebide.com](https://pdfview.mywebide.com/) | 纯浏览器本地高清只读预览 PDF 文档、目录检索、缩放打印与页码跳转 |
 
-#### 系统运维与 SSH（10 款 · 1 款浏览器原生 + 9 款需本机 Companion）
+#### 系统运维、模拟器与 SSH（13 款 · 4 款浏览器原生 + 9 款需本机 Companion）
 
 | 名称 | ID | 二级子域名（点击直达） | 说明 | Companion 参数 |
 | --- | --- | --- | --- | --- |
+| Web 安卓模拟器 | `android` | [android.mywebide.com](https://android.mywebide.com/) | 当前页运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网 + 本地 `.apk`/`.apks`/`.xapk`/`.apkm` arm64 预检 + 真机指纹伪装与风控检测套件） | 无需（纯浏览器本地） |
+| 微信小程序模拟器 | `miniprogram` | [miniprogram.mywebide.com](https://miniprogram.mywebide.com/) | 纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、`wx.*` API、5 Tab DevTools 与 ZIP 导入导出 | 无需（纯浏览器本地） |
+| Telegram 小程序模拟器 | `telegram` | [telegram.mywebide.com](https://telegram.mywebide.com/) | 手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区标尺、Main/SecondaryButton、HMAC-SHA256 验签与 DevTools） | 无需（纯浏览器本地） |
 | 远程桌面控制 | `remote` | [remote.mywebide.com](https://remote.mywebide.com/) | 浏览器原生 P2P WebRTC 远程桌面（60fps 硬件流、二维码直连、手动 SDP、剪贴板与文件互传；内置内存信令 `/remote/signal` 零媒体中转） | 可选 `--enable-sys-tools`（启用真实键鼠注入） |
 | SSH 终端 | `ssh` | [ssh.mywebide.com](https://ssh.mywebide.com/) | 仿 Tabby 多标签远程 VPS 终端（本地直连不上云，支持 `~/.ssh/config`、密钥读取、快捷密码粘贴与可选主密码加密保险库） | `--enable-ssh` 或 `--enable-sys-tools` |
 | 系统全维监控 | `sysmon` | [sysmon.mywebide.com](https://sysmon.mywebide.com/) | CPU / 内存 / 负载 / 磁盘分区与 Top 进程 | `--enable-sys-tools` |
@@ -378,7 +378,7 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 - **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `remote.js`, `ssh.js`, `sys.js`). The 16 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
 - **Privacy Tiers**: **41 pure browser-local tools** (including the browser-native P2P WebRTC Remote Desktop; all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads) and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools plus optional Remote Desktop OS input injection require `--enable-sys-tools`).
 
-#### Dev Tools (23 · Browser-Local)
+#### Dev Tools (20 · Browser-Local)
 
 | Name | ID | Subdomain (Click to Open) | Description | Editor I/O |
 | --- | --- | --- | --- | --- |
@@ -402,9 +402,6 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Mock Data | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | Names, emails, phones, valid CN IDs & Luhn cards (JSON/CSV) | — |
 | JSONPath Query | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | Interactive `$.store..price` path extraction & filtering | Read / Write |
 | X.509 Cert Inspector | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | Local PEM inspection for subject, SAN, expiry & SHA-256 fingerprint | Read / Write |
-| Android Emulator | `android` | [android.mywebide.com](https://android.mywebide.com/) | Run Android 17 directly in-tab via wasmdroid Wasm + OPFS + built-in Wisp relay & local `.apk`/`.apks`/`.xapk`/`.apkm` arm64 inspector | — |
-| WeChat Mini Program Simulator | `miniprogram` | [miniprogram.mywebide.com](https://miniprogram.mywebide.com/) | Browser-native WXML/WXSS/JS/WXS sandbox with rpx scaling, custom components, `wx.*` APIs, 5-tab DevTools & ZIP import/export | — |
-| Telegram Mini App Simulator | `telegram` | [telegram.mywebide.com](https://telegram.mywebide.com/) | Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe-area ruler, Main/SecondaryButton, HMAC-SHA256 `initData` signer & DevTools) | — |
 
 #### Productivity & AI (7 · Browser-Local)
 
@@ -433,10 +430,13 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | PPT Viewer | `pptview` | [pptview.mywebide.com](https://pptview.mywebide.com/) | Read-only browser-local `.pptx` slide viewer with thumbnails, notes & fullscreen |
 | PDF Viewer | `pdfview` | [pdfview.mywebide.com](https://pdfview.mywebide.com/) | Read-only browser-local native PDF viewer with outline search, zoom, print & page jump |
 
-#### System & SSH (10 · 1 Browser-Native + 9 Companion-Backed)
+#### System, Emulators & SSH (13 · 4 Browser-Native + 9 Companion-Backed)
 
 | Name | ID | Subdomain (Click to Open) | Description | Companion Flag |
 | --- | --- | --- | --- | --- |
+| Android Emulator | `android` | [android.mywebide.com](https://android.mywebide.com/) | Run Android 17 directly in-tab via wasmdroid Wasm + OPFS + Wisp relay, local `.apk`/`.apks`/`.xapk`/`.apkm` arm64 inspector, real-device spoofing & risk-control audit | None (browser-local) |
+| WeChat Mini Program Simulator | `miniprogram` | [miniprogram.mywebide.com](https://miniprogram.mywebide.com/) | Browser-native WXML/WXSS/JS/WXS sandbox with rpx scaling, custom components, `wx.*` APIs, 5-tab DevTools & ZIP import/export | None (browser-local) |
+| Telegram Mini App Simulator | `telegram` | [telegram.mywebide.com](https://telegram.mywebide.com/) | Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe-area ruler, Main/SecondaryButton, HMAC-SHA256 `initData` signer & DevTools) | None (browser-local) |
 | Remote Desktop | `remote` | [remote.mywebide.com](https://remote.mywebide.com/) | Browser-native P2P WebRTC remote desktop (60fps HW stream, QR join, manual SDP, clipboard & P2P files; ephemeral `/remote/signal` relay with zero media traffic) | Optional `--enable-sys-tools` (OS mouse/key input) |
 | SSH Terminal | `ssh` | [ssh.mywebide.com](https://ssh.mywebide.com/) | Tabby-style multi-tab local SSH client (zero cloud; supports `~/.ssh/config`, key picker, quick password paste & optional encrypted vault) | `--enable-ssh` or `--enable-sys-tools` |
 | System Monitor | `sysmon` | [sysmon.mywebide.com](https://sysmon.mywebide.com/) | CPU, memory, load, disk partitions & top processes | `--enable-sys-tools` |

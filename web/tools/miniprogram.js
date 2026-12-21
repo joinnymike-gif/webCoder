@@ -269,8 +269,8 @@
           'pages/components/components.wxss': `.field { margin-bottom: 22rpx; }\n.inp { margin-top: 8rpx; padding: 14rpx 18rpx; background: #f3f4f6; border-radius: 12rpx; }\n`,
           'pages/components/components.js': `Page({\n  data: { name: 'WebIDE', notify: true, sliderVal: 62, region: ['广东省', '深圳市', '南山区'], result: '' },\n  onReady() { this.drawChart(); },\n  onSwitch(e) { this.setData({ notify: e.detail.value }); },\n  onSlide(e) { this.setData({ sliderVal: e.detail.value }); },\n  onRegion(e) { this.setData({ region: e.detail.value }); },\n  onRadio(e) { console.log('radio:', e.detail.value); },\n  onSubmit(e) {\n    this.setData({ result: JSON.stringify(e.detail.value, null, 2) });\n    wx.showToast({ title: '表单已提交', icon: 'success' });\n  },\n  drawChart() {\n    const ctx = wx.createCanvasContext('demoCanvas', this);\n    const vals = [35, 68, 52, 88, 74, 96];\n    ctx.setFillStyle('#07c160');\n    vals.forEach((v, i) => {\n      const h = v * 0.72;\n      ctx.fillRect(16 + i * 50, 82 - h, 28, h);\n    });\n    ctx.setFillStyle('#64748b');\n    ctx.setFontSize(11);\n    ctx.fillText('wx.createCanvasContext()', 16, 14);\n    ctx.draw();\n  },\n});\n`,
           'pages/api/api.json': JSON.stringify({ navigationBarTitleText: 'wx.* 接口调试' }, null, 2),
-          'pages/api/api.wxml': `<view class="container">\n  <view class="card">\n    <view class="card-title">交互反馈</view>\n    <view class="btn-row">\n      <button size="mini" type="primary" bindtap="toast">Toast</button>\n      <button size="mini" bindtap="modal">Modal</button>\n      <button size="mini" bindtap="sheet">ActionSheet</button>\n      <button size="mini" bindtap="scan">扫码模拟</button>\n      <button size="mini" bindtap="vibrate">震动反馈</button>\n    </view>\n  </view>\n  <view class="card">\n    <view class="card-title">网络请求 (含内置 Mock 规则)</view>\n    <button type="primary" bindtap="fetchMock">请求 /feed (Mock)</button>\n    <view wx:for="{{feed}}" wx:key="id" class="row" style="margin-top:16rpx;padding:12rpx 0;border-bottom:1rpx solid #eee">\n      <text>{{item.title}}</text>\n      <text class="chip">{{item.tag}}</text>\n    </view>\n  </view>\n  <view class="card">\n    <view class="card-title">系统信息与存储</view>\n    <view class="btn-row">\n      <button size="mini" bindtap="sysInfo">读取设备信息</button>\n      <button size="mini" bindtap="saveStorage">写入 Storage</button>\n    </view>\n    <text wx:if="{{log}}" class="muted" style="display:block;margin-top:14rpx">{{log}}</text>\n  </view>\n</view>\n`,
-          'pages/api/api.js': `Page({\n  data: { feed: [], log: '' },\n  toast() { wx.showToast({ title: '操作成功', icon: 'success' }); },\n  modal() {\n    wx.showModal({\n      title: '确认操作',\n      content: '这是模拟器内置的 wx.showModal 弹窗。',\n      success: (r) => wx.showToast({ title: r.confirm ? '点击了确定' : '已取消', icon: 'none' }),\n    });\n  },\n  sheet() {\n    wx.showActionSheet({\n      itemList: ['拍照上传', '从相册选择', '生成分享海报'],\n      success: (r) => wx.showToast({ title: '选择了 #' + (r.tapIndex + 1), icon: 'none' }),\n    });\n  },\n  scan() {\n    wx.scanCode({ success: (r) => this.setData({ log: '扫码结果: ' + r.result }) });\n  },\n  vibrate() { wx.vibrateShort({}); },\n  fetchMock() {\n    wx.showLoading({ title: '请求中...' });\n    wx.request({\n      url: 'https://api.example.local/feed',\n      success: (res) => {\n        wx.hideLoading();\n        this.setData({ feed: res.data.items || [], log: 'HTTP ' + res.statusCode + ' ' + res.data.message });\n      },\n      fail: (err) => {\n        wx.hideLoading();\n        this.setData({ log: '请求失败: ' + err.errMsg });\n      },\n    });\n  },\n  sysInfo() {\n    const s = wx.getSystemInfoSync();\n    this.setData({ log: s.model + ' · ' + s.windowWidth + '×' + s.windowHeight + ' · SDK ' + s.SDKVersion });\n  },\n  saveStorage() {\n    wx.setStorageSync('demo_ts', new Date().toLocaleTimeString());\n    wx.showToast({ title: '已写入 Storage', icon: 'success' });\n  },\n});\n`,
+          'pages/api/api.wxml': `<view class="container">\n  <view class="card">\n    <view class="card-title">交互反馈与摄像头</view>\n    <view class="btn-row">\n      <button size="mini" type="primary" bindtap="toast">Toast</button>\n      <button size="mini" bindtap="modal">Modal</button>\n      <button size="mini" bindtap="sheet">ActionSheet</button>\n      <button size="mini" bindtap="scan">📷 摄像头扫码</button>\n      <button size="mini" type="primary" bindtap="takePhoto">📷 摄像头拍照</button>\n      <button size="mini" bindtap="vibrate">震动反馈</button>\n    </view>\n    <image wx:if="{{photo}}" src="{{photo}}" mode="aspectFit" style="width:100%;height:300rpx;margin-top:16rpx;border-radius:12rpx;background:#111" bindtap="previewPhoto" />\n  </view>\n  <view class="card">\n    <view class="card-title">网络请求 (含内置 Mock 规则)</view>\n    <button type="primary" bindtap="fetchMock">请求 /feed (Mock)</button>\n    <view wx:for="{{feed}}" wx:key="id" class="row" style="margin-top:16rpx;padding:12rpx 0;border-bottom:1rpx solid #eee">\n      <text>{{item.title}}</text>\n      <text class="chip">{{item.tag}}</text>\n    </view>\n  </view>\n  <view class="card">\n    <view class="card-title">系统信息与存储</view>\n    <view class="btn-row">\n      <button size="mini" bindtap="sysInfo">读取设备信息</button>\n      <button size="mini" bindtap="saveStorage">写入 Storage</button>\n    </view>\n    <text wx:if="{{log}}" class="muted" style="display:block;margin-top:14rpx">{{log}}</text>\n  </view>\n</view>\n`,
+          'pages/api/api.js': `Page({\n  data: { feed: [], log: '', photo: '' },\n  toast() { wx.showToast({ title: '操作成功', icon: 'success' }); },\n  modal() {\n    wx.showModal({\n      title: '确认操作',\n      content: '这是模拟器内置的 wx.showModal 弹窗。',\n      success: (r) => wx.showToast({ title: r.confirm ? '点击了确定' : '已取消', icon: 'none' }),\n    });\n  },\n  sheet() {\n    wx.showActionSheet({\n      itemList: ['拍照上传', '从相册选择', '生成分享海报'],\n      success: (r) => wx.showToast({ title: '选择了 #' + (r.tapIndex + 1), icon: 'none' }),\n    });\n  },\n  scan() {\n    wx.scanCode({\n      success: (r) => this.setData({ log: '扫码结果: ' + r.result }),\n      fail: (e) => this.setData({ log: '扫码取消/失败: ' + (e.errMsg || '') }),\n    });\n  },\n  takePhoto() {\n    wx.chooseMedia({\n      count: 1,\n      mediaType: ['image'],\n      sourceType: ['camera'],\n      success: (r) => this.setData({ photo: r.tempFilePaths[0], log: '已通过浏览器摄像头拍照' }),\n      fail: (e) => this.setData({ log: '拍照取消/失败: ' + (e.errMsg || '') }),\n    });\n  },\n  previewPhoto() {\n    if (this.data.photo) wx.previewImage({ urls: [this.data.photo] });\n  },\n  vibrate() { wx.vibrateShort({}); },\n  fetchMock() {\n    wx.showLoading({ title: '请求中...' });\n    wx.request({\n      url: 'https://api.example.local/feed',\n      success: (res) => {\n        wx.hideLoading();\n        this.setData({ feed: res.data.items || [], log: 'HTTP ' + res.statusCode + ' ' + res.data.message });\n      },\n      fail: (err) => {\n        wx.hideLoading();\n        this.setData({ log: '请求失败: ' + err.errMsg });\n      },\n    });\n  },\n  sysInfo() {\n    const s = wx.getSystemInfoSync();\n    this.setData({ log: s.model + ' · ' + s.windowWidth + '×' + s.windowHeight + ' · SDK ' + s.SDKVersion });\n  },\n  saveStorage() {\n    wx.setStorageSync('demo_ts', new Date().toLocaleTimeString());\n    wx.showToast({ title: '已写入 Storage', icon: 'success' });\n  },\n});\n`,
           'pages/profile/profile.json': JSON.stringify({ navigationBarTitleText: '我的' }, null, 2),
           'pages/profile/profile.wxml': `<view class="container">\n  <view class="card row">\n    <view>\n      <view class="card-title" style="margin-bottom:6rpx">{{user.nickName}}</view>\n      <text class="muted">浏览器本地沙箱运行 · 零服务端存储</text>\n    </view>\n    <button size="mini" type="primary" bindtap="auth">模拟授权</button>\n  </view>\n  <view class="card">\n    <rich-text nodes="{{html}}"></rich-text>\n  </view>\n</view>\n`,
           'pages/profile/profile.js': `Page({\n  data: {\n    user: { nickName: '未登录访客' },\n    html: '<div><b>能力概览</b><p style="color:#666">支持 WXML / WXSS / rpx / WXS / Component / Storage / Mock Request 与 ZIP 导出到微信开发者工具。</p></div>',\n  },\n  auth() {\n    wx.getUserProfile({\n      desc: '展示昵称',\n      success: (r) => this.setData({ user: r.userInfo }),\n    });\n  },\n});\n`,
@@ -411,17 +411,18 @@
       netSel.append(o);
     }
     const themeBtn = el('button', 'tb-btn sec sm', zh ? '☀ 浅色' : '☀ Light');
+    const camBtn = el('button', 'tb-btn sec sm', zh ? '📷 摄像头' : '📷 Camera');
     const runBtn = el('button', 'tb-btn sm', zh ? '▶ 运行' : '▶ Run');
     const ptrBtn = el('button', 'tb-btn sec sm', zh ? '↻ 下拉刷新' : '↻ Refresh');
     const wsBtn = el('button', 'tb-btn sec sm', zh ? '📂 导入工作区' : '📂 Workspace');
     const zipBtn = el('button', 'tb-btn sec sm', zh ? '📦 导入目录/ZIP' : '📦 Folder/ZIP');
     const expBtn = el('button', 'tb-btn sec sm', zh ? '💾 导出 ZIP' : '💾 Export ZIP');
-    [themeBtn, runBtn, ptrBtn, wsBtn, zipBtn, expBtn].forEach(b => { b.type = 'button'; });
+    [themeBtn, camBtn, runBtn, ptrBtn, wsBtn, zipBtn, expBtn].forEach(b => { b.type = 'button'; });
 
     const dirInp = el('input'); dirInp.type = 'file'; dirInp.webkitdirectory = true; dirInp.multiple = true; dirInp.hidden = true;
     const zipInp = el('input'); zipInp.type = 'file'; zipInp.accept = '.zip'; zipInp.hidden = true;
 
-    bar.append(tplSel, devSel, zoomSel, netSel, themeBtn, el('span', 'sp'), runBtn, ptrBtn, wsBtn, zipBtn, expBtn, dirInp, zipInp);
+    bar.append(tplSel, devSel, zoomSel, netSel, themeBtn, camBtn, el('span', 'sp'), runBtn, ptrBtn, wsBtn, zipBtn, expBtn, dirInp, zipInp);
 
     // ---------- Main Split Layout ----------
     const shell = el('div', 'mp-shell');
@@ -442,6 +443,7 @@
     frame.className = 'mp-iframe';
     frame.title = zh ? '微信小程序模拟器沙箱' : 'WeChat Mini Program Sandbox';
     frame.setAttribute('sandbox', 'allow-scripts allow-forms'); // opaque origin (no parent-origin access)
+    frame.allow = 'camera; microphone';
     phoneBezel.append(frame);
     phoneFrameWrap.append(phoneBezel);
     stageWrap.append(routeBar, phoneFrameWrap);
@@ -835,6 +837,247 @@
       }
     });
 
+    // ---------- Parent-side Native <dialog> Browser Camera & QR Scanner ----------
+    let activeCamDlg = null;
+    function openCameraDialog({ mode = 'photo', facing = 'environment', title } = {}) {
+      if (activeCamDlg) {
+        try { activeCamDlg.close(); } catch {}
+        activeCamDlg = null;
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        let stream = null;
+        let scanTimer = null;
+        let curFacing = facing === 'user' ? 'user' : 'environment';
+        let curDeviceId = '';
+        let mirror = curFacing === 'user';
+
+        const finish = (res) => {
+          if (settled) return;
+          settled = true;
+          resolve(res);
+        };
+
+        const dlg = document.createElement('dialog');
+        dlg.className = 'cam-dlg';
+        dlg.setAttribute('closedby', 'any');
+        dlg.setAttribute('aria-labelledby', 'mp-cam-title');
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+          const outside = (e) => {
+            const r = dlg.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          let pressedOut = false;
+          dlg.addEventListener('pointerdown', (e) => { pressedOut = outside(e); });
+          dlg.addEventListener('pointerup', (e) => { if (pressedOut && outside(e)) dlg.close(); });
+        }
+
+        const hd = el('div', 'tb-row');
+        const h1 = el('h1', 'cam-title', title || (mode === 'qr' ? (zh ? '浏览器摄像头扫码' : 'Browser QR Scanner') : (zh ? '浏览器摄像头拍照' : 'Browser Camera Capture')));
+        h1.id = 'mp-cam-title';
+        const statusEl = el('span', 'tb-badge warn', zh ? '请求权限中…' : 'Requesting…');
+        hd.append(h1, el('span', 'sp'), statusEl);
+
+        const stage = el('div', 'cam-stage');
+        const video = document.createElement('video');
+        video.className = 'cam-video' + (mirror ? ' mirror' : '');
+        video.autoplay = true;
+        video.playsInline = true;
+        video.muted = true;
+        stage.append(video);
+        if (mode === 'qr') stage.append(el('div', 'cam-qr-frame'));
+        const emptyEl = el('div', 'cam-empty', '');
+        emptyEl.hidden = true;
+        stage.append(emptyEl);
+
+        const devRow = el('div', 'tb-row');
+        const devSel = el('select', 'tb-sel');
+        devSel.style.flex = '1';
+        devSel.style.height = '26px';
+        devSel.style.fontSize = '11px';
+        devSel.hidden = true;
+        const flipBtn = el('button', 'tb-btn sec sm', zh ? '🔄 切换镜头' : '🔄 Flip');
+        const retryBtn = el('button', 'tb-btn sec sm', zh ? '重新请求权限' : 'Retry');
+        const mirLbl = el('label', 'and-chk');
+        const mirChk = document.createElement('input');
+        mirChk.type = 'checkbox';
+        mirChk.checked = mirror;
+        mirLbl.append(mirChk, el('span', '', zh ? '镜像' : 'Mirror'));
+        [flipBtn, retryBtn].forEach(b => { b.type = 'button'; });
+        devRow.append(devSel, flipBtn, mirLbl, retryBtn);
+
+        const stopStream = () => {
+          if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+          if (stream) {
+            try { stream.getTracks().forEach(t => t.stop()); } catch {}
+            stream = null;
+          }
+          video.srcObject = null;
+        };
+
+        const startStream = async () => {
+          stopStream();
+          emptyEl.hidden = true;
+          if (!navigator.mediaDevices?.getUserMedia) {
+            statusEl.className = 'tb-badge err';
+            statusEl.textContent = zh ? '不支持摄像头' : 'Unavailable';
+            emptyEl.textContent = zh ? '当前上下文不支持 getUserMedia（需要 HTTPS 或 localhost）' : 'getUserMedia unavailable (requires HTTPS or localhost)';
+            emptyEl.hidden = false;
+            return;
+          }
+          statusEl.className = 'tb-badge warn';
+          statusEl.textContent = zh ? '请求权限中…' : 'Requesting…';
+          try {
+            const constraint = curDeviceId
+              ? { deviceId: { exact: curDeviceId } }
+              : { facingMode: { ideal: curFacing } };
+            const s = await navigator.mediaDevices.getUserMedia({ video: constraint, audio: false });
+            if (!dlg.open) { s.getTracks().forEach(t => t.stop()); return; }
+            stream = s;
+            video.srcObject = s;
+            const tr = s.getVideoTracks()[0];
+            const st = tr?.getSettings?.() || {};
+            if (st.deviceId) curDeviceId = st.deviceId;
+            statusEl.className = 'tb-badge ok';
+            statusEl.textContent = zh ? '● 摄像头就绪' : '● Camera live';
+            try {
+              const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+              if (devs.length) {
+                devSel.replaceChildren();
+                devs.forEach((d, idx) => {
+                  const o = el('option', '', d.label || `${zh ? '摄像头' : 'Camera'} ${idx + 1}`);
+                  o.value = d.deviceId;
+                  o.selected = d.deviceId === curDeviceId;
+                  devSel.append(o);
+                });
+                devSel.hidden = false;
+              }
+            } catch {}
+            if (mode === 'qr' && typeof window.BarcodeDetector === 'function') {
+              let detector = null;
+              try {
+                detector = new window.BarcodeDetector({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39'] });
+              } catch {
+                try { detector = new window.BarcodeDetector(); } catch {}
+              }
+              if (detector) {
+                scanTimer = setInterval(async () => {
+                  if (!dlg.open || !stream || video.readyState < 2) return;
+                  try {
+                    const hits = await detector.detect(video);
+                    const hit = hits?.find(h => h?.rawValue);
+                    if (hit) {
+                      finish({ ok: true, text: String(hit.rawValue), scanType: String(hit.format || 'QR_CODE').toUpperCase() });
+                      dlg.close();
+                    }
+                  } catch {}
+                }, 250);
+              }
+            }
+          } catch (err) {
+            statusEl.className = 'tb-badge err';
+            statusEl.textContent = zh ? '权限拒绝/不可用' : 'Denied/Unavailable';
+            emptyEl.textContent = `${err?.message || err?.name || (zh ? '无法打开摄像头' : 'Failed to open camera')}`;
+            emptyEl.hidden = false;
+          }
+        };
+
+        mirChk.onchange = () => {
+          mirror = mirChk.checked;
+          video.classList.toggle('mirror', mirror);
+        };
+        devSel.onchange = () => {
+          curDeviceId = devSel.value;
+          startStream();
+        };
+        flipBtn.onclick = () => {
+          curDeviceId = '';
+          curFacing = curFacing === 'user' ? 'environment' : 'user';
+          mirror = curFacing === 'user';
+          mirChk.checked = mirror;
+          video.classList.toggle('mirror', mirror);
+          startStream();
+        };
+        retryBtn.onclick = () => startStream();
+
+        const foot = el('div', 'tb-row');
+        if (mode === 'qr') {
+          const hasBd = typeof window.BarcodeDetector === 'function';
+          const hint = el('div', 'tb-lbl', hasBd
+            ? (zh ? '对准二维码自动识别；无摄像头或需调试也可直接输入内容：' : 'Point camera at QR code to auto-scan, or enter text below:')
+            : (zh ? '当前浏览器不支持原生 BarcodeDetector，请在下方输入二维码内容：' : 'BarcodeDetector unsupported here — enter QR text below:'));
+          hint.style.whiteSpace = 'normal';
+          const qrRow = el('div', 'tb-row');
+          const qrInp = el('input', 'tb-inp tb-mono');
+          qrInp.style.flex = '1';
+          qrInp.placeholder = 'https://developers.weixin.qq.com/miniprogram/dev/framework/';
+          qrInp.value = 'https://developers.weixin.qq.com/miniprogram/dev/framework/';
+          const okBtn = el('button', 'tb-btn sm', zh ? '确认文本' : 'Use Text');
+          okBtn.type = 'button';
+          okBtn.onclick = () => {
+            finish({ ok: true, text: qrInp.value, scanType: 'QR_CODE' });
+            dlg.close();
+          };
+          qrRow.append(qrInp, okBtn);
+          const closeBtn = el('button', 'tb-btn sec sm', zh ? '关闭' : 'Close');
+          closeBtn.type = 'button';
+          closeBtn.onclick = () => dlg.close();
+          foot.append(el('span', 'sp'), closeBtn);
+          dlg.append(hd, stage, devRow, hint, qrRow, foot);
+        } else {
+          const snapBtn = el('button', 'tb-btn sm', zh ? '📸 拍照确认' : '📸 Capture Photo');
+          snapBtn.type = 'button';
+          snapBtn.autofocus = true;
+          snapBtn.onclick = () => {
+            if (!stream || !video.videoWidth) {
+              ctx.host?.toast?.(zh ? '请等待摄像头画面就绪' : 'Wait for camera video frame', 'warn');
+              return;
+            }
+            const cv = document.createElement('canvas');
+            cv.width = video.videoWidth;
+            cv.height = video.videoHeight;
+            const cx = cv.getContext('2d');
+            if (mirror) {
+              cx.translate(cv.width, 0);
+              cx.scale(-1, 1);
+            }
+            cx.drawImage(video, 0, 0, cv.width, cv.height);
+            const dataUrl = cv.toDataURL('image/jpeg', 0.9);
+            finish({ ok: true, dataUrl, size: Math.round(dataUrl.length * 0.75) });
+            dlg.close();
+          };
+          const closeBtn = el('button', 'tb-btn sec sm', zh ? '关闭' : 'Close');
+          closeBtn.type = 'button';
+          closeBtn.onclick = () => dlg.close();
+          foot.append(el('span', 'sp'), closeBtn, snapBtn);
+          dlg.append(hd, stage, devRow, foot);
+        }
+
+        dlg.addEventListener('close', () => {
+          stopStream();
+          dlg.remove();
+          if (activeCamDlg === dlg) activeCamDlg = null;
+          finish({ ok: false, error: 'cancel' });
+        });
+
+        document.body.append(dlg);
+        activeCamDlg = dlg;
+        dlg.showModal();
+        startStream();
+      });
+    }
+
+    camBtn.onclick = async () => {
+      const res = await openCameraDialog({
+        mode: 'photo',
+        facing: 'user',
+        title: zh ? '浏览器摄像头测试' : 'Browser Camera Test',
+      });
+      if (res?.ok && res.dataUrl) {
+        ctx.host?.toast?.(zh ? `已捕获照片 (~${Math.round((res.size || 0) / 1024)} KB)` : `Captured (~${Math.round((res.size || 0) / 1024)} KB)`);
+      }
+    };
+
     // ---------- Message Listener from Sandbox ----------
     const onMsg = (e) => {
       if (e.source !== frame.contentWindow) return;
@@ -879,11 +1122,19 @@
       } else if (m.type === 'theme') {
         theme = m.payload?.theme === 'dark' ? 'dark' : 'light';
         themeBtn.textContent = theme === 'dark' ? (zh ? '🌙 深色' : '🌙 Dark') : (zh ? '☀ 浅色' : '☀ Light');
+      } else if (m.type === 'requestCamera') {
+        const reqId = m.payload?.reqId;
+        const mode = m.payload?.mode === 'qr' ? 'qr' : 'photo';
+        const facing = m.payload?.facing === 'front' || m.payload?.facing === 'user' ? 'user' : 'environment';
+        openCameraDialog({ mode, facing }).then((res) => {
+          sendToSandbox('cameraResult', { reqId, ...res });
+        });
       }
     };
 
     window.addEventListener('message', onMsg);
     ctx.onUnmount(() => {
+      try { activeCamDlg?.close(); } catch {}
       window.removeEventListener('message', onMsg);
       frame.src = 'about:blank';
     });

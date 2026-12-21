@@ -96,6 +96,20 @@
     } catch {}
   }
 
+  let camReqSeq = 0;
+  const pendingCamera = new Map();
+  function requestHostCamera(mode = 'qr', facing = 'environment', title = '') {
+    const reqId = ++camReqSeq;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingCamera.delete(reqId);
+        resolve({ ok: false, error: 'timeout' });
+      }, 120000);
+      pendingCamera.set(reqId, { resolve, timer });
+      send('requestCamera', { reqId, mode, facing, title });
+    });
+  }
+
   function logEvent(name, data) {
     send('event', { name, data: safeClone(data), time: Date.now() });
   }
@@ -499,6 +513,19 @@
     const cancel = el('button', 'tg-dialog-btn', 'Cancel');
     cancel.type = 'button';
     cancel.onclick = () => { mask.remove(); activeQrMask = null; logEvent('scanQrPopupClosed', {}); fireEvent('scanQrPopupClosed'); };
+    const camBtn = el('button', 'tg-dialog-btn', '📷 Camera');
+    camBtn.type = 'button';
+    camBtn.onclick = () => {
+      requestHostCamera('qr', 'environment', String(params.text || 'QR Code Scanner')).then((res) => {
+        if (res.ok && res.text) {
+          inp.value = res.text;
+          logEvent('qrTextReceived', { data: res.text });
+          fireEvent('qrTextReceived', { data: res.text });
+          const shouldClose = cb ? cb(res.text) : true;
+          if (shouldClose !== false) { mask.remove(); activeQrMask = null; }
+        }
+      });
+    };
     const scan = el('button', 'tg-dialog-btn', 'Scan');
     scan.type = 'button';
     scan.onclick = () => {
@@ -508,7 +535,7 @@
       const shouldClose = cb ? cb(txt) : true;
       if (shouldClose !== false) { mask.remove(); activeQrMask = null; }
     };
-    ft.append(cancel, scan);
+    ft.append(cancel, camBtn, scan);
     dlg.append(bd, ft);
     mask.appendChild(dlg);
     shell.appendChild(mask);
@@ -946,6 +973,13 @@
       else if (m.op === 'remove') store.delete(String(m.key));
       else if (m.op === 'clear') store.clear();
       emitStorage();
+    } else if (m.cmd === 'cameraResult') {
+      const entry = pendingCamera.get(m.reqId);
+      if (entry) {
+        pendingCamera.delete(m.reqId);
+        clearTimeout(entry.timer);
+        entry.resolve(m);
+      }
     }
   });
 

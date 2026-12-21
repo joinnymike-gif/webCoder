@@ -36,17 +36,21 @@ assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(mpSandboxJs), 'no CD
 assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(mpSandboxJs), 'no eval/new Function in web/mp-sandbox.js');
 const mpToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'miniprogram.js'), 'utf8');
 assert.ok(mpToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !mpToolSrc.includes('allow-same-origin'), 'miniprogram iframe is sandboxed without allow-same-origin');
+assert.ok(mpToolSrc.includes("frame.allow = 'camera; microphone'") && mpToolSrc.includes('getUserMedia'), 'miniprogram supports browser camera permission and getUserMedia');
+assert.ok(mpSandboxJs.includes('createCameraContext') && mpSandboxJs.includes('requestCamera') && mpSandboxJs.includes('cameraResult'), 'mp-sandbox wires createCameraContext and camera RPC');
 const tgSandboxJs = fs.readFileSync(path.join(rootDir, 'web', 'tg-sandbox.js'), 'utf8');
 new Function(tgSandboxJs);
 assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(tgSandboxJs), 'no CDN hosts in web/tg-sandbox.js');
 assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(tgSandboxJs), 'no eval/new Function in web/tg-sandbox.js');
 const tgToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'telegram.js'), 'utf8');
 assert.ok(tgToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !tgToolSrc.includes('allow-same-origin'), 'telegram iframe is sandboxed without allow-same-origin');
+assert.ok(tgToolSrc.includes("frame.allow = 'camera; microphone'") && tgToolSrc.includes('getUserMedia'), 'telegram supports browser camera permission and getUserMedia');
+assert.ok(tgSandboxJs.includes('requestCamera') && tgSandboxJs.includes('cameraResult'), 'tg-sandbox wires camera RPC');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
 assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 50, 'toolbox manifest registers all 50 Tier A + B tools');
-assert.ok(/id:\s*'android',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers android tool under dev');
-assert.ok(/id:\s*'miniprogram',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under dev');
-assert.ok(/id:\s*'telegram',\s*cat:\s*'dev'/.test(manifestSrc), 'toolbox manifest registers telegram tool under dev');
+assert.ok(/id:\s*'android',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers android tool under sys');
+assert.ok(/id:\s*'miniprogram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under sys');
+assert.ok(/id:\s*'telegram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers telegram tool under sys');
 assert.ok(/id:\s*'remote',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers remote tool under sys');
 assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
 for (const docId of ['wordview', 'excelview', 'pptview', 'pdfview']) {
@@ -759,7 +763,7 @@ try {
   const mockZip = makeStoreZip({
     'index.html': '<!doctype html><title>mock wasmdroid</title><script type="module" src="/assets/app.js"></script>',
     'assets/app.js': 'console.log("wasmdroid");',
-    'assets/android-DA4Iv_QD.js': 'var lo=4*1024**3,uo=2048,fo=16*1024**3;if(n.memoryMiB>2048&&t("x")){}function os(e,t=uo){return e.memoryMiB===t?null:1}var ix=uo,ax=1;',
+    'assets/android-DA4Iv_QD.js': 'var lo=4*1024**3,uo=2048,fo=16*1024**3;if(n.memoryMiB>2048&&t("x")){}function os(e,t=uo){return e.memoryMiB===t?null:1}var ix=uo,ax=1;function v_(e,t=320){let n=t===320?__:__.replace(`androidboot.lcd_density=320`,`androidboot.lcd_density=${t}`);return e?`${n} androidboot.kw_look=${e.mode===`yes`?`dark`:`light`}`:n}function pS(e){tS=e;}export{Eu as n,B as t};',
     'assets/_virtual_unkernel-kernel-W84GjTRc.js': 'var Ev=Object.freeze([1024,512,384,256,192,128,96,64]);function Ov(t,n){return t<=4||n?512:2048}var a={mib:2048,why:`auto`};',
     '_android/unkernel.wasm': Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
     'lineage/v6/1080/set.json': '{"format":"unkernel-android-snapshot-set 2"}',
@@ -817,7 +821,7 @@ try {
     assert.equal(vmIdx.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(vmIdx.headers.get('x-frame-options'), 'SAMEORIGIN');
     assert.ok((vmIdx.headers.get('content-security-policy') || '').includes("'wasm-unsafe-eval'"), '/android-vm/ allows wasm-unsafe-eval');
-    assert.ok((await vmIdx.text()).includes('/android-vm/r3/assets/app.js'), '/android-vm/ rewrites /assets/ to /android-vm/r3/assets/');
+    assert.ok((await vmIdx.text()).includes('/android-vm/r4/assets/app.js'), '/android-vm/ rewrites /assets/ to /android-vm/r4/assets/');
 
     const vmWasm = await wdf('/_android/unkernel.wasm');
     assert.equal(vmWasm.status, 200, 'serves unpacked /_android/unkernel.wasm');
@@ -826,16 +830,20 @@ try {
     assert.equal(vmWasm.headers.get('cross-origin-resource-policy'), 'same-origin');
     assert.equal(vmWasm.headers.get('x-wasmdroid'), '1');
 
-    const vmRevJs = await wdf('/android-vm/r3/assets/app.js');
-    assert.equal(vmRevJs.status, 200, 'serves cache-busted /android-vm/r3/assets/app.js');
+    const vmRevJs = await wdf('/android-vm/r4/assets/app.js');
+    assert.equal(vmRevJs.status, 200, 'serves cache-busted /android-vm/r4/assets/app.js');
+    assert.equal((await wdf('/android-vm/r3/assets/app.js')).status, 200, 'keeps backward-compatible /android-vm/r3/assets/app.js');
     assert.equal(vmRevJs.headers.get('cross-origin-opener-policy'), 'same-origin');
     assert.equal(vmRevJs.headers.get('cross-origin-embedder-policy'), 'require-corp');
     assert.equal(vmRevJs.headers.get('cross-origin-resource-policy'), 'same-origin');
 
-    const vmMainPatched = await (await wdf('/android-vm/r3/assets/android-DA4Iv_QD.js')).text();
+    const vmMainPatched = await (await wdf('/android-vm/r4/assets/android-DA4Iv_QD.js')).text();
     assert.ok(vmMainPatched.includes('uo=4096') && vmMainPatched.includes('n.memoryMiB>4096') && vmMainPatched.includes('e.memoryMiB<=t') && vmMainPatched.includes('zb.get(`mem`)'), 'patches android-DA4Iv_QD.js to 4096 MiB ceiling + ?mem= selector');
+    assert.ok(vmMainPatched.includes('zb.get(`realdev`)===`1`') && vmMainPatched.includes('androidboot.verifiedbootstate=green androidboot.vbmeta.device_state=locked androidboot.flash.locked=1') && vmMainPatched.includes('androidboot.serialno='), 'patches ?realdev=1 boot cmdline flags');
+    assert.ok(vmMainPatched.includes('globalThis.__webideAndroidVm=e') && vmMainPatched.includes('vmReady') && vmMainPatched.includes('ev.origin !== location.origin || ev.source !== window.parent'), 'patches live VM capture + strict same-origin parent-only exec bridge');
+    assert.ok(vmMainPatched.includes('writeMedia') && vmMainPatched.includes('/sdcard/DCIM/Camera/'), 'patches writeMedia bridge for Android camera gallery');
 
-    const vmKernelPatched = await (await wdf('/android-vm/r3/assets/_virtual_unkernel-kernel-W84GjTRc.js')).text();
+    const vmKernelPatched = await (await wdf('/android-vm/r4/assets/_virtual_unkernel-kernel-W84GjTRc.js')).text();
     assert.ok(vmKernelPatched.includes('[3840,3584,3072,2048,1024') && vmKernelPatched.includes('t<=4||n?512:4096') && vmKernelPatched.includes('mib:4096'), 'patches kernel fallback ladder to 4096 MiB');
 
     const vmJs = await wdf('/assets/app.js');
@@ -866,6 +874,7 @@ try {
 
     const androidToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'android.js'), 'utf8');
     assert.ok(!androidToolSrc.includes("serverStatus.wispEnabled ? builtInWisp : '0'"), 'android.js must not disable virtual NIC with ?wisp=0 by default');
+    assert.ok(androidToolSrc.includes('camera; microphone') && androidToolSrc.includes('getUserMedia') && androidToolSrc.includes('writeMedia'), 'android.js delegates camera permission and bridges captures via writeMedia');
   } finally {
     wdBridge.kill();
     mockReleaseSrv.close();

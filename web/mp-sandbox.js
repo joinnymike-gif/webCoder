@@ -11,7 +11,7 @@
     'view', 'text', 'image', 'button', 'input', 'textarea', 'scroll-view',
     'swiper', 'swiper-item', 'navigator', 'icon', 'progress', 'rich-text',
     'switch', 'slider', 'picker', 'checkbox', 'checkbox-group', 'radio',
-    'radio-group', 'form', 'label', 'canvas', 'video', 'movable-area',
+    'radio-group', 'form', 'label', 'canvas', 'video', 'camera', 'movable-area',
     'movable-view', 'cover-view', 'cover-image', 'block', 'slot', 'open-data',
   ]);
   const SAFE_RICH_TAGS = new Set([
@@ -53,6 +53,20 @@
     try {
       window.parent.postMessage({ __mpSandbox: 1, token: sessionToken, type, payload }, '*');
     } catch {}
+  }
+
+  let camReqSeq = 0;
+  const pendingCamera = new Map();
+  function requestHostCamera(mode = 'photo', facing = 'environment') {
+    const reqId = ++camReqSeq;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pendingCamera.delete(reqId);
+        resolve({ ok: false, error: 'timeout' });
+      }, 120000);
+      pendingCamera.set(reqId, { resolve, timer });
+      send('requestCamera', { reqId, mode, facing });
+    });
   }
 
   function safeClone(val, depth = 0, seen = new WeakSet()) {
@@ -1948,6 +1962,43 @@
     createAnimation: createAnimationImpl,
     createSelectorQuery: createSelectorQueryImpl,
     createCanvasContext: createCanvasContextImpl,
+    createCameraContext() {
+      const getCamEl = () => {
+        const pg = activePage();
+        return pg?.root?.querySelector('wx-camera') || null;
+      };
+      return {
+        takePhoto(opts = {}) {
+          const camEl = getCamEl();
+          const pos = camEl?.dataset?.position === 'front' ? 'front' : 'back';
+          requestHostCamera('photo', pos).then((res) => {
+            if (res.ok && res.dataUrl) {
+              if (camEl?._wxUpdateThumb) camEl._wxUpdateThumb(res.dataUrl);
+              callResult({ ...opts, __api: 'takePhoto' }, { tempImagePath: res.dataUrl });
+            } else {
+              callResult({ ...opts, __api: 'takePhoto' }, {}, false, res.error || 'cancel');
+            }
+          });
+        },
+        startRecord(opts = {}) {
+          callResult({ ...opts, __api: 'startRecord' }, {});
+        },
+        stopRecord(opts = {}) {
+          const camEl = getCamEl();
+          const pos = camEl?.dataset?.position === 'front' ? 'front' : 'back';
+          requestHostCamera('photo', pos).then((res) => {
+            if (res.ok && res.dataUrl) {
+              callResult({ ...opts, __api: 'stopRecord' }, { tempThumbPath: res.dataUrl, tempVideoPath: '' });
+            } else {
+              callResult({ ...opts, __api: 'stopRecord' }, {}, false, res.error || 'cancel');
+            }
+          });
+        },
+        setZoom(opts = {}) {
+          callResult({ ...opts, __api: 'setZoom' }, { zoom: Number(opts.zoom) || 1 });
+        },
+      };
+    },
     nextTick(cb) { if (typeof cb === 'function') setTimeout(cb, 16); },
     canIUse() { return true; },
 
@@ -1974,36 +2025,54 @@
       });
     },
     scanCode(opts = {}) {
-      wxApi.showModal({
-        title: '模拟扫码结果',
-        editable: true,
-        placeholderText: '输入二维码内容，例如 https://example.com',
-        content: 'https://developers.weixin.qq.com/miniprogram/dev/framework/',
-        success: (res) => {
-          if (res.confirm) {
-            callResult({ ...opts, __api: 'scanCode' }, { result: res.content, scanType: 'QR_CODE', charSet: 'UTF-8' });
-          } else {
-            callResult({ ...opts, __api: 'scanCode' }, {}, false, 'cancel');
-          }
-        },
+      requestHostCamera('qr', 'environment').then((res) => {
+        if (res.ok && res.text) {
+          callResult({ ...opts, __api: 'scanCode' }, { result: res.text, scanType: res.scanType || 'QR_CODE', charSet: 'UTF-8' });
+        } else {
+          callResult({ ...opts, __api: 'scanCode' }, {}, false, res.error || 'cancel');
+        }
       });
     },
     chooseImage(opts = {}) { wxApi.chooseMedia({ ...opts, mediaType: ['image'] }); },
     chooseMedia(opts = {}) {
-      const inp = document.createElement('input');
-      inp.type = 'file';
-      inp.accept = 'image/*';
-      inp.multiple = (opts.count || 1) > 1;
-      inp.onchange = () => {
-        const files = [...(inp.files || [])].slice(0, opts.count || 9);
-        if (!files.length) return callResult({ ...opts, __api: 'chooseMedia' }, {}, false, 'cancel');
-        const urls = files.map(f => URL.createObjectURL(f));
-        callResult({ ...opts, __api: 'chooseMedia' }, {
-          tempFilePaths: urls,
-          tempFiles: files.map((f, i) => ({ tempFilePath: urls[i], size: f.size, fileType: 'image' })),
+      const pickFromAlbum = () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'image/*';
+        inp.multiple = (opts.count || 1) > 1;
+        inp.onchange = () => {
+          const files = [...(inp.files || [])].slice(0, opts.count || 9);
+          if (!files.length) return callResult({ ...opts, __api: 'chooseMedia' }, {}, false, 'cancel');
+          const urls = files.map(f => URL.createObjectURL(f));
+          callResult({ ...opts, __api: 'chooseMedia' }, {
+            tempFilePaths: urls,
+            tempFiles: files.map((f, i) => ({ tempFilePath: urls[i], size: f.size, fileType: 'image' })),
+          });
+        };
+        inp.click();
+      };
+      const captureFromCamera = () => {
+        requestHostCamera('photo', opts.camera || 'back').then((res) => {
+          if (res.ok && res.dataUrl) {
+            callResult({ ...opts, __api: 'chooseMedia' }, {
+              tempFilePaths: [res.dataUrl],
+              tempFiles: [{ tempFilePath: res.dataUrl, size: res.size || 0, fileType: 'image' }],
+            });
+          } else {
+            callResult({ ...opts, __api: 'chooseMedia' }, {}, false, res.error || 'cancel');
+          }
         });
       };
-      inp.click();
+      const srcTypes = Array.isArray(opts.sourceType) && opts.sourceType.length ? opts.sourceType : ['album', 'camera'];
+      const hasCam = srcTypes.includes('camera');
+      const hasAlbum = srcTypes.includes('album');
+      if (hasCam && !hasAlbum) return captureFromCamera();
+      if (hasAlbum && !hasCam) return pickFromAlbum();
+      wxApi.showActionSheet({
+        itemList: ['📷 浏览器摄像头拍照', '🖼 从本地相册选择'],
+        success: (r) => (r.tapIndex === 0 ? captureFromCamera() : pickFromAlbum()),
+        fail: () => callResult({ ...opts, __api: 'chooseMedia' }, {}, false, 'cancel'),
+      });
     },
     previewImage(opts = {}) {
       openLightbox(opts.urls || [], opts.current || opts.urls?.[0]);
@@ -2681,6 +2750,47 @@
       vid.autoplay = toBool(attrs.autoplay);
       vid.loop = toBool(attrs.loop);
       vid.muted = toBool(attrs.muted);
+    } else if (tag === 'camera') {
+      const pos = attrs['device-position'] === 'front' ? 'front' : 'back';
+      const isScan = attrs.mode === 'scanCode';
+      dom.dataset.position = pos;
+      dom.dataset.mode = isScan ? 'scanCode' : 'normal';
+      let box = dom.querySelector(':scope > .wx-cam-box');
+      if (!box) {
+        box = el('div', 'wx-cam-box');
+        const thumb = document.createElement('img');
+        thumb.className = 'wx-cam-thumb';
+        thumb.hidden = true;
+        thumb.alt = 'camera capture';
+        const lbl = el('div', 'wx-cam-lbl');
+        const btn = el('button', 'wx-cam-btn');
+        btn.type = 'button';
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const curPos = dom.dataset.position === 'front' ? 'front' : 'back';
+          const curScan = dom.dataset.mode === 'scanCode';
+          requestHostCamera(curScan ? 'qr' : 'photo', curPos).then((res) => {
+            if (curScan) {
+              if (res.ok && res.text) {
+                dispatchEvent(dom._wxCtx, dom, 'scancode', { result: res.text, type: res.scanType || 'QR_CODE' }, null, dom._wxEvents || []);
+              }
+            } else if (res.ok && res.dataUrl) {
+              thumb.src = res.dataUrl;
+              thumb.hidden = false;
+            }
+          });
+        });
+        box.append(thumb, lbl, btn);
+        dom.appendChild(box);
+        dom._wxUpdateThumb = (src) => {
+          thumb.src = src;
+          thumb.hidden = !src;
+        };
+      }
+      const lbl = box.querySelector('.wx-cam-lbl');
+      const btn = box.querySelector('.wx-cam-btn');
+      if (lbl) lbl.textContent = `${pos === 'front' ? '前置镜头' : '后置镜头'} · ${isScan ? '扫码模式' : '拍照模式'}`;
+      if (btn) btn.textContent = isScan ? '📷 摄像头扫码' : '📷 开启浏览器摄像头';
     }
   }
 
@@ -2936,7 +3046,7 @@
       return;
     }
     setupSpecialWidget(dom, vnode);
-    if (vnode.tag !== 'icon' && vnode.tag !== 'rich-text' && vnode.tag !== 'switch' && vnode.tag !== 'slider' && vnode.tag !== 'progress' && vnode.tag !== 'image' && vnode.tag !== 'cover-image' && vnode.tag !== 'canvas' && vnode.tag !== 'video' && vnode.tag !== 'input' && vnode.tag !== 'textarea') {
+    if (vnode.tag !== 'icon' && vnode.tag !== 'rich-text' && vnode.tag !== 'switch' && vnode.tag !== 'slider' && vnode.tag !== 'progress' && vnode.tag !== 'image' && vnode.tag !== 'cover-image' && vnode.tag !== 'canvas' && vnode.tag !== 'video' && vnode.tag !== 'camera' && vnode.tag !== 'input' && vnode.tag !== 'textarea') {
       patchChildren(dom, vnode.children);
     }
   }
@@ -3326,6 +3436,13 @@
       if (m.op === 'set') wxApi.setStorageSync(m.key, m.value);
       else if (m.op === 'remove') wxApi.removeStorageSync(m.key);
       else if (m.op === 'clear') wxApi.clearStorageSync();
+    } else if (m.cmd === 'cameraResult') {
+      const entry = pendingCamera.get(m.reqId);
+      if (entry) {
+        pendingCamera.delete(m.reqId);
+        clearTimeout(entry.timer);
+        entry.resolve(m);
+      }
     }
   });
 

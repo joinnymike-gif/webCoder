@@ -10,7 +10,7 @@
     { id: 'dev', zh: '开发', en: 'Dev' },
     { id: 'extra', zh: '效率与 AI', en: 'Productivity & AI' },
     { id: 'media', zh: '文件与媒体', en: 'Files & Media' },
-    { id: 'sys', zh: '系统运维', en: 'System' },
+    { id: 'sys', zh: '系统运维与模拟器', en: 'System & Emulators' },
   ];
 
   const TOOLS = [
@@ -95,21 +95,6 @@
       zh: 'SSL / PEM 证书解析', en: 'X.509 Cert Inspector',
       descZh: '本地解析 PEM 公钥、SAN 域名、有效期与指纹', descEn: 'Inspect PEM subject, SAN, expiry & SHA-256',
       kw: 'ssl tls x509 pem certificate san expiry' },
-    { id: 'android', cat: 'dev', tier: 'A', icon: '🤖', color: '#3ddc84',
-      zh: 'Web 安卓模拟器', en: 'Android Emulator',
-      descZh: '当前页直接运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网与 APK arm64 预检）',
-      descEn: 'In-tab Android 17 emulator (wasmdroid Wasm + OPFS + built-in Wisp network & APK arm64 inspector)',
-      kw: 'android emulator wasmdroid lineageos apk apks xapk apkm arm64 wasm unkernel mobile' },
-    { id: 'miniprogram', cat: 'dev', tier: 'A', icon: '📱', color: '#07c160',
-      zh: '微信小程序模拟器', en: 'WeChat Mini Program Simulator',
-      descZh: '纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、wx.* API 与 DevTools 调试器',
-      descEn: 'Browser-native WXML/WXSS/JS/WXS sandbox with rpx, custom components, wx.* APIs & DevTools',
-      kw: 'wechat miniprogram wxapp wxml wxss wxs simulator preview weixin 小程序 微信 模拟器' },
-    { id: 'telegram', cat: 'dev', tier: 'A', icon: '✈️', color: '#2aabee',
-      zh: 'Telegram 小程序模拟器', en: 'Telegram Mini App Simulator',
-      descZh: '手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区、Main/SecondaryButton、HMAC 验签与 DevTools）',
-      descEn: 'Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe areas, Main/SecondaryButton, HMAC initData & DevTools)',
-      kw: 'telegram mini app twa tma bot webapp mobile simulator initdata hmac theme mainbutton 飞机 电报 小程序 模拟器' },
 
     // --- Tier A: 7 Productivity & AI Tools ---
     { id: 'snippets', cat: 'extra', tier: 'A', icon: '✂', color: '#facc15',
@@ -183,7 +168,22 @@
       descZh: '纯浏览器本地高清预览 PDF 文档、目录检索与页码跳转', descEn: 'Read-only browser-local native PDF viewer with zoom, search & print',
       kw: 'pdf preview viewer reader document office' },
 
-    // --- Tier B: 10 System, SSH & Remote Tools (1 Browser-Native + 9 Companion-Backed) ---
+    // --- Tier A+B: 13 System, Emulators, SSH & Remote Tools (4 Browser-Native + 9 Companion-Backed) ---
+    { id: 'android', cat: 'sys', tier: 'A', icon: '🤖', color: '#3ddc84',
+      zh: 'Web 安卓模拟器', en: 'Android Emulator',
+      descZh: '当前页运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网 + 真机指纹伪装与风控检测套件）',
+      descEn: 'In-tab Android 17 emulator (wasmdroid Wasm + OPFS + Wisp + real-device spoofing & risk-control audit)',
+      kw: 'android emulator wasmdroid lineageos apk apks xapk apkm arm64 wasm unkernel mobile realdev resetprop fingerprint' },
+    { id: 'miniprogram', cat: 'sys', tier: 'A', icon: '📱', color: '#07c160',
+      zh: '微信小程序模拟器', en: 'WeChat Mini Program Simulator',
+      descZh: '纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、wx.* API 与 DevTools 调试器',
+      descEn: 'Browser-native WXML/WXSS/JS/WXS sandbox with rpx, custom components, wx.* APIs & DevTools',
+      kw: 'wechat miniprogram wxapp wxml wxss wxs simulator preview weixin 小程序 微信 模拟器' },
+    { id: 'telegram', cat: 'sys', tier: 'A', icon: '✈️', color: '#2aabee',
+      zh: 'Telegram 小程序模拟器', en: 'Telegram Mini App Simulator',
+      descZh: '手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区、Main/SecondaryButton、HMAC 验签与 DevTools）',
+      descEn: 'Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe areas, Main/SecondaryButton, HMAC initData & DevTools)',
+      kw: 'telegram mini app twa tma bot webapp mobile simulator initdata hmac theme mainbutton 飞机 电报 小程序 模拟器' },
     { id: 'remote', cat: 'sys', tier: 'A', icon: '🖥️', color: '#38bdf8',
       zh: '远程桌面控制', en: 'Remote Desktop',
       descZh: '浏览器原生 P2P WebRTC 远程桌面（60fps 硬件流、扫码直连、剪贴板/文件互传与可选本机键鼠控制）',

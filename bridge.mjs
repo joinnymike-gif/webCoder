@@ -121,7 +121,7 @@ const TOOL_CATS = [
   { id: 'dev', en: 'Developer Tools', zh: '开发工具' },
   { id: 'extra', en: 'Productivity & AI', zh: '效率与 AI' },
   { id: 'media', en: 'Files & Media', zh: '文件与媒体' },
-  { id: 'sys', en: 'System & SSH (Local Companion)', zh: '系统运维与 SSH（本机 Companion）' },
+  { id: 'sys', en: 'System, Emulators & SSH', zh: '系统运维、模拟器与 SSH' },
 ];
 const TOOL_DOMAINS = new Set(['localhost', ...EXPLICIT_TOOL_DOMAINS]);
 if (EXPLICIT_TOOL_DOMAINS.length === 0) {

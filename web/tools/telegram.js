@@ -355,16 +355,17 @@
 
     const safeBtn = el('button', 'tb-btn sec sm', zh ? '📐 安全区' : '📐 Safe Area');
     const kbBtn = el('button', 'tb-btn sec sm', zh ? '⌨ 键盘' : '⌨ Keyboard');
+    const camBtn = el('button', 'tb-btn sec sm', zh ? '📷 摄像头' : '📷 Camera');
     const runBtn = el('button', 'tb-btn sm', zh ? '▶ 运行' : '▶ Run');
     const wsBtn = el('button', 'tb-btn sec sm', zh ? '📂 导入工作区' : '📂 Workspace');
     const zipBtn = el('button', 'tb-btn sec sm', zh ? '📦 目录/ZIP' : '📦 Folder/ZIP');
     const expBtn = el('button', 'tb-btn sec sm', zh ? '💾 导出 ZIP' : '💾 Export');
-    [safeBtn, kbBtn, runBtn, wsBtn, zipBtn, expBtn].forEach(b => { b.type = 'button'; });
+    [safeBtn, kbBtn, camBtn, runBtn, wsBtn, zipBtn, expBtn].forEach(b => { b.type = 'button'; });
 
     const dirInp = el('input'); dirInp.type = 'file'; dirInp.webkitdirectory = true; dirInp.multiple = true; dirInp.hidden = true;
     const zipInp = el('input'); zipInp.type = 'file'; zipInp.accept = '.zip'; zipInp.hidden = true;
 
-    bar.append(tplSel, devSel, zoomSel, modeSel, themeSel, safeBtn, kbBtn, el('span', 'sp'), runBtn, wsBtn, zipBtn, expBtn, dirInp, zipInp);
+    bar.append(tplSel, devSel, zoomSel, modeSel, themeSel, safeBtn, kbBtn, camBtn, el('span', 'sp'), runBtn, wsBtn, zipBtn, expBtn, dirInp, zipInp);
 
     // ---------- Split Layout ----------
     const shell = el('div', 'mp-shell');
@@ -379,6 +380,7 @@
     frame.className = 'mp-iframe';
     frame.title = zh ? 'Telegram 小程序模拟器沙箱' : 'Telegram Mini App Sandbox';
     frame.setAttribute('sandbox', 'allow-scripts allow-forms'); // opaque origin (no parent-origin access)
+    frame.allow = 'camera; microphone';
     phoneBezel.append(frame);
     phoneFrameWrap.append(phoneBezel);
     stageWrap.append(infoBar, phoneFrameWrap);
@@ -644,6 +646,246 @@
     };
     expBtn.onclick = () => { commitEditor(false); downloadBlob(buildZipBlob(files), 'telegram-mini-app.zip'); };
 
+    // ---------- Parent-side Native <dialog> Browser Camera & QR Scanner ----------
+    let activeCamDlg = null;
+    function openCameraDialog({ mode = 'qr', facing = 'environment', title } = {}) {
+      if (activeCamDlg) {
+        try { activeCamDlg.close(); } catch {}
+        activeCamDlg = null;
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        let stream = null;
+        let scanTimer = null;
+        let curFacing = facing === 'user' ? 'user' : 'environment';
+        let curDeviceId = '';
+        let mirror = curFacing === 'user';
+
+        const finish = (res) => {
+          if (settled) return;
+          settled = true;
+          resolve(res);
+        };
+
+        const dlg = document.createElement('dialog');
+        dlg.className = 'cam-dlg';
+        dlg.setAttribute('closedby', 'any');
+        dlg.setAttribute('aria-labelledby', 'tg-cam-title');
+        if (!('closedBy' in HTMLDialogElement.prototype)) {
+          const outside = (e) => {
+            const r = dlg.getBoundingClientRect();
+            return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+          };
+          let pressedOut = false;
+          dlg.addEventListener('pointerdown', (e) => { pressedOut = outside(e); });
+          dlg.addEventListener('pointerup', (e) => { if (pressedOut && outside(e)) dlg.close(); });
+        }
+
+        const hd = el('div', 'tb-row');
+        const h1 = el('h1', 'cam-title', title || (mode === 'qr' ? (zh ? 'Telegram 摄像头扫码' : 'Telegram QR Scanner') : (zh ? '浏览器摄像头测试' : 'Browser Camera Test')));
+        h1.id = 'tg-cam-title';
+        const statusEl = el('span', 'tb-badge warn', zh ? '请求权限中…' : 'Requesting…');
+        hd.append(h1, el('span', 'sp'), statusEl);
+
+        const stage = el('div', 'cam-stage');
+        const video = document.createElement('video');
+        video.className = 'cam-video' + (mirror ? ' mirror' : '');
+        video.autoplay = true;
+        video.playsInline = true;
+        video.muted = true;
+        stage.append(video);
+        if (mode === 'qr') stage.append(el('div', 'cam-qr-frame'));
+        const emptyEl = el('div', 'cam-empty', '');
+        emptyEl.hidden = true;
+        stage.append(emptyEl);
+
+        const devRow = el('div', 'tb-row');
+        const devSel = el('select', 'tb-sel');
+        devSel.style.flex = '1';
+        devSel.style.height = '26px';
+        devSel.style.fontSize = '11px';
+        devSel.hidden = true;
+        const flipBtn = el('button', 'tb-btn sec sm', zh ? '🔄 切换镜头' : '🔄 Flip');
+        const retryBtn = el('button', 'tb-btn sec sm', zh ? '重新请求权限' : 'Retry');
+        const mirLbl = el('label', 'and-chk');
+        const mirChk = document.createElement('input');
+        mirChk.type = 'checkbox';
+        mirChk.checked = mirror;
+        mirLbl.append(mirChk, el('span', '', zh ? '镜像' : 'Mirror'));
+        [flipBtn, retryBtn].forEach(b => { b.type = 'button'; });
+        devRow.append(devSel, flipBtn, mirLbl, retryBtn);
+
+        const stopStream = () => {
+          if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
+          if (stream) {
+            try { stream.getTracks().forEach(t => t.stop()); } catch {}
+            stream = null;
+          }
+          video.srcObject = null;
+        };
+
+        const startStream = async () => {
+          stopStream();
+          emptyEl.hidden = true;
+          if (!navigator.mediaDevices?.getUserMedia) {
+            statusEl.className = 'tb-badge err';
+            statusEl.textContent = zh ? '不支持摄像头' : 'Unavailable';
+            emptyEl.textContent = zh ? '当前上下文不支持 getUserMedia（需要 HTTPS 或 localhost）' : 'getUserMedia unavailable (requires HTTPS or localhost)';
+            emptyEl.hidden = false;
+            return;
+          }
+          statusEl.className = 'tb-badge warn';
+          statusEl.textContent = zh ? '请求权限中…' : 'Requesting…';
+          try {
+            const constraint = curDeviceId
+              ? { deviceId: { exact: curDeviceId } }
+              : { facingMode: { ideal: curFacing } };
+            const s = await navigator.mediaDevices.getUserMedia({ video: constraint, audio: false });
+            if (!dlg.open) { s.getTracks().forEach(t => t.stop()); return; }
+            stream = s;
+            video.srcObject = s;
+            const tr = s.getVideoTracks()[0];
+            const st = tr?.getSettings?.() || {};
+            if (st.deviceId) curDeviceId = st.deviceId;
+            statusEl.className = 'tb-badge ok';
+            statusEl.textContent = zh ? '● 摄像头就绪' : '● Camera live';
+            try {
+              const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+              if (devs.length) {
+                devSel.replaceChildren();
+                devs.forEach((d, idx) => {
+                  const o = el('option', '', d.label || `${zh ? '摄像头' : 'Camera'} ${idx + 1}`);
+                  o.value = d.deviceId;
+                  o.selected = d.deviceId === curDeviceId;
+                  devSel.append(o);
+                });
+                devSel.hidden = false;
+              }
+            } catch {}
+            if (mode === 'qr' && typeof window.BarcodeDetector === 'function') {
+              let detector = null;
+              try {
+                detector = new window.BarcodeDetector({ formats: ['qr_code', 'ean_13', 'ean_8', 'code_128', 'code_39'] });
+              } catch {
+                try { detector = new window.BarcodeDetector(); } catch {}
+              }
+              if (detector) {
+                scanTimer = setInterval(async () => {
+                  if (!dlg.open || !stream || video.readyState < 2) return;
+                  try {
+                    const hits = await detector.detect(video);
+                    const hit = hits?.find(h => h?.rawValue);
+                    if (hit) {
+                      finish({ ok: true, text: String(hit.rawValue), scanType: String(hit.format || 'QR_CODE').toUpperCase() });
+                      dlg.close();
+                    }
+                  } catch {}
+                }, 250);
+              }
+            }
+          } catch (err) {
+            statusEl.className = 'tb-badge err';
+            statusEl.textContent = zh ? '权限拒绝/不可用' : 'Denied/Unavailable';
+            emptyEl.textContent = `${err?.message || err?.name || (zh ? '无法打开摄像头' : 'Failed to open camera')}`;
+            emptyEl.hidden = false;
+          }
+        };
+
+        mirChk.onchange = () => {
+          mirror = mirChk.checked;
+          video.classList.toggle('mirror', mirror);
+        };
+        devSel.onchange = () => {
+          curDeviceId = devSel.value;
+          startStream();
+        };
+        flipBtn.onclick = () => {
+          curDeviceId = '';
+          curFacing = curFacing === 'user' ? 'environment' : 'user';
+          mirror = curFacing === 'user';
+          mirChk.checked = mirror;
+          video.classList.toggle('mirror', mirror);
+          startStream();
+        };
+        retryBtn.onclick = () => startStream();
+
+        const foot = el('div', 'tb-row');
+        if (mode === 'qr') {
+          const hasBd = typeof window.BarcodeDetector === 'function';
+          const hint = el('div', 'tb-lbl', hasBd
+            ? (zh ? '对准二维码自动识别；无摄像头或需调试也可直接输入：' : 'Point camera at QR code to auto-scan, or enter text below:')
+            : (zh ? '当前浏览器不支持原生 BarcodeDetector，请在下方输入二维码内容：' : 'BarcodeDetector unsupported here — enter QR text below:'));
+          hint.style.whiteSpace = 'normal';
+          const qrRow = el('div', 'tb-row');
+          const qrInp = el('input', 'tb-inp tb-mono');
+          qrInp.style.flex = '1';
+          qrInp.value = 'https://t.me/WebIDEDemoBot?start=qr_ok';
+          const okBtn = el('button', 'tb-btn sm', zh ? '确认文本' : 'Use Text');
+          okBtn.type = 'button';
+          okBtn.onclick = () => {
+            finish({ ok: true, text: qrInp.value, scanType: 'QR_CODE' });
+            dlg.close();
+          };
+          qrRow.append(qrInp, okBtn);
+          const closeBtn = el('button', 'tb-btn sec sm', zh ? '关闭' : 'Close');
+          closeBtn.type = 'button';
+          closeBtn.onclick = () => dlg.close();
+          foot.append(el('span', 'sp'), closeBtn);
+          dlg.append(hd, stage, devRow, hint, qrRow, foot);
+        } else {
+          const snapBtn = el('button', 'tb-btn sm', zh ? '📸 拍照确认' : '📸 Capture Photo');
+          snapBtn.type = 'button';
+          snapBtn.autofocus = true;
+          snapBtn.onclick = () => {
+            if (!stream || !video.videoWidth) {
+              ctx.host?.toast?.(zh ? '请等待摄像头画面就绪' : 'Wait for camera video frame', 'warn');
+              return;
+            }
+            const cv = document.createElement('canvas');
+            cv.width = video.videoWidth;
+            cv.height = video.videoHeight;
+            const cx = cv.getContext('2d');
+            if (mirror) {
+              cx.translate(cv.width, 0);
+              cx.scale(-1, 1);
+            }
+            cx.drawImage(video, 0, 0, cv.width, cv.height);
+            const dataUrl = cv.toDataURL('image/jpeg', 0.9);
+            finish({ ok: true, dataUrl, size: Math.round(dataUrl.length * 0.75) });
+            dlg.close();
+          };
+          const closeBtn = el('button', 'tb-btn sec sm', zh ? '关闭' : 'Close');
+          closeBtn.type = 'button';
+          closeBtn.onclick = () => dlg.close();
+          foot.append(el('span', 'sp'), closeBtn, snapBtn);
+          dlg.append(hd, stage, devRow, foot);
+        }
+
+        dlg.addEventListener('close', () => {
+          stopStream();
+          dlg.remove();
+          if (activeCamDlg === dlg) activeCamDlg = null;
+          finish({ ok: false, error: 'cancel' });
+        });
+
+        document.body.append(dlg);
+        activeCamDlg = dlg;
+        dlg.showModal();
+        startStream();
+      });
+    }
+
+    camBtn.onclick = async () => {
+      const res = await openCameraDialog({
+        mode: 'photo',
+        facing: 'user',
+        title: zh ? '浏览器摄像头测试' : 'Browser Camera Test',
+      });
+      if (res?.ok && res.dataUrl) {
+        ctx.host?.toast?.(zh ? `已捕获照片 (~${Math.round((res.size || 0) / 1024)} KB)` : `Captured (~${Math.round((res.size || 0) / 1024)} KB)`);
+      }
+    };
+
     const onMsg = (e) => {
       if (e.source !== frame.contentWindow) return;
       const m = e.data;
@@ -674,11 +916,22 @@
         applyPhoneSize();
       } else if (m.type === 'requestReload') {
         bootSandbox();
+      } else if (m.type === 'requestCamera') {
+        const reqId = m.payload?.reqId;
+        const mode = m.payload?.mode === 'photo' ? 'photo' : 'qr';
+        const facing = m.payload?.facing === 'user' || m.payload?.facing === 'front' ? 'user' : 'environment';
+        openCameraDialog({ mode, facing, title: m.payload?.title }).then((res) => {
+          sendToSandbox('cameraResult', { reqId, ...res });
+        });
       }
     };
 
     window.addEventListener('message', onMsg);
-    ctx.onUnmount(() => { window.removeEventListener('message', onMsg); frame.src = 'about:blank'; });
+    ctx.onUnmount(() => {
+      try { activeCamDlg?.close(); } catch {}
+      window.removeEventListener('message', onMsg);
+      frame.src = 'about:blank';
+    });
 
     renderFileTree();
     renderDevTabs();

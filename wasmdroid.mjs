@@ -34,8 +34,8 @@ export const WASMDROID_ISOLATION_HEADERS = {
   'x-wasmdroid': '1',
 };
 
-const ASSET_PREFIX_REV = '/android-vm/r3/assets/';
-const ASSET_PREFIX_PREV = '/android-vm/r2/assets/';
+const ASSET_PREFIX_REV = '/android-vm/r4/assets/';
+const ASSET_PREFIX_PREVS = ['/android-vm/r3/assets/', '/android-vm/r2/assets/'];
 const REWRITE_ASSET_PREFIX_FILES = new Set([
   'index.html',
   'assets/android-DA4Iv_QD.js',
@@ -44,13 +44,90 @@ const REWRITE_ASSET_PREFIX_FILES = new Set([
   'assets/android-BLpEzfOT.css',
 ]);
 
+const WASMDROID_EXEC_BRIDGE_JS = ';(' + (() => {
+  if (globalThis.__webideWdBridge) return;
+  globalThis.__webideWdBridge = 1;
+  window.addEventListener('message', async (ev) => {
+    if (ev.origin !== location.origin || ev.source !== window.parent) return;
+    const m = ev.data;
+    if (!m || m.__wdHost !== 1) return;
+    const id = m.id;
+    const reply = (p) => { try { ev.source.postMessage({ __wdBridge: 1, id, ...p }, location.origin); } catch {} };
+    const vm = globalThis.__webideAndroidVm || null;
+    if (m.cmd === 'status') return reply({ ok: true, ready: Boolean(vm && typeof vm.exec === 'function') });
+    if (!vm || typeof vm.exec !== 'function') return reply({ ok: false, error: 'vm_not_ready' });
+    try {
+      const ms = Math.max(3000, Math.min(60000, Number(m.timeoutMs) || 25000));
+      if (m.cmd === 'exec') {
+        const r = await vm.exec('sh', ['-c', String(m.script || '')], { signal: AbortSignal.timeout(ms) });
+        return reply({ ok: true, exitCode: r.exitCode, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') });
+      }
+      if (m.cmd === 'writeResetprop') {
+        const b64 = String(m.base64 || '').replace(/\s+/g, '');
+        if (!b64 || b64.length > 11184816 || !/^[A-Za-z0-9+/=]+$/.test(b64)) {
+          return reply({ ok: false, error: 'invalid_resetprop_payload' });
+        }
+        const tmp = '/data/local/tmp/.rp.b64';
+        const dst = '/data/local/tmp/resetprop';
+        const sz = 7000;
+        const init = await vm.exec('sh', ['-c', 'mkdir -p /data/local/tmp && : > ' + tmp], { signal: AbortSignal.timeout(ms) });
+        if (init.exitCode !== 0) return reply({ ok: false, error: String(init.stderr || init.stdout || 'init_failed') });
+        for (let i = 0; i < b64.length; i += sz) {
+          const ch = b64.slice(i, i + sz);
+          const w = await vm.exec('sh', ['-c', "printf '%s' '" + ch + "' >> " + tmp], { signal: AbortSignal.timeout(ms) });
+          if (w.exitCode !== 0) return reply({ ok: false, error: String(w.stderr || w.stdout || 'chunk_failed') });
+        }
+        const fin = await vm.exec('sh', ['-c', 'base64 -d ' + tmp + ' > ' + dst + '.new && mv -f ' + dst + '.new ' + dst + ' && chmod 755 ' + dst + ' && rm -f ' + tmp + ' && ls -l ' + dst], { signal: AbortSignal.timeout(ms) });
+        return reply({ ok: fin.exitCode === 0, exitCode: fin.exitCode, stdout: String(fin.stdout || ''), stderr: String(fin.stderr || '') });
+      }
+      if (m.cmd === 'writeMedia') {
+        const b64 = String(m.base64 || '').replace(/\s+/g, '');
+        if (!b64 || b64.length > 11184816 || !/^[A-Za-z0-9+/=]+$/.test(b64)) {
+          return reply({ ok: false, error: 'invalid_media_payload' });
+        }
+        const name = String(m.filename || ('IMG_' + Date.now() + '.jpg')).trim();
+        if (!/^[A-Za-z0-9._-]{1,64}\.(jpg|jpeg|png|webp)$/i.test(name)) {
+          return reply({ ok: false, error: 'invalid_media_filename' });
+        }
+        const tmp = '/data/local/tmp/.cam.b64';
+        const dst = '/sdcard/DCIM/Camera/' + name;
+        const sz = 7000;
+        const init = await vm.exec('sh', ['-c', 'mkdir -p /data/local/tmp /sdcard/DCIM/Camera && : > ' + tmp], { signal: AbortSignal.timeout(ms) });
+        if (init.exitCode !== 0) return reply({ ok: false, error: String(init.stderr || init.stdout || 'init_failed') });
+        for (let i = 0; i < b64.length; i += sz) {
+          const ch = b64.slice(i, i + sz);
+          const w = await vm.exec('sh', ['-c', "printf '%s' '" + ch + "' >> " + tmp], { signal: AbortSignal.timeout(ms) });
+          if (w.exitCode !== 0) return reply({ ok: false, error: String(w.stderr || w.stdout || 'chunk_failed') });
+        }
+        const fin = await vm.exec('sh', ['-c', 'mkdir -p /sdcard/DCIM/Camera && base64 -d ' + tmp + ' > ' + dst + ' && rm -f ' + tmp + ' && (am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://' + dst + ' >/dev/null 2>&1 || true) && ls -l ' + dst], { signal: AbortSignal.timeout(ms) });
+        return reply({ ok: fin.exitCode === 0, path: dst, exitCode: fin.exitCode, stdout: String(fin.stdout || ''), stderr: String(fin.stderr || '') });
+      }
+      return reply({ ok: false, error: 'unknown_cmd' });
+    } catch (err) {
+      return reply({ ok: false, error: String(err?.message || err) });
+    }
+  });
+}).toString() + ')();';
+
 function patchWasmdroidMemory(zipName, text) {
   if (zipName === 'assets/android-DA4Iv_QD.js') {
-    return text
+    let out = text
       .replace('lo=4*1024**3,uo=2048,fo=16*1024**3', 'lo=4*1024**3,uo=4096,fo=16*1024**3')
       .replace('n.memoryMiB>2048&&t(', 'n.memoryMiB>4096&&t(')
       .replace('function os(e,t=uo){return e.memoryMiB===t?null:', 'function os(e,t=uo){return e.memoryMiB<=t?null:')
       .replace('ix=uo,', 'ix=(()=>{let m=Number(zb.get(`mem`));return Number.isInteger(m)&&m>=512&&m<=4096?m:uo})(),');
+    out = out.replace(
+      'function v_(e,t=320){let n=t===320?__:__.replace(`androidboot.lcd_density=320`,`androidboot.lcd_density=${t}`);return e?`${n} androidboot.kw_look=${e.mode===`yes`?`dark`:`light`}`:n}',
+      'function v_(e,t=320){let n=t===320?__:__.replace(`androidboot.lcd_density=320`,`androidboot.lcd_density=${t}`);if(zb.get(`realdev`)===`1`){n=n.replace(`androidboot.verifiedbootstate=orange`,`androidboot.verifiedbootstate=green androidboot.vbmeta.device_state=locked androidboot.flash.locked=1`);let sn=String(zb.get(`sn`)||``).trim();if(/^[A-Za-z0-9]{6,20}$/.test(sn))n+=` androidboot.serialno=${sn} androidboot.boot.serialno=${sn}`}return e?`${n} androidboot.kw_look=${e.mode===`yes`?`dark`:`light`}`:n}',
+    );
+    out = out.replace(
+      'function pS(e){tS=e;',
+      'function pS(e){tS=e;globalThis.__webideAndroidVm=e;try{window.parent?.postMessage({__wdBridge:1,type:`vmReady`},location.origin)}catch{}',
+    );
+    if (out.includes('export{Eu as n,B as t};')) {
+      out = out.replace('export{Eu as n,B as t};', WASMDROID_EXEC_BRIDGE_JS + 'export{Eu as n,B as t};');
+    }
+    return out;
   }
   if (zipName === 'assets/_virtual_unkernel-kernel-W84GjTRc.js') {
     return text
@@ -97,7 +174,7 @@ export function isWasmdroidStaticPath(pathname) {
   if (pathname === '/android-vm' || pathname === '/android-vm/' || pathname === '/android-vm/index.html') return true;
   if (pathname === '/licenses.md') return true;
   if (pathname.startsWith(ASSET_PREFIX_REV) && !pathname.includes('..')) return true;
-  if (pathname.startsWith(ASSET_PREFIX_PREV) && !pathname.includes('..')) return true;
+  if (ASSET_PREFIX_PREVS.some(pre => pathname.startsWith(pre)) && !pathname.includes('..')) return true;
   if (pathname.startsWith('/assets/') && !pathname.includes('..')) return true;
   if (pathname.startsWith('/_android/') && !pathname.includes('..')) return true;
   if (/^\/lineage\/v6\/(?:[a-z0-9_-]+\/){0,2}[a-z0-9_-]+\.json$/.test(pathname)) return true;
@@ -107,7 +184,9 @@ export function isWasmdroidStaticPath(pathname) {
 function zipNameForPath(pathname) {
   if (pathname === '/android-vm' || pathname === '/android-vm/' || pathname === '/android-vm/index.html') return 'index.html';
   if (pathname.startsWith(ASSET_PREFIX_REV)) return 'assets/' + pathname.slice(ASSET_PREFIX_REV.length);
-  if (pathname.startsWith(ASSET_PREFIX_PREV)) return 'assets/' + pathname.slice(ASSET_PREFIX_PREV.length);
+  for (const pre of ASSET_PREFIX_PREVS) {
+    if (pathname.startsWith(pre)) return 'assets/' + pathname.slice(pre.length);
+  }
   return pathname.startsWith('/') ? pathname.slice(1) : pathname;
 }
 
