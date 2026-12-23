@@ -51,10 +51,11 @@ new Function(dySandboxJs);
 assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(dySandboxJs), 'no CDN hosts in web/dy-sandbox.js');
 assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(dySandboxJs), 'no eval/new Function in web/dy-sandbox.js');
 assert.ok(dySandboxJs.includes('DouyinXiaozhan') && dySandboxJs.includes('multiTouch') && dySandboxJs.includes('captureFrame'), 'dy-sandbox provides DouyinXiaozhan SDK, multiTouch & captureFrame');
+assert.ok(dySandboxJs.includes('preserveDrawingBuffer: true') && dySandboxJs.includes('reportHitBoxes') && dySandboxJs.includes('canvas-ui'), 'dy-sandbox preserves WebGL buffer for sampling & runs 3-source safe-area audit');
 const dyToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'douyin.js'), 'utf8');
 assert.ok(dyToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !dyToolSrc.includes('allow-same-origin'), 'douyin iframe is sandboxed without allow-same-origin');
 assert.ok(dyToolSrc.includes("frame.allow = 'camera; microphone'") && dyToolSrc.includes('__DOUYIN_SIM__') && dyToolSrc.includes('window.WebIDEToolModules') && dyToolSrc.includes('pendingRpc.get(p.reqId)'), 'douyin registers on WebIDEToolModules, unwraps rpcReply payload, supports camera permission and __DOUYIN_SIM__ Agent API');
-assert.ok(dyToolSrc.includes('getDevices') && dyToolSrc.includes('sweepResolutions'), 'douyin exposes getDevices and sweepResolutions Agent APIs');
+assert.ok(dyToolSrc.includes('getDevices') && dyToolSrc.includes('sweepResolutions') && dyToolSrc.includes('scheduleComplianceAudit') && dyToolSrc.includes('reportHitBoxes'), 'douyin exposes getDevices, sweepResolutions, auto compliance audit & reportHitBoxes docs');
 const devicesSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'devices.js'), 'utf8');
 for (const brand of ['Apple', 'Google', 'Samsung', 'Xiaomi', 'OPPO', 'vivo', 'OnePlus']) {
   assert.ok(devicesSrc.includes(`brand: '${brand}'`), `devices.js covers ${brand}`);

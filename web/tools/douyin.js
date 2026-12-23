@@ -300,6 +300,20 @@
     let lastSnapshot = null;
     let lastCollisions = [];
     let lastScriptLog = null;
+    let auditTimer = null;
+
+    const scheduleComplianceAudit = (delayMs = 800) => {
+      clearTimeout(auditTimer);
+      auditTimer = setTimeout(async () => {
+        if (!frameReady) return;
+        const r = await callSandboxRpc('getCompliance');
+        if (r?.ok && r.result) {
+          lastCollisions = r.result.collisions || [];
+          syncKpiStrip();
+          if (devTab === 'qa') renderDevBody();
+        }
+      }, delayMs);
+    };
 
     const sendToSandbox = (cmd, extra = {}) => {
       if (!frame.contentWindow || !frameReady) return;
@@ -606,6 +620,8 @@
       '',
       'Methods:',
       '- `getState()` / `getMetrics()` / `getComplianceReport()` / `captureFrame()`',
+      '- `getDevices()` / `sweepResolutions(deviceIds?)`',
+      '- Game-side Canvas hitboxes: `window.DouyinXiaozhan.reportHitBoxes([{ id, label, x, y, w, h }])`',
       '- `setMode("pc" | "mobile" | "multitouch" | "hybrid" | "agent")`',
       '- `setOrientation("portrait" | "landscape")`, `setFeedChrome(bool)`, `setSafeOverlay(bool)`, `setVpad(bool)`',
       '- `loadFiles(fileMap)` / `loadHtml(htmlString)` / `loadTemplate("neonDodge"|"multiTouchLab"|"puzzle2048"|"blank")` / `reload()`',
@@ -664,6 +680,10 @@
         }
         tbl.append(tbody);
         dtBody.append(head, kpis, tbl);
+        if (rep.collisions.length > 0) {
+          const colList = el('pre', 'tb-pre and-pre', rep.collisions.map(c => `[${c.source || 'dom'}] ${c.zone}: ${c.label} (${c.overlapPx}px²)`).join('\n'));
+          dtBody.append(colList);
+        }
         if (lastSnapshot?.dataUrl) {
           const box = el('div', 'dy-snap-box');
           const img = document.createElement('img');
@@ -897,6 +917,7 @@
       applyFrameSize();
       sendToSandbox('setDevice', { device });
       sendToSandbox('setOrientation', { orientation });
+      scheduleComplianceAudit(450);
     };
     modeSel.onchange = () => {
       controlMode = modeSel.value;
@@ -910,8 +931,9 @@
       orientBtn.textContent = orientation === 'landscape' ? (zh ? '⇄ 横屏' : '⇄ Land') : (zh ? '⇅ 竖屏' : '⇅ Port');
       applyFrameSize();
       sendToSandbox('setOrientation', { orientation });
+      scheduleComplianceAudit(450);
     };
-    feedBtn.onclick = () => { feedChrome = !feedChrome; feedBtn.classList.toggle('on', feedChrome); sendToSandbox('setFeedChrome', { enabled: feedChrome }); syncAgentStateDom(); };
+    feedBtn.onclick = () => { feedChrome = !feedChrome; feedBtn.classList.toggle('on', feedChrome); sendToSandbox('setFeedChrome', { enabled: feedChrome }); syncAgentStateDom(); scheduleComplianceAudit(450); };
     safeBtn.onclick = () => { safeOverlay = !safeOverlay; safeBtn.classList.toggle('on', safeOverlay); sendToSandbox('setSafeOverlay', { enabled: safeOverlay }); syncAgentStateDom(); };
     vpadBtn.onclick = () => { vpad = !vpad; vpadBtn.classList.toggle('on', vpad); sendToSandbox('setVpad', { enabled: vpad }); syncAgentStateDom(); };
     pinchLockBtn.onclick = () => { pinchLock = !pinchLock; pinchLockBtn.classList.toggle('on', pinchLock); sendToSandbox('setMode', { controlMode, pinchLock, pinMode }); };
@@ -983,6 +1005,8 @@
         } else if (m.type === 'storage') {
           storageItems = m.payload?.items || [];
           if (devTab === 'storage') renderDevBody();
+        } else if (m.type === 'booted') {
+          scheduleComplianceAudit(900);
         } else if (m.type === 'metrics') {
           latestMetrics = m.payload || latestMetrics;
           syncKpiStrip();
@@ -1049,6 +1073,7 @@
         sendToSandbox('setDevice', { device });
         sendToSandbox('setOrientation', { orientation });
         syncAgentStateDom();
+        scheduleComplianceAudit(450);
         return true;
       },
       getDevices: () => DEVICES.map(d => ({
@@ -1091,9 +1116,10 @@
       setOrientation: (o) => {
         orientation = o === 'landscape' ? 'landscape' : 'portrait';
         applyFrameSize(); sendToSandbox('setOrientation', { orientation });
+        scheduleComplianceAudit(450);
         return true;
       },
-      setFeedChrome: (v) => { feedChrome = !!v; feedBtn.classList.toggle('on', feedChrome); sendToSandbox('setFeedChrome', { enabled: feedChrome }); return true; },
+      setFeedChrome: (v) => { feedChrome = !!v; feedBtn.classList.toggle('on', feedChrome); sendToSandbox('setFeedChrome', { enabled: feedChrome }); scheduleComplianceAudit(450); return true; },
       setSafeOverlay: (v) => { safeOverlay = !!v; safeBtn.classList.toggle('on', safeOverlay); sendToSandbox('setSafeOverlay', { enabled: safeOverlay }); return true; },
       setVpad: (v) => { vpad = !!v; vpadBtn.classList.toggle('on', vpad); sendToSandbox('setVpad', { enabled: vpad }); return true; },
       loadFiles: (f) => {
@@ -1124,6 +1150,7 @@
 
     window.addEventListener('message', onMsg);
     ctx.onUnmount(() => {
+      clearTimeout(auditTimer);
       try { activeDlg?.close(); } catch {}
       window.removeEventListener('message', onMsg);
       for (const e of pendingRpc.values()) clearTimeout(e.timer);

@@ -23,6 +23,7 @@
     recording: false,
     store: new Map(),
     gameState: {},
+    reportedHitBoxes: [],
     touchListeners: { start: new Set(), move: new Set(), end: new Set(), cancel: new Set() },
     keyListeners: { down: new Set(), up: new Set() },
     showListeners: new Set(),
@@ -119,6 +120,17 @@
     if (typeof origRelCapture === 'function') {
       Element.prototype.releasePointerCapture = function (pointerId) {
         try { return origRelCapture.call(this, pointerId); } catch {}
+      };
+    }
+
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    if (typeof origGetContext === 'function') {
+      HTMLCanvasElement.prototype.getContext = function (type, attrs) {
+        if (type === 'webgl' || type === 'webgl2' || type === 'experimental-webgl') {
+          const merged = (attrs && typeof attrs === 'object') ? { ...attrs, preserveDrawingBuffer: true } : { preserveDrawingBuffer: true };
+          return origGetContext.call(this, type, merged);
+        }
+        return origGetContext.call(this, type, attrs);
       };
     }
   }
@@ -909,6 +921,17 @@
           state.gameState = { ...state.gameState, ...safeClone(obj) };
         }
       },
+      reportHitBoxes(boxes) {
+        if (!Array.isArray(boxes)) { state.reportedHitBoxes = []; return; }
+        const out = [];
+        for (const b of boxes.slice(0, 120)) {
+          if (!b || typeof b !== 'object') continue;
+          const x = Number(b.x), y = Number(b.y), w = Number(b.w ?? b.width), h = Number(b.h ?? b.height);
+          if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) continue;
+          out.push({ id: String(b.id || '').slice(0, 48), label: String(b.label || b.id || 'button').slice(0, 40), x, y, w, h });
+        }
+        state.reportedHitBoxes = out;
+      },
       getSafeArea: () => getSafeAreaMetrics(),
       getMetrics: () => buildMetricsSnapshot(),
     };
@@ -988,11 +1011,13 @@
       return { hasCanvas: true, canvasSize: `${cv.width}×${cv.height}`, isBlank: false, isFrozen: false, frameHash: 'tainted', luminance: 0, dataUrl: '' };
     }
     const fh = hash.toString(16).padStart(8, '0');
-    if (fh === state.prevFrameHash) state.frozenTicks++;
-    else { state.prevFrameHash = fh; state.frozenTicks = 0; }
+    if (!includeJpeg) {
+      if (fh === state.prevFrameHash) state.frozenTicks++;
+      else { state.prevFrameHash = fh; state.frozenTicks = 0; }
+      state.isFrozen = state.frozenTicks >= 12;
+    }
     state.frameHash = fh;
     state.isBlank = isBlank;
-    state.isFrozen = state.frozenTicks >= 8;
     return {
       hasCanvas: true,
       canvasSize: `${cv.width}×${cv.height}`,
@@ -1033,17 +1058,28 @@
     };
   }
 
+  const auditCanvas = document.createElement('canvas');
+  auditCanvas.width = 160;
+  auditCanvas.height = 160;
+  const auditCtx = auditCanvas.getContext('2d', { willReadFrequently: true });
+
   function auditSafeArea() {
     const m = getSafeAreaMetrics();
     const vRect = viewport.getBoundingClientRect();
+    const capX1 = Math.max(0, m.width - 104);
     const zones = [
-      { name: '顶部胶囊区', x1: 0, y1: 0, x2: m.width, y2: m.top },
-      { name: '底部信息流遮挡区', x1: 0, y1: m.height - m.bottom, x2: m.width, y2: m.height },
+      { id: 'capsule', name: '右上胶囊区', x1: capX1, y1: 0, x2: m.width, y2: m.top, pctThresh: 4 },
+      { id: 'top', name: '顶部状态栏/安全区', x1: 0, y1: 0, x2: capX1, y2: m.top, pctThresh: 6 },
     ];
+    if (m.bottom > 0) {
+      zones.push({ id: 'bottom', name: '底部信息流遮挡区', x1: 0, y1: m.height - m.bottom, x2: m.width, y2: m.height, pctThresh: 6 });
+    }
     if (m.right > 0) {
-      zones.push({ name: '右侧互动栏遮挡区', x1: m.width - m.right, y1: Math.max(m.top, m.height - m.bottom - 280), x2: m.width, y2: m.height - m.bottom });
+      zones.push({ id: 'right', name: '右侧互动栏遮挡区', x1: m.width - m.right, y1: Math.max(m.top, m.height - m.bottom - 280), x2: m.width, y2: m.height - m.bottom, pctThresh: 6 });
     }
     const collisions = [];
+
+    // 1. DOM interactive controls
     for (const node of viewport.querySelectorAll('button, a, input, [role="button"], [data-interactive]')) {
       const r = node.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) continue;
@@ -1053,6 +1089,7 @@
         const oy = Math.max(0, Math.min(y2, z.y2) - Math.max(y1, z.y1));
         if (ox * oy > 36) {
           collisions.push({
+            source: 'dom',
             zone: z.name,
             label: (node.textContent || node.getAttribute('aria-label') || node.tagName).trim().slice(0, 32),
             overlapPx: Math.round(ox * oy),
@@ -1060,7 +1097,73 @@
         }
       }
     }
-    return { collisions, safeArea: m.safeArea };
+
+    // 2. Game-reported Canvas hitboxes via DouyinXiaozhan.reportHitBoxes([...])
+    for (const hb of state.reportedHitBoxes) {
+      const x1 = hb.x, y1 = hb.y, x2 = hb.x + hb.w, y2 = hb.y + hb.h;
+      let hitCapsule = false;
+      for (const z of zones) {
+        if (z.id === 'top' && hitCapsule) continue;
+        const ox = Math.max(0, Math.min(x2, z.x2) - Math.max(x1, z.x1));
+        const oy = Math.max(0, Math.min(y2, z.y2) - Math.max(y1, z.y1));
+        if (ox * oy > 36) {
+          if (z.id === 'capsule') hitCapsule = true;
+          collisions.push({
+            source: 'hitbox',
+            zone: z.name,
+            label: hb.label,
+            overlapPx: Math.round(ox * oy),
+          });
+        }
+      }
+    }
+
+    // 3. Automatic alpha pixel scan for transparent Canvas UI overlay layers (e.g. #ui-canvas)
+    if (m.width > 0 && m.height > 0) {
+      const canvases = listVisibleCanvases();
+      for (const cv of canvases) {
+        try {
+          auditCtx.clearRect(0, 0, 160, 160);
+          auditCtx.drawImage(cv, 0, 0, 160, 160);
+          const pixels = auditCtx.getImageData(0, 0, 160, 160).data;
+          let transparentCount = 0;
+          const total = 160 * 160;
+          for (let i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] < 20) transparentCount++;
+          }
+          const transparentRatio = transparentCount / total;
+          if (transparentRatio < 0.35) continue; // skip opaque 3D/background canvases
+          for (const z of zones) {
+            if (z.x2 <= z.x1 || z.y2 <= z.y1) continue;
+            const px1 = Math.max(0, Math.floor((z.x1 / m.width) * 160));
+            const py1 = Math.max(0, Math.floor((z.y1 / m.height) * 160));
+            const px2 = Math.min(160, Math.ceil((z.x2 / m.width) * 160));
+            const py2 = Math.min(160, Math.ceil((z.y2 / m.height) * 160));
+            let uiPixels = 0, zTotal = 0;
+            for (let py = py1; py < py2; py++) {
+              for (let px = px1; px < px2; px++) {
+                zTotal++;
+                if (pixels[(py * 160 + px) * 4 + 3] > 48) uiPixels++;
+              }
+            }
+            if (!zTotal) continue;
+            const coveragePct = Math.round((uiPixels / zTotal) * 100);
+            if (coveragePct >= z.pctThresh) {
+              const zoneArea = (z.x2 - z.x1) * (z.y2 - z.y1);
+              collisions.push({
+                source: 'canvas-ui',
+                zone: z.name,
+                label: `画布 UI 像素侵入 (${coveragePct}%)`,
+                overlapPx: Math.round((uiPixels / zTotal) * zoneArea),
+                coveragePct,
+              });
+            }
+          }
+        } catch {}
+      }
+    }
+
+    return { collisions, safeArea: m.safeArea, auditedSources: ['dom', 'hitbox', 'canvas-ui'] };
   }
 
   function rafLoop(ts) {
@@ -1078,18 +1181,22 @@
     state.lastRafTs = ts;
     if (ts - state.lastMetricsEmit >= 500) {
       state.lastMetricsEmit = ts;
-      const snap = sampleCanvasMetrics(false);
-      const metrics = buildMetricsSnapshot();
-      state.allFps.push(metrics.fps);
-      if (state.allFps.length > 120) state.allFps.shift();
-      if (metrics.fps > 0 && metrics.fps < state.minFps) state.minFps = metrics.fps;
-      metrics.canvasSize = snap.canvasSize;
-      metrics.isBlank = snap.isBlank;
-      metrics.isFrozen = snap.isFrozen;
-      metrics.frameHash = snap.frameHash;
-      fpsPill.textContent = `${metrics.fps} FPS · ${metrics.frameMs}ms`;
-      fpsPill.className = 'dy-fps-pill' + (metrics.fps >= 50 ? '' : metrics.fps >= 30 ? ' warn' : ' err');
-      send('metrics', metrics);
+      const runSample = () => {
+        const snap = sampleCanvasMetrics(false);
+        const metrics = buildMetricsSnapshot();
+        state.allFps.push(metrics.fps);
+        if (state.allFps.length > 120) state.allFps.shift();
+        if (metrics.fps > 0 && metrics.fps < state.minFps) state.minFps = metrics.fps;
+        metrics.canvasSize = snap.canvasSize;
+        metrics.isBlank = snap.isBlank;
+        metrics.isFrozen = snap.isFrozen;
+        metrics.frameHash = snap.frameHash;
+        fpsPill.textContent = `${metrics.fps} FPS · ${metrics.frameMs}ms`;
+        fpsPill.className = 'dy-fps-pill' + (metrics.fps >= 50 ? '' : metrics.fps >= 30 ? ' warn' : ' err');
+        send('metrics', metrics);
+      };
+      if (typeof queueMicrotask === 'function') queueMicrotask(runSample);
+      else setTimeout(runSample, 0);
     }
     requestAnimationFrame(rafLoop);
   }
@@ -1264,6 +1371,7 @@
     viewport.textContent = '';
     primaryCanvas = null;
     state.gameState = {};
+    state.reportedHitBoxes = [];
     state.errorCount = 0;
     state.frameTimes = [];
     state.allFps = [];
