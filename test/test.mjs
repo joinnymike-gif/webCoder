@@ -23,7 +23,7 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'telegram.js', 'remote.js', 'sys.js', 'ssh.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'devices.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'telegram.js', 'douyin.js', 'remote.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
@@ -46,11 +46,28 @@ const tgToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'telegram.j
 assert.ok(tgToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !tgToolSrc.includes('allow-same-origin'), 'telegram iframe is sandboxed without allow-same-origin');
 assert.ok(tgToolSrc.includes("frame.allow = 'camera; microphone'") && tgToolSrc.includes('getUserMedia'), 'telegram supports browser camera permission and getUserMedia');
 assert.ok(tgSandboxJs.includes('requestCamera') && tgSandboxJs.includes('cameraResult'), 'tg-sandbox wires camera RPC');
+const dySandboxJs = fs.readFileSync(path.join(rootDir, 'web', 'dy-sandbox.js'), 'utf8');
+new Function(dySandboxJs);
+assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(dySandboxJs), 'no CDN hosts in web/dy-sandbox.js');
+assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(dySandboxJs), 'no eval/new Function in web/dy-sandbox.js');
+assert.ok(dySandboxJs.includes('DouyinXiaozhan') && dySandboxJs.includes('multiTouch') && dySandboxJs.includes('captureFrame'), 'dy-sandbox provides DouyinXiaozhan SDK, multiTouch & captureFrame');
+const dyToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'douyin.js'), 'utf8');
+assert.ok(dyToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !dyToolSrc.includes('allow-same-origin'), 'douyin iframe is sandboxed without allow-same-origin');
+assert.ok(dyToolSrc.includes("frame.allow = 'camera; microphone'") && dyToolSrc.includes('__DOUYIN_SIM__') && dyToolSrc.includes('window.WebIDEToolModules') && dyToolSrc.includes('pendingRpc.get(p.reqId)'), 'douyin registers on WebIDEToolModules, unwraps rpcReply payload, supports camera permission and __DOUYIN_SIM__ Agent API');
+assert.ok(dyToolSrc.includes('getDevices') && dyToolSrc.includes('sweepResolutions'), 'douyin exposes getDevices and sweepResolutions Agent APIs');
+const devicesSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'devices.js'), 'utf8');
+for (const brand of ['Apple', 'Google', 'Samsung', 'Xiaomi', 'OPPO', 'vivo', 'OnePlus']) {
+  assert.ok(devicesSrc.includes(`brand: '${brand}'`), `devices.js covers ${brand}`);
+}
+assert.ok(devicesSrc.includes('WebIDEDeviceCatalog') && devicesSrc.includes('populateDeviceSelect') && (devicesSrc.match(/id:\s*'/g) || []).length >= 55, 'devices.js exports WebIDEDeviceCatalog with >= 55 devices');
+const androidPresetsSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'android.js'), 'utf8');
+assert.ok(androidPresetsSrc.includes("brand: 'OPPO'") && androidPresetsSrc.includes("brand: 'vivo'") && androidPresetsSrc.includes("brand: 'OnePlus'"), 'android.js DEVICE_PRESETS covers OPPO, vivo & OnePlus');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 50, 'toolbox manifest registers all 50 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 51, 'toolbox manifest registers all 51 Tier A + B tools');
 assert.ok(/id:\s*'android',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers android tool under sys');
 assert.ok(/id:\s*'miniprogram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under sys');
 assert.ok(/id:\s*'telegram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers telegram tool under sys');
+assert.ok(/id:\s*'douyin',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers douyin tool under sys');
 assert.ok(/id:\s*'remote',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers remote tool under sys');
 assert.ok(/id:\s*'screenshot'/.test(manifestSrc), 'toolbox manifest registers screenshot tool');
 for (const docId of ['wordview', 'excelview', 'pptview', 'pdfview']) {
@@ -312,6 +329,28 @@ try {
   assert.equal(tgSubRes.status, 200, 'serves telegram.localhost tool subdomain');
   assert.ok(tgSubRes.body.includes('<meta name="webide-tool" content="telegram">'), 'injects webide-tool=telegram');
   assert.ok(tgSubRes.body.includes('<title>Telegram Mini App Simulator'), 'sets tool-specific title on telegram subdomain');
+  const dyHtmlRes = await f('/dy-sandbox.html');
+  assert.equal(dyHtmlRes.status, 200, 'serves /dy-sandbox.html');
+  assert.equal(dyHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'dy-sandbox.html sets COEP credentialless');
+  assert.equal(dyHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'dy-sandbox.html sets X-Frame-Options SAMEORIGIN');
+  const dyCsp = dyHtmlRes.headers.get('content-security-policy') || '';
+  assert.ok(dyCsp.includes(`script-src ${B} blob:`) && dyCsp.includes(`style-src ${B}`) && dyCsp.includes("frame-ancestors 'self'") && !dyCsp.includes("'unsafe-eval'"), 'dy-sandbox.html CSP allows host-origin opaque-iframe assets and same-origin framing without unsafe-eval');
+  const dyHtmlBody = await dyHtmlRes.text();
+  const dyCssMatch = dyHtmlBody.match(/href="(\/dy-sandbox\.css\?v=[0-9a-f]{12})"/);
+  const dyJsMatch = dyHtmlBody.match(/src="(\/dy-sandbox\.js\?v=[0-9a-f]{12})"/);
+  assert.ok(dyCssMatch && dyJsMatch, 'dy-sandbox.html pins dy-sandbox.css and dy-sandbox.js by content version');
+  const dyCssVerRes = await f(dyCssMatch[1]);
+  assert.equal(dyCssVerRes.status, 200, 'serves versioned /dy-sandbox.css');
+  assert.equal(dyCssVerRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'versioned dy-sandbox.css sets CORP cross-origin');
+  assert.equal(dyCssVerRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'versioned dy-sandbox.css sets COEP credentialless');
+  const dyJsVerRes = await f(dyJsMatch[1]);
+  assert.equal(dyJsVerRes.status, 200, 'serves versioned /dy-sandbox.js');
+  assert.equal(dyJsVerRes.headers.get('cross-origin-resource-policy'), 'cross-origin', 'versioned dy-sandbox.js sets CORP cross-origin');
+  assert.equal(dyJsVerRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'versioned dy-sandbox.js sets COEP credentialless');
+  const dySubRes = await rawHttp(PORT, '/', 'GET', { host: `douyin.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(dySubRes.status, 200, 'serves douyin.localhost tool subdomain');
+  assert.ok(dySubRes.body.includes('<meta name="webide-tool" content="douyin">'), 'injects webide-tool=douyin');
+  assert.ok(dySubRes.body.includes('<title>Douyin Xiaozhan Simulator'), 'sets tool-specific title on douyin subdomain');
   const evilSubRes = await rawHttp(PORT, '/', 'GET', { host: `evil.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(evilSubRes.status, 403, 'rejects unknown tool subdomain on localhost');
 
@@ -325,7 +364,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (50 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (51 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -337,7 +376,7 @@ try {
   const llmsTxtBody = await (await f('/llms.txt')).text();
   assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
   const llmsFullBody = await (await f('/llms-full.txt')).text();
-  for (const sub of ['json', 'android', 'miniprogram', 'telegram', 'remote', 'wordview', 'ssh', 'updater']) {
+  for (const sub of ['json', 'android', 'miniprogram', 'telegram', 'douyin', 'remote', 'wordview', 'ssh', 'updater']) {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
@@ -349,7 +388,7 @@ try {
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 50, `${pth} has 50-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 51, `${pth} has 51-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy

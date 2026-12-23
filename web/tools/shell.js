@@ -19,6 +19,7 @@
     android: '/tools/android.js',
     miniprogram: '/tools/miniprogram.js',
     telegram: '/tools/telegram.js',
+    douyin: '/tools/douyin.js',
     remote: '/tools/remote.js',
     ssh: '/tools/ssh.js',
     wordview: '/tools/docs.js',
@@ -26,7 +27,8 @@
     pptview: '/tools/docs.js',
     pdfview: '/tools/docs.js',
   };
-  const FULL_HEIGHT_TOOLS = new Set(['android', 'miniprogram', 'telegram', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
+  const FULL_HEIGHT_TOOLS = new Set(['android', 'miniprogram', 'telegram', 'douyin', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
+  const DEVICE_CATALOG_TOOLS = new Set(['douyin', 'miniprogram', 'telegram', 'android']);
 
   function isZh() {
     return (host?.getLang?.() || 'en') === 'zh';
@@ -271,20 +273,27 @@
     return false;
   }
 
-  function loadCategoryModule(cat, toolId) {
+  async function loadCategoryModule(cat, toolId) {
     window.WebIDEToolModules = window.WebIDEToolModules || {};
     const baseSrc = TOOL_MODULE_PATHS[toolId] || MODULE_PATHS[cat];
     if (!baseSrc) return Promise.reject(new Error('Unknown tool module: ' + cat));
     const tv = document.querySelector('meta[name="webide-tools-v"]')?.content || '';
+    const loadOne = (url) => {
+      if (loadedModules.has(url)) return loadedModules.get(url);
+      const p = (host?.loadJs ? host.loadJs(url) : new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = url; s.onload = res; s.onerror = () => rej(new Error('Failed to load ' + url));
+        document.head.appendChild(s);
+      }));
+      loadedModules.set(url, p);
+      return p;
+    };
+    if (DEVICE_CATALOG_TOOLS.has(toolId)) {
+      const catUrl = (tv && tv !== '%TOOLS_V%') ? `/tools/devices.js?v=${encodeURIComponent(tv)}` : '/tools/devices.js';
+      await loadOne(catUrl);
+    }
     const src = (tv && tv !== '%TOOLS_V%') ? `${baseSrc}?v=${encodeURIComponent(tv)}` : baseSrc;
-    if (loadedModules.has(src)) return loadedModules.get(src);
-    const p = (host?.loadJs ? host.loadJs(src) : new Promise((res, rej) => {
-      const s = document.createElement('script');
-      s.src = src; s.onload = res; s.onerror = () => rej(new Error('Failed to load ' + src));
-      document.head.appendChild(s);
-    }));
-    loadedModules.set(src, p);
-    return p;
+    return loadOne(src);
   }
 
   function ensureSidebarDom() {

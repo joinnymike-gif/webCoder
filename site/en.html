@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebIDE — Free Online Code Editor &amp; 50 Browser Developer Tools</title>
-<meta name="description" content="WebIDE is a free, private, browser-based VS Code-style IDE with 50 built-in developer mini-tools on dedicated subdomains: Monaco editor, local folders, GitHub/GitLab, JSON, JWT, Regex, Web Android, WeChat Mini Program Simulator, Telegram Mini App Simulator, P2P Remote Desktop, Word/Excel/PPT/PDF viewers &amp; Web SSH.">
+<title>WebIDE — Free Online Code Editor &amp; 51 Browser Developer Tools</title>
+<meta name="description" content="WebIDE is a free, private, browser-based VS Code-style IDE with 51 built-in developer mini-tools on dedicated subdomains: Monaco editor, local folders, GitHub/GitLab, JSON, JWT, Regex, Web Android, WeChat Mini Program Simulator, Telegram Mini App Simulator, Douyin Xiaozhan Simulator, P2P Remote Desktop, Word/Excel/PPT/PDF viewers &amp; Web SSH.">
 <meta name="keywords" content="online code editor, browser IDE, VS Code online, Monaco editor, developer toolbox, JSON formatter, JWT inspector, regex tester, Word viewer, Excel viewer, PPT viewer, PDF viewer, web SSH, GitLab browser IDE">
 <link rel="canonical" href="%ORIGIN%/en">
 <link rel="alternate" hreflang="en" href="%ORIGIN%/en">
@@ -22,8 +22,8 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="WebIDE — Free Online Code Editor &amp; 50 Developer Tools">
-<meta name="twitter:description" content="Browser-local VS Code-style IDE + 50 developer mini-tools with dedicated subdomains. No install, no account, zero server storage.">
+<meta name="twitter:title" content="WebIDE — Free Online Code Editor &amp; 51 Developer Tools">
+<meta name="twitter:description" content="Browser-local VS Code-style IDE + 51 developer mini-tools with dedicated subdomains. No install, no account, zero server storage.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -33,7 +33,7 @@
       "@id": "%ORIGIN%/#app",
       "name": "WebIDE",
       "url": "%ORIGIN%/",
-      "description": "Free, private, browser-based code editor, VS Code-style IDE, and 50-tool Developer Toolbox. Open local folders, GitHub, or self-hosted GitLab repositories with Monaco Editor, sandboxed VS Code extensions, full-text search, diff view, in-browser Office/PDF viewers, and optional local Companion for real shell and Web SSH. All files stay in the browser.",
+      "description": "Free, private, browser-based code editor, VS Code-style IDE, and 51-tool Developer Toolbox. Open local folders, GitHub, or self-hosted GitLab repositories with Monaco Editor, sandboxed VS Code extensions, full-text search, diff view, in-browser Office/PDF viewers, and optional local Companion for real shell and Web SSH. All files stay in the browser.",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Online code editor / Developer Toolbox",
       "operatingSystem": "Any (modern web browser)",
@@ -46,7 +46,7 @@
         "Open local folders via File System Access API or drag and drop",
         "Open public or private GitHub & self-hosted GitLab repositories in the browser",
         "Sandboxed VS Code Marketplace & Open VSX extension host",
-        "50 built-in developer mini-tools (41 pure browser-local + 9 local Companion)",
+        "51 built-in developer mini-tools (42 pure browser-local + 9 local Companion)",
         "Dedicated subdomain per tool (e.g. json, jwt, regex, wordview, ssh)",
         "Browser-local source control, diff, local file history and ZIP export",
         "Optional local Companion (Node.js or native Go) for real shell, git and Web SSH"
@@ -70,7 +70,7 @@
       "mainEntity": [
         { "@type": "Question", "name": "Is WebIDE free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. WebIDE is free and open source. There is no account, sign-up or paid tier." } },
         { "@type": "Question", "name": "Are my files uploaded to a server?", "acceptedAnswer": { "@type": "Answer", "text": "No. Local folders are read and written directly by your browser, and GitHub or GitLab clones are stored in your browser's IndexedDB and OPFS. The server only hosts static assets and proxies public, read-only downloads; it stores nothing." } },
-        { "@type": "Question", "name": "How do the 50 built-in mini-tools and dedicated subdomains work?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE includes 50 developer mini-tools across Dev, Productivity & AI, Files & Media, and System & SSH. Each tool has its own subdomain (<id>.%TOOL_BASE%), so opening a tool subdomain launches that tool directly in your browser." } },
+        { "@type": "Question", "name": "How do the 51 built-in mini-tools and dedicated subdomains work?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE includes 51 developer mini-tools across Dev, Productivity & AI, Files & Media, and System, Emulators & SSH. Each tool has its own subdomain (<id>.%TOOL_BASE%), so opening a tool subdomain launches that tool directly in your browser." } },
         { "@type": "Question", "name": "Do the Word, Excel, PowerPoint, and PDF viewers upload my documents?", "acceptedAnswer": { "@type": "Answer", "text": "No. wordview, excelview, pptview, and pdfview parse and preview .docx, .xlsx, .csv, .pptx, and .pdf files 100% locally inside your browser." } },
         { "@type": "Question", "name": "How do I open private GitHub or self-hosted GitLab repositories?", "acceptedAnswer": { "@type": "Answer", "text": "Expand Private repository access in the clone dialog and enter a read-only GitHub token or GitLab read_api token. Tokens are kept only in tab sessionStorage and sent directly from your browser to GitHub or your GitLab server, never to the WebIDE server." } },
         { "@type": "Question", "name": "How do Web SSH and System Operations work?", "acceptedAnswer": { "@type": "Answer", "text": "The 9 System & SSH tools connect directly from your browser over loopback (127.0.0.1) to an optional local Companion process you run on your own machine with --enable-ssh or --enable-sys-tools. The WebIDE server itself executes nothing." } },
@@ -122,7 +122,7 @@
   <nav aria-label="Primary">
     <a class="brand" href="/"><img src="/favicon.svg" width="28" height="28" alt="">WebIDE</a>
     <a href="#features">Features</a>
-    <a href="#tools">50 Tools</a>
+    <a href="#tools">51 Tools</a>
     <a href="#faq">FAQ</a>
     <a href="/zh" hreflang="zh-Hans" lang="zh-Hans">中文</a>
   </nav>
@@ -172,14 +172,14 @@
     </tbody>
   </table>
 
-  <h2 id="tools">50 Built-in Developer Tools (Direct Subdomains)</h2>
-  <p>Every tool opens directly at its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>): 41 run 100% locally in your browser with zero uploads, and 9 System &amp; SSH tools connect locally to your own Companion process.</p>
+  <h2 id="tools">51 Built-in Developer Tools (Direct Subdomains)</h2>
+  <p>Every tool opens directly at its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>): 42 run 100% locally in your browser with zero uploads, and 9 System &amp; SSH tools connect locally to your own Companion process.</p>
   %TOOL_DIRECTORY_EN%
 
   <h2 id="faq">Frequently asked questions</h2>
   <details open><summary>Is WebIDE free?</summary><p>Yes. WebIDE is free and open source. There is no account, sign-up or paid tier.</p></details>
   <details><summary>Are my files uploaded to a server?</summary><p>No. Local folders are read and written directly by your browser, and GitHub or GitLab clones are stored in your browser's IndexedDB and OPFS. The server only hosts static assets and proxies public, read-only downloads; it stores nothing.</p></details>
-  <details><summary>How do the 50 built-in mini-tools and dedicated subdomains work?</summary><p>WebIDE includes 50 developer mini-tools across Dev, Productivity &amp; AI, Files &amp; Media, and System &amp; SSH. Each tool has its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>), so opening a tool subdomain launches that tool directly in your browser.</p></details>
+  <details><summary>How do the 51 built-in mini-tools and dedicated subdomains work?</summary><p>WebIDE includes 51 developer mini-tools across Dev, Productivity &amp; AI, Files &amp; Media, and System, Emulators &amp; SSH. Each tool has its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>), so opening a tool subdomain launches that tool directly in your browser.</p></details>
   <details><summary>Do the Word, Excel, PowerPoint, and PDF viewers upload my documents?</summary><p>No. <code>wordview</code>, <code>excelview</code>, <code>pptview</code>, and <code>pdfview</code> parse and preview <code>.docx</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.pptx</code>, and <code>.pdf</code> files 100% locally inside your browser.</p></details>
   <details><summary>How do I open private GitHub or self-hosted GitLab repositories?</summary><p>Expand <strong>Private repository access</strong> in the clone dialog and enter a read-only GitHub token or GitLab <code>read_api</code> token. Tokens are kept only in tab <code>sessionStorage</code> and sent directly from your browser to GitHub or your GitLab server, never to the WebIDE server.</p></details>
   <details><summary>How do Web SSH and System Operations work?</summary><p>The 9 System &amp; SSH tools connect directly from your browser over loopback (<code>127.0.0.1</code>) to an optional local Companion process you run on your own machine with <code>--enable-ssh</code> or <code>--enable-sys-tools</code>. The WebIDE server itself executes nothing.</p></details>

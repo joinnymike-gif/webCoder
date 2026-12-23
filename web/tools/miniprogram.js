@@ -6,12 +6,14 @@
 
   const M = (window.WebIDEToolModules = window.WebIDEToolModules || {});
 
-  const DEVICES = [
-    { id: 'iphone15', name: 'iPhone 15 Pro', width: 393, height: 852, notch: 'island' },
-    { id: 'iphonese', name: 'iPhone SE', width: 375, height: 667, notch: 'none' },
-    { id: 'android', name: 'Android 14', width: 412, height: 915, notch: 'punch' },
-    { id: 'ipad', name: 'iPad Mini', width: 768, height: 1024, notch: 'none' },
+  const FALLBACK_DEVICES = [
+    { id: 'iphone15', name: 'iPhone 15 / 15 Pro', width: 393, height: 852, dpr: 3, notch: 'island' },
+    { id: 'iphonese', name: 'iPhone SE (3rd Gen)', width: 375, height: 667, dpr: 2, notch: 'none' },
+    { id: 'pixel9pro', name: 'Pixel 9 / 9 Pro', width: 412, height: 915, dpr: 3, notch: 'punch' },
+    { id: 'ipad', name: 'iPad Mini', width: 768, height: 1024, dpr: 2, notch: 'none' },
   ];
+  const CATALOG = window.WebIDEDeviceCatalog;
+  const DEVICES = CATALOG ? CATALOG.getDevices({ includeTablet: true }) : FALLBACK_DEVICES;
 
   const NETWORKS = [
     ['wifi', 'Wi-Fi'],
@@ -392,10 +394,15 @@
       tplSel.append(o);
     }
     const devSel = el('select', 'tb-sel mp-sel');
-    for (const d of DEVICES) {
-      const o = el('option', '', `${d.name} (${d.width}×${d.height})`);
-      o.value = d.id;
-      devSel.append(o);
+    devSel.style.maxWidth = '240px';
+    if (CATALOG) {
+      CATALOG.populateDeviceSelect(devSel, { includeTablet: true, selectedId: device.id, zh });
+    } else {
+      for (const d of DEVICES) {
+        const o = el('option', '', `${d.name} (${d.width}×${d.height})`);
+        o.value = d.id;
+        devSel.append(o);
+      }
     }
     const zoomSel = el('select', 'tb-sel mp-sel-sm');
     for (const z of [0.75, 0.85, 1]) {
@@ -718,7 +725,7 @@
       reloadSandbox();
     };
     devSel.onchange = () => {
-      device = DEVICES.find(d => d.id === devSel.value) || DEVICES[0];
+      device = (CATALOG ? CATALOG.findDevice(devSel.value, DEVICES) : DEVICES.find(d => d.id === devSel.value)) || DEVICES[0];
       applyPhoneSize();
       sendToSandbox('setDevice', { device });
     };

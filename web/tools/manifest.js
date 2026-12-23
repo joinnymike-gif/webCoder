@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (50 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (51 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -168,7 +168,7 @@
       descZh: '纯浏览器本地高清预览 PDF 文档、目录检索与页码跳转', descEn: 'Read-only browser-local native PDF viewer with zoom, search & print',
       kw: 'pdf preview viewer reader document office' },
 
-    // --- Tier A+B: 13 System, Emulators, SSH & Remote Tools (4 Browser-Native + 9 Companion-Backed) ---
+    // --- Tier A+B: 14 System, Emulators, SSH & Remote Tools (5 Browser-Native + 9 Companion-Backed) ---
     { id: 'android', cat: 'sys', tier: 'A', icon: '🤖', color: '#3ddc84',
       zh: 'Web 安卓模拟器', en: 'Android Emulator',
       descZh: '当前页运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网 + 真机指纹伪装与风控检测套件）',
@@ -184,6 +184,11 @@
       descZh: '手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区、Main/SecondaryButton、HMAC 验签与 DevTools）',
       descEn: 'Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe areas, Main/SecondaryButton, HMAC initData & DevTools)',
       kw: 'telegram mini app twa tma bot webapp mobile simulator initdata hmac theme mainbutton 飞机 电报 小程序 模拟器' },
+    { id: 'douyin', cat: 'sys', tier: 'A', icon: '🎵', color: '#fe2c55',
+      zh: '抖音小站模拟器', en: 'Douyin Xiaozhan Simulator',
+      descZh: '在线预览与量化评估抖音小站 AI 小游戏（PC 键鼠 + 手机多点触控、Feed 安全区遮罩、FPS/合规评分与 Agent 自动化 API）',
+      descEn: 'Douyin Xiaozhan AI mini-game simulator with PC + multi-touch controls, Feed safe-area overlay, quantified FPS/compliance QA & Agent API',
+      kw: 'douyin xiaozhan tiktok game ai mini game simulator multitouch agent fps 抖音 抖音小站 小游戏 模拟器 多点触控' },
     { id: 'remote', cat: 'sys', tier: 'A', icon: '🖥️', color: '#38bdf8',
       zh: '远程桌面控制', en: 'Remote Desktop',
       descZh: '浏览器原生 P2P WebRTC 远程桌面（60fps 硬件流、扫码直连、剪贴板/文件互传与可选本机键鼠控制）',

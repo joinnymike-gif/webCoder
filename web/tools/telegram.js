@@ -7,12 +7,14 @@
 
   const M = (window.WebIDEToolModules = window.WebIDEToolModules || {});
 
-  const DEVICES = [
-    { id: 'iphone15', name: 'iPhone 15 Pro (iOS)', width: 393, height: 852, notch: 'island', platform: 'ios' },
-    { id: 'iphonese', name: 'iPhone SE (iOS)', width: 375, height: 667, notch: 'none', platform: 'ios' },
-    { id: 'pixel8', name: 'Pixel 8 (Android)', width: 412, height: 915, notch: 'punch', platform: 'android' },
-    { id: 'androidsm', name: 'Android Compact', width: 360, height: 780, notch: 'punch', platform: 'android' },
+  const FALLBACK_DEVICES = [
+    { id: 'iphone15', name: 'iPhone 15 / 15 Pro', width: 393, height: 852, dpr: 3, notch: 'island', platform: 'ios' },
+    { id: 'iphonese', name: 'iPhone SE (3rd Gen)', width: 375, height: 667, dpr: 2, notch: 'none', platform: 'ios' },
+    { id: 'pixel8', name: 'Pixel 8 / 8a', width: 412, height: 915, dpr: 2.6, notch: 'punch', platform: 'android' },
+    { id: 's25', name: 'Galaxy S25 / S24', width: 360, height: 780, dpr: 3, notch: 'punch', platform: 'android' },
   ];
+  const CATALOG = window.WebIDEDeviceCatalog;
+  const DEVICES = CATALOG ? CATALOG.getDevices({ includeTablet: false, includeLandscape: false, includePc: false }) : FALLBACK_DEVICES;
 
   const THEMES = {
     day: {
@@ -333,8 +335,13 @@
       const o = el('option', '', zh ? v.nameZh : v.nameEn); o.value = k; tplSel.append(o);
     }
     const devSel = el('select', 'tb-sel mp-sel');
-    for (const d of DEVICES) {
-      const o = el('option', '', `${d.name} ${d.width}×${d.height}`); o.value = d.id; devSel.append(o);
+    devSel.style.maxWidth = '240px';
+    if (CATALOG) {
+      CATALOG.populateDeviceSelect(devSel, { includeTablet: false, includeLandscape: false, includePc: false, selectedId: device.id, zh });
+    } else {
+      for (const d of DEVICES) {
+        const o = el('option', '', `${d.name} ${d.width}×${d.height}`); o.value = d.id; devSel.append(o);
+      }
     }
     const zoomSel = el('select', 'tb-sel mp-sel-sm');
     for (const z of [0.75, 0.85, 1]) {
@@ -591,7 +598,7 @@
       consoleLogs = []; eventLogs = [];
       renderFileTree(); renderDevTabs(); renderDevBody(); reloadSandbox();
     };
-    devSel.onchange = () => { device = DEVICES.find(d => d.id === devSel.value) || DEVICES[0]; applyPhoneSize(); sendToSandbox('setDevice', { device }); };
+    devSel.onchange = () => { device = (CATALOG ? CATALOG.findDevice(devSel.value, DEVICES) : DEVICES.find(d => d.id === devSel.value)) || DEVICES[0]; applyPhoneSize(); sendToSandbox('setDevice', { device }); };
     zoomSel.onchange = () => { zoom = Number(zoomSel.value) || 0.85; applyPhoneSize(); };
     modeSel.onchange = () => { mode = modeSel.value; applyPhoneSize(); sendToSandbox('setMode', { mode }); };
     themeSel.onchange = () => {

@@ -11,46 +11,34 @@
   const ZIP_TD = new TextDecoder('utf-8', { fatal: false });
 
   const DEVICE_PRESETS = [
-    {
-      id: 'pixel9pro', label: 'Google Pixel 9 Pro (Tensor G4)',
-      brand: 'google', manufacturer: 'Google', model: 'Pixel 9 Pro', device: 'caiman', product: 'caiman',
-      hardware: 'caiman', board: 'caiman', socManufacturer: 'Google', socModel: 'Tensor G4',
-      cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'g5400q-240912-241108-B-12622059',
-      fingerprint: 'google/caiman/caiman:15/AP4A.250205.002/12821495:user/release-keys',
-      securityPatch: '2025-02-05', serialPrefix: '48201FD', lcdDensity: 480,
-    },
-    {
-      id: 's24ultra', label: 'Samsung Galaxy S24 Ultra (SD 8 Gen 3)',
-      brand: 'samsung', manufacturer: 'samsung', model: 'SM-S928B', device: 'e3q', product: 'e3qxxx',
-      hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650',
-      cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'S928BXXU4AYB1',
-      fingerprint: 'samsung/e3qxxx/e3q:15/AP3A.240905.015.A2/S928BXXU4AYB1:user/release-keys',
-      securityPatch: '2025-02-01', serialPrefix: 'R5CX10A', lcdDensity: 450,
-    },
-    {
-      id: 'xiaomi15pro', label: 'Xiaomi 15 Pro (SD 8 Elite · CN)',
-      brand: 'Xiaomi', manufacturer: 'Xiaomi', model: '24101PNB7C', device: 'haotian', product: 'haotian',
-      hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750',
-      cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'MPSS.DE.7.0-00824',
-      fingerprint: 'Xiaomi/haotian/haotian:15/AQ3A.240812.002/OS2.0.102.0.VOBCNXM:user/release-keys',
-      securityPatch: '2025-01-01', serialPrefix: '8F3A21C', lcdDensity: 480,
-    },
-    {
-      id: 'oneplus13', label: 'OnePlus 13 (SD 8 Elite)',
-      brand: 'OnePlus', manufacturer: 'OnePlus', model: 'PJZ110', device: 'OP5D0DL1', product: 'PJZ110',
-      hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750',
-      cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'Q_V1_P14',
-      fingerprint: 'OnePlus/PJZ110/OP5D0DL1:15/AP3A.240617.008/S.1a7d2c1-1:user/release-keys',
-      securityPatch: '2025-01-05', serialPrefix: '9B4E7D2', lcdDensity: 480,
-    },
-    {
-      id: 'vivox200pro', label: 'vivo X200 Pro (Dimensity 9400 · CN)',
-      brand: 'vivo', manufacturer: 'vivo', model: 'V2405A', device: 'PD2405', product: 'PD2405',
-      hardware: 'mt6991', board: 'k6991v1_64', socManufacturer: 'Mediatek', socModel: 'MT6991',
-      cpuImplementer: '0x41', cpuPart: '0xd85', baseband: 'MOLY.NR17.R1.TC8.PR1',
-      fingerprint: 'vivo/PD2405/PD2405:15/AP3A.240905.015.A2/compiler01081520:user/release-keys',
-      securityPatch: '2025-01-01', serialPrefix: '10CE4A9', lcdDensity: 480,
-    },
+    // Google Pixel (2022-2026)
+    { id: 'pixel10pro', group: 'Google Pixel', label: 'Google Pixel 10 Pro (Tensor G5)', brand: 'google', manufacturer: 'Google', model: 'Pixel 10 Pro', device: 'blazer', product: 'blazer', hardware: 'blazer', board: 'blazer', socManufacturer: 'Google', socModel: 'Tensor G5', cpuImplementer: '0x41', cpuPart: '0xd85', baseband: 'g5400q-250801-B-13401122', fingerprint: 'google/blazer/blazer:16/BP2A.250905.001/13481203:user/release-keys', securityPatch: '2025-09-05', serialPrefix: '59102GB', lcdDensity: 480 },
+    { id: 'pixel9pro', group: 'Google Pixel', label: 'Google Pixel 9 Pro (Tensor G4)', brand: 'google', manufacturer: 'Google', model: 'Pixel 9 Pro', device: 'caiman', product: 'caiman', hardware: 'caiman', board: 'caiman', socManufacturer: 'Google', socModel: 'Tensor G4', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'g5400q-240912-241108-B-12622059', fingerprint: 'google/caiman/caiman:15/AP4A.250205.002/12821495:user/release-keys', securityPatch: '2025-02-05', serialPrefix: '48201FD', lcdDensity: 480 },
+    { id: 'pixel8pro', group: 'Google Pixel', label: 'Google Pixel 8 Pro (Tensor G3)', brand: 'google', manufacturer: 'Google', model: 'Pixel 8 Pro', device: 'husky', product: 'husky', hardware: 'husky', board: 'husky', socManufacturer: 'Google', socModel: 'Tensor G3', cpuImplementer: '0x41', cpuPart: '0xd4e', baseband: 'g5300q-240522-240711-B-12083391', fingerprint: 'google/husky/husky:15/AP4A.250105.002/12701944:user/release-keys', securityPatch: '2025-01-05', serialPrefix: '37128FD', lcdDensity: 480 },
+    { id: 'pixel7pro', group: 'Google Pixel', label: 'Google Pixel 7 Pro (Tensor G2)', brand: 'google', manufacturer: 'Google', model: 'Pixel 7 Pro', device: 'cheetah', product: 'cheetah', hardware: 'cheetah', board: 'cheetah', socManufacturer: 'Google', socModel: 'Tensor G2', cpuImplementer: '0x41', cpuPart: '0xd48', baseband: 'g5300q-231020-231201-B-11145020', fingerprint: 'google/cheetah/cheetah:14/AP2A.240905.003/12231197:user/release-keys', securityPatch: '2024-09-05', serialPrefix: '29184FD', lcdDensity: 420 },
+    // Samsung Galaxy (2022-2026)
+    { id: 's25ultra', group: 'Samsung Galaxy', label: 'Samsung Galaxy S25 Ultra (SD 8 Elite)', brand: 'samsung', manufacturer: 'samsung', model: 'SM-S938B', device: 'pa3q', product: 'pa3qxxx', hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750', cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'S938BXXU1AYA1', fingerprint: 'samsung/pa3qxxx/pa3q:15/AP3A.240905.015.A2/S938BXXU1AYA1:user/release-keys', securityPatch: '2025-02-01', serialPrefix: 'R5CY10B', lcdDensity: 450 },
+    { id: 's24ultra', group: 'Samsung Galaxy', label: 'Samsung Galaxy S24 Ultra (SD 8 Gen 3)', brand: 'samsung', manufacturer: 'samsung', model: 'SM-S928B', device: 'e3q', product: 'e3qxxx', hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'S928BXXU4AYB1', fingerprint: 'samsung/e3qxxx/e3q:15/AP3A.240905.015.A2/S928BXXU4AYB1:user/release-keys', securityPatch: '2025-02-01', serialPrefix: 'R5CX10A', lcdDensity: 450 },
+    { id: 's23ultra', group: 'Samsung Galaxy', label: 'Samsung Galaxy S23 Ultra (SD 8 Gen 2)', brand: 'samsung', manufacturer: 'samsung', model: 'SM-S918B', device: 'dm3q', product: 'dm3qxxx', hardware: 'qcom', board: 'kalama', socManufacturer: 'QTI', socModel: 'SM8550', cpuImplementer: '0x41', cpuPart: '0xd4e', baseband: 'S918BXXU6CXH1', fingerprint: 'samsung/dm3qxxx/dm3q:14/UP1A.231005.007/S918BXXU6CXH1:user/release-keys', securityPatch: '2024-10-01', serialPrefix: 'R5CW21C', lcdDensity: 450 },
+    { id: 'zfold6', group: 'Samsung Galaxy', label: 'Samsung Galaxy Z Fold6 (SD 8 Gen 3)', brand: 'samsung', manufacturer: 'samsung', model: 'SM-F956B', device: 'q6q', product: 'q6qxxx', hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'F956BXXU1AXH1', fingerprint: 'samsung/q6qxxx/q6q:14/UP1A.231005.007/F956BXXU1AXH1:user/release-keys', securityPatch: '2024-11-01', serialPrefix: 'R3CX70D', lcdDensity: 420 },
+    // Xiaomi / Redmi (2022-2026)
+    { id: 'xiaomi15pro', group: 'Xiaomi / Redmi', label: 'Xiaomi 15 Pro (SD 8 Elite · CN)', brand: 'Xiaomi', manufacturer: 'Xiaomi', model: '24101PNB7C', device: 'haotian', product: 'haotian', hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750', cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'MPSS.DE.7.0-00824', fingerprint: 'Xiaomi/haotian/haotian:15/AQ3A.240812.002/OS2.0.102.0.VOBCNXM:user/release-keys', securityPatch: '2025-01-01', serialPrefix: '8F3A21C', lcdDensity: 480 },
+    { id: 'xiaomi14ultra', group: 'Xiaomi / Redmi', label: 'Xiaomi 14 Ultra (SD 8 Gen 3 · CN)', brand: 'Xiaomi', manufacturer: 'Xiaomi', model: '24030PN60C', device: 'aurora', product: 'aurora', hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'MPSS.DE.5.0-00412', fingerprint: 'Xiaomi/aurora/aurora:15/AQ3A.240627.003/OS2.0.6.0.VNACNXM:user/release-keys', securityPatch: '2024-12-01', serialPrefix: '7A4B92E', lcdDensity: 480 },
+    { id: 'xiaomi13', group: 'Xiaomi / Redmi', label: 'Xiaomi 13 (SD 8 Gen 2 · CN)', brand: 'Xiaomi', manufacturer: 'Xiaomi', model: '2211133C', device: 'fuxi', product: 'fuxi', hardware: 'qcom', board: 'kalama', socManufacturer: 'QTI', socModel: 'SM8550', cpuImplementer: '0x41', cpuPart: '0xd4e', baseband: 'MPSS.DE.3.1.1-00280', fingerprint: 'Xiaomi/fuxi/fuxi:14/UKQ1.230804.001/OS1.0.12.0.UMCCNXM:user/release-keys', securityPatch: '2024-09-01', serialPrefix: '6C1E33A', lcdDensity: 440 },
+    { id: 'redmik80pro', group: 'Xiaomi / Redmi', label: 'Redmi K80 Pro (SD 8 Elite · CN)', brand: 'Redmi', manufacturer: 'Xiaomi', model: '24122RKC7C', device: 'miro', product: 'miro', hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750', cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'MPSS.DE.7.0-00910', fingerprint: 'Redmi/miro/miro:15/AQ3A.240812.002/OS2.0.12.0.VOMCNXM:user/release-keys', securityPatch: '2025-01-01', serialPrefix: '9D2F18B', lcdDensity: 480 },
+    { id: 'redminote14pro', group: 'Xiaomi / Redmi', label: 'Redmi Note 14 Pro (Dimensity 7300)', brand: 'Redmi', manufacturer: 'Xiaomi', model: '24090RA29C', device: 'malachite', product: 'malachite', hardware: 'mt6878', board: 'k6878v1_64', socManufacturer: 'Mediatek', socModel: 'MT6878', cpuImplementer: '0x41', cpuPart: '0xd46', baseband: 'MOLY.NR16.R1.MP5', fingerprint: 'Redmi/malachite/malachite:14/UP1A.231005.007/OS1.0.8.0.UOOCNXM:user/release-keys', securityPatch: '2024-11-01', serialPrefix: '5E8A12F', lcdDensity: 440 },
+    // OPPO (2022-2026)
+    { id: 'oppofindx8pro', group: 'OPPO', label: 'OPPO Find X8 Pro (Dimensity 9400 · CN)', brand: 'OPPO', manufacturer: 'OPPO', model: 'PKC110', device: 'OP5D3BL1', product: 'PKC110', hardware: 'mt6991', board: 'k6991v1_64', socManufacturer: 'Mediatek', socModel: 'MT6991', cpuImplementer: '0x41', cpuPart: '0xd85', baseband: 'MOLY.NR17.R1.TC8.PR1', fingerprint: 'OPPO/PKC110/OP5D3BL1:15/AP3A.240617.008/S.1b8c2a1-1:user/release-keys', securityPatch: '2025-01-05', serialPrefix: 'OPX8P01', lcdDensity: 480 },
+    { id: 'oppofindx7ultra', group: 'OPPO', label: 'OPPO Find X7 Ultra (SD 8 Gen 3 · CN)', brand: 'OPPO', manufacturer: 'OPPO', model: 'PHY110', device: 'OP5951L1', product: 'PHY110', hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'Q_V1_P14', fingerprint: 'OPPO/PHY110/OP5951L1:15/AP3A.240617.008/S.1a2f3e4-1:user/release-keys', securityPatch: '2024-12-05', serialPrefix: 'OPX7U02', lcdDensity: 480 },
+    { id: 'opporeno13pro', group: 'OPPO', label: 'OPPO Reno 13 Pro (Dimensity 8350 · CN)', brand: 'OPPO', manufacturer: 'OPPO', model: 'PKK110', device: 'OP5CF9L1', product: 'PKK110', hardware: 'mt6897', board: 'k6897v1_64', socManufacturer: 'Mediatek', socModel: 'MT6897', cpuImplementer: '0x41', cpuPart: '0xd4d', baseband: 'MOLY.NR16.R1.TC8', fingerprint: 'OPPO/PKK110/OP5CF9L1:15/AP3A.240617.008/S.1a9e4c1-1:user/release-keys', securityPatch: '2025-01-05', serialPrefix: 'OPR13P3', lcdDensity: 440 },
+    // vivo / iQOO (2022-2026)
+    { id: 'vivox200pro', group: 'vivo / iQOO', label: 'vivo X200 Pro (Dimensity 9400 · CN)', brand: 'vivo', manufacturer: 'vivo', model: 'V2405A', device: 'PD2405', product: 'PD2405', hardware: 'mt6991', board: 'k6991v1_64', socManufacturer: 'Mediatek', socModel: 'MT6991', cpuImplementer: '0x41', cpuPart: '0xd85', baseband: 'MOLY.NR17.R1.TC8.PR1', fingerprint: 'vivo/PD2405/PD2405:15/AP3A.240905.015.A2/compiler01081520:user/release-keys', securityPatch: '2025-01-01', serialPrefix: '10CE4A9', lcdDensity: 480 },
+    { id: 'vivox100ultra', group: 'vivo / iQOO', label: 'vivo X100 Ultra (SD 8 Gen 3 · CN)', brand: 'vivo', manufacturer: 'vivo', model: 'V2366GA', device: 'PD2366', product: 'PD2366', hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'MPSS.DE.5.0-00391', fingerprint: 'vivo/PD2366/PD2366:15/AP3A.240905.015.A2/compiler12101100:user/release-keys', securityPatch: '2024-12-01', serialPrefix: '10BF2C4', lcdDensity: 480 },
+    { id: 'iqoo13', group: 'vivo / iQOO', label: 'iQOO 13 (SD 8 Elite · CN)', brand: 'vivo', manufacturer: 'vivo', model: 'V2408A', device: 'PD2408', product: 'PD2408', hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750', cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'MPSS.DE.7.0-00851', fingerprint: 'vivo/PD2408/PD2408:15/AP3A.240905.015.A2/compiler01051900:user/release-keys', securityPatch: '2025-01-01', serialPrefix: '10DQ13A', lcdDensity: 480 },
+    // OnePlus (2022-2026)
+    { id: 'oneplus13', group: 'OnePlus', label: 'OnePlus 13 (SD 8 Elite)', brand: 'OnePlus', manufacturer: 'OnePlus', model: 'PJZ110', device: 'OP5D0DL1', product: 'PJZ110', hardware: 'qcom', board: 'sun', socManufacturer: 'QTI', socModel: 'SM8750', cpuImplementer: '0x51', cpuPart: '0x001', baseband: 'Q_V1_P14', fingerprint: 'OnePlus/PJZ110/OP5D0DL1:15/AP3A.240617.008/S.1a7d2c1-1:user/release-keys', securityPatch: '2025-01-05', serialPrefix: '9B4E7D2', lcdDensity: 480 },
+    { id: 'oneplus12', group: 'OnePlus', label: 'OnePlus 12 (SD 8 Gen 3)', brand: 'OnePlus', manufacturer: 'OnePlus', model: 'PJD110', device: 'OP595DL1', product: 'PJD110', hardware: 'qcom', board: 'pineapple', socManufacturer: 'QTI', socModel: 'SM8650', cpuImplementer: '0x41', cpuPart: '0xd82', baseband: 'Q_V1_P14', fingerprint: 'OnePlus/PJD110/OP595DL1:15/AP3A.240617.008/S.1a5b9d2-1:user/release-keys', securityPatch: '2024-12-05', serialPrefix: '9B3C4E1', lcdDensity: 480 },
+    { id: 'oneplus11', group: 'OnePlus', label: 'OnePlus 11 (SD 8 Gen 2)', brand: 'OnePlus', manufacturer: 'OnePlus', model: 'PHB110', device: 'OP591BL1', product: 'PHB110', hardware: 'qcom', board: 'kalama', socManufacturer: 'QTI', socModel: 'SM8550', cpuImplementer: '0x41', cpuPart: '0xd4e', baseband: 'Q_V1_P14', fingerprint: 'OnePlus/PHB110/OP591BL1:14/UKQ1.230924.001/S.1a1c3d4-1:user/release-keys', securityPatch: '2024-09-05', serialPrefix: '9B1A2F8', lcdDensity: 480 },
   ];
 
   const CARRIER_PRESETS = [
@@ -762,8 +750,29 @@
           c.append(el('span', 'tb-lbl', lbl), inp);
           return c;
         };
+        const mkGroupedPresetSel = (lbl, presets, val, onChange) => {
+          const c = el('div', 'tb-col');
+          const s = el('select', 'tb-sel');
+          const groups = new Map();
+          for (const p of presets) {
+            const g = p.group || p.brand || 'Other';
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g).push(p);
+          }
+          for (const [gLbl, arr] of groups.entries()) {
+            const og = document.createElement('optgroup');
+            og.label = gLbl;
+            for (const p of arr) {
+              const o = el('option', '', p.label); o.value = p.id; o.selected = p.id === val; og.append(o);
+            }
+            s.append(og);
+          }
+          s.onchange = () => onChange(s.value);
+          c.append(el('span', 'tb-lbl', lbl), s);
+          return c;
+        };
         grid.append(
-          mkSel(zh ? '旗舰真机机型预设' : 'Flagship Device Preset', DEVICE_PRESETS.map(d => [d.id, d.label]), rdCfg.presetId, (v) => {
+          mkGroupedPresetSel(zh ? '旗舰真机机型预设 (22 款 · 6 大品牌)' : 'Flagship Device Preset (22 · 6 Brands)', DEVICE_PRESETS, rdCfg.presetId, (v) => {
             rdCfg.presetId = v;
             const d = DEVICE_PRESETS.find(x => x.id === v) || DEVICE_PRESETS[0];
             rdCfg.serial = randSerial(d.serialPrefix);

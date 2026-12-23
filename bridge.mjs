@@ -517,6 +517,7 @@ function isStaticPath(p) {
   return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html'
     || p === '/mp-sandbox.html' || p === '/mp-sandbox.js' || p === '/mp-sandbox.css'
     || p === '/tg-sandbox.html' || p === '/tg-sandbox.js' || p === '/tg-sandbox.css'
+    || p === '/dy-sandbox.html' || p === '/dy-sandbox.js' || p === '/dy-sandbox.css'
     || p.startsWith('/vendor/') || p.startsWith('/tools/');
 }
 
@@ -875,7 +876,7 @@ const server = http.createServer(async (req, res) => {
       try { payload = staticPayload(abs); } catch { return reply(res, 404, 'not found'); }
       const immutable = p.startsWith('/vendor/');
       const cacheCtl = immutable ? 'public, max-age=31536000, immutable' : 'no-cache';
-      const sandboxPrefix = p.startsWith('/mp-sandbox.') ? 'mp-sandbox' : p.startsWith('/tg-sandbox.') ? 'tg-sandbox' : '';
+      const sandboxPrefix = p.startsWith('/mp-sandbox.') ? 'mp-sandbox' : p.startsWith('/tg-sandbox.') ? 'tg-sandbox' : p.startsWith('/dy-sandbox.') ? 'dy-sandbox' : '';
       const isSandboxAsset = !!sandboxPrefix && (p === `/${sandboxPrefix}.js` || p === `/${sandboxPrefix}.css`);
       const isSandboxHtml = !!sandboxPrefix && p === `/${sandboxPrefix}.html`;
       const isSandbox = isSandboxHtml || isSandboxAsset;
