@@ -69,15 +69,17 @@ const PAGES = {
   '/llms.txt': ['site/llms.txt', 'text/plain; charset=utf-8'],
   '/favicon.svg': ['site/favicon.svg', 'image/svg+xml'],
 };
-const LANDING_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'";
+// Cloudflare Web Analytics: the edge injects this beacon into HTML; it reports to same-origin /cdn-cgi/rum.
+const CF_BEACON = 'https://static.cloudflareinsights.com';
+const LANDING_CSP = `default-src 'none'; script-src ${CF_BEACON}; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`;
 // App CSP: all executable code is same-origin (app.js, ext-host.js, self-hosted vendor/)
-// or blob: workers/extension shims — no CDN script sources, no 'unsafe-inline', no 'unsafe-eval'.
+// or blob: workers/extension shims, plus the analytics beacon — no other CDN script sources, no 'unsafe-inline', no 'unsafe-eval'.
 // style-src keeps 'unsafe-inline' (the UI sets many inline style properties); frame-src 'self'
 // covers the sandboxed extension host (/ext-host.html) and the srcdoc Markdown preview.
 // connect-src additionally allows loopback only (127.0.0.1 / localhost, any port) so the page
 // can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
 // stay on the user's own machine; this server still executes nothing.
-const APP_CSP = "default-src 'none'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; media-src 'self' blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://127.0.0.1:* wss://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'";
+const APP_CSP = `default-src 'none'; script-src 'self' blob: ${CF_BEACON}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; media-src 'self' blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:* ws://localhost:* wss://127.0.0.1:* wss://localhost:*; worker-src 'self' blob:; frame-src 'self' blob: data:; object-src 'self' blob:; frame-ancestors 'none'`;
 const pageCache = new Map(); // `${file}|${origin}|${toolId}|${toolBase}` -> { stamp, raw, gz }
 
 function loadToolRegistry() {

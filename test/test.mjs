@@ -196,7 +196,7 @@ try {
   const csp = page.headers.get('content-security-policy') || '';
   assert.ok(csp.includes('script-src') && csp.includes('blob:') && !csp.includes("'unsafe-eval'"), 'CSP allows blob scripts without unsafe-eval');
   const scriptSrc = (csp.match(/script-src[^;]*/) || [''])[0];
-  assert.ok(scriptSrc.includes("'self'") && !scriptSrc.includes("'unsafe-inline'") && !/jsdelivr|cdnjs/.test(scriptSrc), 'CSP script-src is same-origin only, no unsafe-inline, no CDN');
+  assert.ok(scriptSrc.includes("'self'") && !scriptSrc.includes("'unsafe-inline'") && (scriptSrc.match(/https?:[^\s;]+/g) || []).join() === 'https://static.cloudflareinsights.com', 'CSP script-src is same-origin plus the Cloudflare analytics beacon only, no unsafe-inline, no other CDN');
 
   // Split static assets: app bundles, sandbox host page, self-hosted vendor tree
   const appJsRes = await f('/app.js');
@@ -404,6 +404,8 @@ try {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
+    const landingCsp = (await f(pth)).headers.get('content-security-policy') || '';
+    assert.ok(landingCsp.includes("script-src https://static.cloudflareinsights.com;") && landingCsp.includes("connect-src 'self';"), `${pth} CSP allows only the Cloudflare analytics beacon to run and report`);
     const htmlPage = await (await f(pth)).text();
     assert.ok(htmlPage.includes(`http://json.localhost:${PORT}/`) && htmlPage.includes(`http://ssh.localhost:${PORT}/`), `${pth} renders clickable tool directory links`);
     const ld = htmlPage.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
