@@ -880,7 +880,7 @@ const server = http.createServer(async (req, res) => {
       const isSandboxAsset = !!sandboxPrefix && (p === `/${sandboxPrefix}.js` || p === `/${sandboxPrefix}.css`);
       const isSandboxHtml = !!sandboxPrefix && p === `/${sandboxPrefix}.html`;
       const isSandbox = isSandboxHtml || isSandboxAsset;
-      const sandboxCsp = `default-src 'none'; script-src ${origin0} blob:; style-src ${origin0} 'unsafe-inline' blob:; img-src ${origin0} data: blob: https:; font-src ${origin0} data:; media-src ${origin0} data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'`;
+      const sandboxCsp = `default-src 'none'; script-src ${origin0} blob: 'wasm-unsafe-eval'; worker-src ${origin0} blob:; style-src ${origin0} 'unsafe-inline' blob:; img-src ${origin0} data: blob: https:; font-src ${origin0} data: blob:; media-src ${origin0} data: blob: https:; connect-src https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'self'`;
       const corp = isSandboxAsset ? 'cross-origin' : 'same-origin';
       const cssV = isSandboxHtml ? assetVersion(`${sandboxPrefix}.css`) : '';
       const jsV = isSandboxHtml ? assetVersion(`${sandboxPrefix}.js`) : '';

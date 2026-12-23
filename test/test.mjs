@@ -52,10 +52,28 @@ assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(dySandboxJs), 'no CD
 assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(dySandboxJs), 'no eval/new Function in web/dy-sandbox.js');
 assert.ok(dySandboxJs.includes('DouyinXiaozhan') && dySandboxJs.includes('multiTouch') && dySandboxJs.includes('captureFrame'), 'dy-sandbox provides DouyinXiaozhan SDK, multiTouch & captureFrame');
 assert.ok(dySandboxJs.includes('preserveDrawingBuffer: true') && dySandboxJs.includes('reportHitBoxes') && dySandboxJs.includes('canvas-ui'), 'dy-sandbox preserves WebGL buffer for sampling & runs 3-source safe-area audit');
+assert.ok(
+  dySandboxJs.includes('attachShadow') && dySandboxJs.includes('synthesizeClickIfTap') && dySandboxJs.includes('DOMContentLoaded')
+  && dySandboxJs.includes('importmap') && dySandboxJs.includes('__dyRegisterCjs') && dySandboxJs.includes('XMLHttpRequest.prototype.send')
+  && dySandboxJs.includes('HTMLMediaElement.prototype.play') && dySandboxJs.includes('window.Worker')
+  && dySandboxJs.includes('makeStorageProxy') && dySandboxJs.includes('getMenuButtonBoundingClientRect')
+  && dySandboxJs.includes('createInnerAudioContext') && dySandboxJs.includes('createRewardedVideoAd')
+  && dySandboxJs.includes('getGameRecorderManager') && dySandboxJs.includes('requirePrivacyAuthorize')
+  && dySandboxJs.includes('checkFeedGestureConflict') && dySandboxJs.includes('autoplayGuard')
+  && dySandboxJs.includes('perfProfile') && dySandboxJs.includes('paintDomToContext'),
+  'dy-sandbox covers Shadow-DOM chrome isolation, click synthesis, ESM/CJS/XHR/Audio/Worker/localStorage shims, full local tt.* SDK, gesture/autoplay/perf fidelity & composite capture'
+);
 const dyToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'douyin.js'), 'utf8');
 assert.ok(dyToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !dyToolSrc.includes('allow-same-origin'), 'douyin iframe is sandboxed without allow-same-origin');
 assert.ok(dyToolSrc.includes("frame.allow = 'camera; microphone'") && dyToolSrc.includes('__DOUYIN_SIM__') && dyToolSrc.includes('window.WebIDEToolModules') && dyToolSrc.includes('pendingRpc.get(p.reqId)'), 'douyin registers on WebIDEToolModules, unwraps rpcReply payload, supports camera permission and __DOUYIN_SIM__ Agent API');
 assert.ok(dyToolSrc.includes('getDevices') && dyToolSrc.includes('sweepResolutions') && dyToolSrc.includes('scheduleComplianceAudit') && dyToolSrc.includes('reportHitBoxes'), 'douyin exposes getDevices, sweepResolutions, auto compliance audit & reportHitBoxes docs');
+assert.ok(
+  dyToolSrc.includes('setEnv') && dyToolSrc.includes('triggerLifecycle') && dyToolSrc.includes('setSensor')
+  && dyToolSrc.includes('getNetworkLogs') && dyToolSrc.includes('webide_dy_sim_v1')
+  && dyToolSrc.includes("id: 'gesture'") && dyToolSrc.includes("id: 'extlinks'") && dyToolSrc.includes("id: 'aigc'") && dyToolSrc.includes("id: 'runtime'")
+  && !/\/proxy\/|\/session/.test(dyToolSrc),
+  'douyin exposes env/lifecycle/sensor/network APIs, 12-point compliance audit, browser-local persistence, and zero server upload/proxy calls'
+);
 const devicesSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'devices.js'), 'utf8');
 for (const brand of ['Apple', 'Google', 'Samsung', 'Xiaomi', 'OPPO', 'vivo', 'OnePlus']) {
   assert.ok(devicesSrc.includes(`brand: '${brand}'`), `devices.js covers ${brand}`);
@@ -335,7 +353,12 @@ try {
   assert.equal(dyHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'dy-sandbox.html sets COEP credentialless');
   assert.equal(dyHtmlRes.headers.get('x-frame-options'), 'SAMEORIGIN', 'dy-sandbox.html sets X-Frame-Options SAMEORIGIN');
   const dyCsp = dyHtmlRes.headers.get('content-security-policy') || '';
-  assert.ok(dyCsp.includes(`script-src ${B} blob:`) && dyCsp.includes(`style-src ${B}`) && dyCsp.includes("frame-ancestors 'self'") && !dyCsp.includes("'unsafe-eval'"), 'dy-sandbox.html CSP allows host-origin opaque-iframe assets and same-origin framing without unsafe-eval');
+  assert.ok(
+    dyCsp.includes(`script-src ${B} blob: 'wasm-unsafe-eval'`) && dyCsp.includes(`worker-src ${B} blob:`)
+    && dyCsp.includes(`font-src ${B} data: blob:`) && dyCsp.includes(`style-src ${B}`)
+    && dyCsp.includes("frame-ancestors 'self'") && !dyCsp.includes("'unsafe-eval'"),
+    'dy-sandbox.html CSP allows local WASM/Worker/blob fonts and same-origin framing without unsafe-eval'
+  );
   const dyHtmlBody = await dyHtmlRes.text();
   const dyCssMatch = dyHtmlBody.match(/href="(\/dy-sandbox\.css\?v=[0-9a-f]{12})"/);
   const dyJsMatch = dyHtmlBody.match(/src="(\/dy-sandbox\.js\?v=[0-9a-f]{12})"/);
