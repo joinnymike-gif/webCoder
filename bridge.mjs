@@ -471,7 +471,7 @@ function isBlockedBot(req, publicPage = false) {
 }
 
 const SITEMAP_PATHS = ['/', '/en', '/zh'];
-function sitemapXml(origin, toolHit = null) {
+function sitemapXml(origin, toolHit = null, toolBase = '') {
   if (toolHit) {
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
       + `<url><loc>${origin}/</loc></url>\n</urlset>\n`;
@@ -480,7 +480,10 @@ function sitemapXml(origin, toolHit = null) {
     '<xhtml:link rel="alternate" hreflang="zh-Hans" href="' + origin + '/zh"/>',
     '<xhtml:link rel="alternate" hreflang="x-default" href="' + origin + '/en"/>'].join('');
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
-    + SITEMAP_PATHS.map(p => `<url><loc>${origin}${p}</loc>${p === '/' ? '' : alt}</url>`).join('\n')
+    + [
+      ...SITEMAP_PATHS.map(p => `<url><loc>${origin}${p}</loc>${p === '/' ? '' : alt}</url>`),
+      ...(toolBase ? TOOL_LIST.map(t => `<url><loc>${buildToolHref(t, origin, toolBase)}</loc></url>`) : []),
+    ].join('\n')
     + '\n</urlset>\n';
 }
 
@@ -850,9 +853,10 @@ const server = http.createServer(async (req, res) => {
     const indexHdr = { 'x-robots-tag': NOINDEX ? 'noindex, nofollow, noarchive' : 'index, follow, max-image-preview:large, max-snippet:-1' };
 
     if (p === '/robots.txt' && req.method === 'GET') {
+      // Tool hosts point at the main sitemap: cross-host entries are only valid with this reference.
       const body = NOINDEX
         ? 'User-agent: *\nDisallow: /\n'
-        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\nDisallow: /android-vm/\nDisallow: /files/\nDisallow: /lineage/\nDisallow: /remote/\n\nSitemap: ${origin0}/sitemap.xml\n`;
+        : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\nDisallow: /android-vm/\nDisallow: /files/\nDisallow: /lineage/\nDisallow: /remote/\n\nSitemap: ${buildMainOrigin(origin0, toolHit)}/sitemap.xml\n`;
       return reply(res, 200, body, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
     }
 
@@ -867,6 +871,17 @@ const server = http.createServer(async (req, res) => {
     // CLI installers like curl/wget/PowerShell must still fetch /companion/*)
     if (!isCompanionDist && isBlockedBot(req, isPublic)) {
       return reply(res, 403, 'forbidden (automated client)');
+    }
+
+    // www.<host> duplicates <host>: redirect public pages when the bare host is served too.
+    // Assets and API calls stay put so tabs already open on www keep working.
+    const host0 = hostName.toLowerCase();
+    if (isPublic && (req.method === 'GET' || req.method === 'HEAD') && host0.startsWith('www.') && PUBLIC_HOSTS.has(host0.slice(4))) {
+      return reply(res, 301, '', 'text/plain; charset=utf-8', {
+        ...indexHdr,
+        location: origin0.replace('://www.', '://') + p + u.search,
+        'cache-control': 'public, max-age=3600',
+      });
     }
 
     if ((req.method === 'GET' || req.method === 'HEAD') && isStaticPath(p)) {
@@ -953,7 +968,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/sitemap.xml' && req.method === 'GET' && !NOINDEX) {
       if (!enforceRate(res, `page:${ip}`, RL.pageMax, 60_000)) return;
-      return reply(res, 200, sitemapXml(origin0, toolHit), 'application/xml; charset=utf-8', { ...indexHdr, 'cache-control': 'public, max-age=3600' });
+      return reply(res, 200, sitemapXml(origin0, toolHit, toolBase), 'application/xml; charset=utf-8', { ...indexHdr, 'cache-control': 'public, max-age=3600' });
     }
 
     if (isLlmsFull) {

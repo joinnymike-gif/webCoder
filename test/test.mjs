@@ -309,6 +309,13 @@ try {
   const jsonSitemap = await rawHttp(PORT, '/sitemap.xml', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(jsonSitemap.status, 200);
   assert.ok(jsonSitemap.body.includes(`<loc>http://json.localhost:${PORT}/</loc>`), 'tool subdomain sitemap lists its own root');
+  const mainSitemap = await rawHttp(PORT, '/sitemap.xml', 'GET', { host: `localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  const mainLocs = [...mainSitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.equal(mainLocs.length, 54, 'main sitemap lists 3 pages + 51 tools');
+  assert.equal(new Set(mainLocs).size, 54, 'main sitemap has no duplicate URLs');
+  assert.ok(mainLocs.includes(`http://json.localhost:${PORT}/`), 'main sitemap lists tool subdomains');
+  const jsonRobots = await rawHttp(PORT, '/robots.txt', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.ok(jsonRobots.body.includes(`Sitemap: http://localhost:${PORT}/sitemap.xml`), 'tool robots.txt references the main sitemap');
   const jsonSess = await rawHttp(PORT, '/session', 'POST', { host: `json.localhost:${PORT}`, origin: `http://json.localhost:${PORT}`, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA });
   assert.equal(jsonSess.status, 200, 'issues session on tool subdomain origin');
   const androidJsRes = await f('/tools/android.js');
@@ -505,7 +512,7 @@ try {
       ...process.env,
       HOME: home,
       WEBIDE_PORT: PROD_PORT,
-      WEBIDE_PUBLIC_HOSTS: 'ide.example.com',
+      WEBIDE_PUBLIC_HOSTS: 'ide.example.com,www.ide.example.com,www.only.example.com',
       WEBIDE_TRUST_PROXY: '1',
       WEBIDE_RL_PAGE: '2',
       WEBIDE_RL_SESSION: '2',
@@ -529,6 +536,16 @@ try {
   assert.equal(otherIp.status, 200, 'isolates rate limit bucket by client IP');
   const cfSpoof = await rawHttp(PROD_PORT, '/', 'GET', { host: 'ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.10', 'cf-connecting-ip': '198.51.100.99' });
   assert.equal(cfSpoof.status, 429, 'spoofed CF-Connecting-IP does not reset the rate limit');
+
+  // www duplicates redirect to the bare host, but only for public pages and only if the bare host is served
+  const www = (pth, method = 'GET', host = 'www.ide.example.com') => rawHttp(PROD_PORT, pth, method, { host, 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.40', 'x-forwarded-proto': 'https' });
+  const wwwEn = await www('/en?a=1&b=2');
+  assert.equal(wwwEn.status, 301, 'www redirects permanently');
+  assert.equal(wwwEn.headers.location, 'https://ide.example.com/en?a=1&b=2', 'www redirect keeps path and query');
+  assert.equal((await www('/', 'HEAD')).headers.location, 'https://ide.example.com/', 'www HEAD redirects');
+  assert.equal((await www('/app.js')).status, 200, 'www assets are not redirected');
+  assert.equal((await www('/health')).status, 200, 'www health is not redirected');
+  assert.equal((await www('/en', 'GET', 'www.only.example.com')).status, 200, 'www-only host is not redirected');
 
   // Behind a TLS proxy the origin is https; WEBIDE_NOINDEX restores Disallow-all + noindex
   const prodEn = await rawHttp(PROD_PORT, '/en', 'GET', { host: 'ide.example.com', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.12', 'x-forwarded-proto': 'https' });
