@@ -762,11 +762,12 @@
         else if (!wantLand && w > h) [w, h] = [h, w];
       }
       phoneBezel.classList.toggle('dy-pc-bezel', device.platform === 'pc');
+      const bezelPad = device.platform === 'pc' ? 4 : 16;
       phoneBezel.style.width = `${w}px`;
       phoneBezel.style.height = `${h}px`;
       phoneBezel.style.transform = `scale(${zoom})`;
-      phoneBezel.style.marginBottom = `${Math.round(h * (zoom - 1))}px`;
-      phoneBezel.style.marginRight = `${Math.round(w * (zoom - 1))}px`;
+      phoneBezel.style.marginBottom = `${Math.round((h + bezelPad) * (zoom - 1))}px`;
+      phoneBezel.style.marginRight = `${Math.round((w + bezelPad) * (zoom - 1))}px`;
       kpiDev.textContent = `${w}×${h} @${device.dpr || 1}x`;
 
       hintBar.hidden = controlMode === 'pc';

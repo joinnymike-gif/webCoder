@@ -108,6 +108,69 @@ assert.ok(
   'dy-sandbox caches decoded assets & throttles pixel readback sampling'
 );
 assert.ok(
+  dySandboxJs.includes('encodeStorageEntry') && dySandboxJs.includes('decodeStorageEntry'),
+  'dy-sandbox preserves original value types for tt storage entries'
+);
+{
+  const encStart = dySandboxJs.indexOf('function encodeStorageEntry(v)');
+  const decEnd = dySandboxJs.indexOf('function storageTotalBytes()');
+  assert.ok(encStart > -1 && decEnd > encStart, 'locate storage codec helpers in dy-sandbox.js');
+  const { encodeStorageEntry, decodeStorageEntry } = new Function(
+    `${dySandboxJs.slice(encStart, decEnd)}\nreturn { encodeStorageEntry, decodeStorageEntry };`
+  )();
+  for (const s of ['{"level":3,"hp":100}', '123', 'true', 'null', '[]', '']) {
+    const out = decodeStorageEntry(encodeStorageEntry(s));
+    assert.strictEqual(typeof out, 'string', `JSON-looking string ${JSON.stringify(s)} must stay string`);
+    assert.strictEqual(out, s, `string roundtrip mismatch for ${JSON.stringify(s)}`);
+  }
+  const obj = { level: 3, items: [1, 2] };
+  const objOut = decodeStorageEntry(encodeStorageEntry(obj));
+  assert.deepStrictEqual(objOut, obj);
+  assert.notStrictEqual(objOut, obj, 'object storage entry must decode as fresh clone');
+  assert.deepStrictEqual(decodeStorageEntry(encodeStorageEntry([1, 2])), [1, 2]);
+  assert.strictEqual(decodeStorageEntry(encodeStorageEntry(2048)), 2048);
+  assert.strictEqual(decodeStorageEntry(encodeStorageEntry(true)), true);
+  assert.strictEqual(decodeStorageEntry(encodeStorageEntry(null)), null);
+  assert.strictEqual(decodeStorageEntry(encodeStorageEntry(undefined)), '');
+  assert.strictEqual(decodeStorageEntry('{"level":3}'), '{"level":3}');
+  assert.strictEqual(decodeStorageEntry(undefined), '');
+}
+{
+  const toolsCss = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'tools.css'), 'utf8');
+  assert.ok(/\.mp-bezel\s*\{[^}]*box-sizing:\s*content-box/.test(toolsCss), '.mp-bezel must use box-sizing: content-box so border does not steal viewport px');
+  const rectStart = dySandboxJs.indexOf('function getMenuButtonRect()');
+  const metricsEnd = dySandboxJs.indexOf('function applyDprOverride()');
+  assert.ok(rectStart > -1 && metricsEnd > rectStart, 'locate safe-area helpers in dy-sandbox.js');
+  const makeCalc = new Function(
+    'window', 'state',
+    `${dySandboxJs.slice(rectStart, metricsEnd)}\nreturn getSafeAreaMetrics;`
+  );
+  const ip15 = { id: 'iphone15', name: 'iPhone 15 / 15 Pro', width: 393, height: 852, dpr: 3, notch: 'island', platform: 'ios' };
+  const landDetail = makeCalc({ innerWidth: 852, innerHeight: 393 }, { device: ip15, orientation: 'landscape', scene: 'detail', feedChrome: true, keyboardHeight: 0 })();
+  assert.strictEqual(landDetail.top, 0);
+  assert.strictEqual(landDetail.bottom, 21);
+  assert.strictEqual(landDetail.left, 44);
+  assert.strictEqual(landDetail.right, 16);
+  assert.strictEqual(landDetail.safeArea.height, 372);
+  assert.strictEqual(landDetail.safeArea.width, 792);
+  const landFeed = makeCalc({ innerWidth: 852, innerHeight: 393 }, { device: ip15, orientation: 'landscape', scene: 'feed', feedChrome: true, keyboardHeight: 0 })();
+  assert.strictEqual(landFeed.top, 0);
+  assert.strictEqual(landFeed.bottom, 48);
+  assert.strictEqual(landFeed.left, 44);
+  assert.strictEqual(landFeed.right, 62);
+  assert.strictEqual(landFeed.safeArea.height, 345);
+  assert.strictEqual(landFeed.safeArea.width, 746);
+  const portFeed = makeCalc({ innerWidth: 393, innerHeight: 852 }, { device: ip15, orientation: 'portrait', scene: 'feed', feedChrome: true, keyboardHeight: 0 })();
+  assert.strictEqual(portFeed.top, 99);
+  assert.strictEqual(portFeed.bottom, 148);
+  assert.strictEqual(portFeed.safeArea.height, 605);
+  const portDetail = makeCalc({ innerWidth: 393, innerHeight: 852 }, { device: ip15, orientation: 'portrait', scene: 'detail', feedChrome: true, keyboardHeight: 0 })();
+  assert.strictEqual(portDetail.top, 99);
+  assert.strictEqual(portDetail.bottom, 34);
+  assert.strictEqual(portDetail.right, 0);
+  assert.strictEqual(portDetail.safeArea.height, 719);
+}
+assert.ok(
   mpToolSrc.includes('scheduleDevRender') && mpSandboxJs.includes('devtoolsSnapTimer') && tgToolSrc.includes('scheduleDevRender'),
   'miniprogram and telegram simulators coalesce DevTools renders and snapshot dumps'
 );

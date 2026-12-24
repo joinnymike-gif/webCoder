@@ -295,7 +295,11 @@
 
   function emitStorage() {
     const items = [];
-    for (const [key, value] of state.store.entries()) items.push({ key, value });
+    for (const [key, entry] of state.store.entries()) {
+      const value = typeof entry === 'string' ? entry : String(entry?.raw ?? '');
+      const type = typeof entry === 'string' ? 'string' : (entry?.type === 'json' ? 'json' : 'string');
+      items.push({ key, value, type });
+    }
     const lsItems = [];
     for (const [key, value] of state.lsStore.entries()) lsItems.push({ key, value });
     send('storage', { items, localStorage: lsItems });
@@ -567,12 +571,16 @@
     const h = window.innerHeight || state.device.height || 852;
     const isPc = state.device.platform === 'pc';
     const isLand = state.orientation === 'landscape';
+    const inFeed = state.scene === 'feed' && state.feedChrome && !isPc;
+    const hasNotch = !isPc && state.device.notch !== 'none';
     const statusBarHeight = isPc || isLand ? 0 : (state.device.notch === 'island' ? 59 : state.device.notch === 'notch' ? 47 : state.device.notch === 'punch' ? 36 : 20);
     const capsule = getMenuButtonRect();
-    const top = isPc ? 44 : isLand ? 44 : capsule.bottom + 4;
-    const left = (isLand && !isPc && state.device.notch !== 'none') ? 54 : 0;
-    const right = (state.feedChrome && !isPc) ? (isLand ? 70 : 68) : (isLand && !isPc && state.device.notch !== 'none' ? 24 : 0);
-    const bottom = isPc ? 0 : state.feedChrome ? (isLand ? 84 : 148) : (state.device.notch !== 'none' ? 34 : 12);
+    const top = isPc ? 44 : isLand ? 0 : capsule.bottom + 4;
+    const left = (isLand && hasNotch) ? 44 : 0;
+    const right = inFeed ? (isLand ? 62 : 68) : (isLand && hasNotch ? 16 : 0);
+    const bottom = isPc ? 0 : inFeed
+      ? (isLand ? 48 : 148)
+      : (isLand ? (hasNotch && state.device.platform === 'ios' ? 21 : hasNotch ? 12 : 0) : (hasNotch ? 34 : 12));
     return {
       width: w, height: h,
       statusBarHeight,
@@ -598,6 +606,8 @@
       });
     } catch {}
   }
+
+  let lastViewportKey = '';
 
   function syncChrome(emitResize = false) {
     applyDprOverride();
@@ -630,7 +640,11 @@
     chromeHost.style.cssText = `position:fixed;inset:0;z-index:2147483647;pointer-events:none;overflow:hidden;${vars}`;
     baseStyle.textContent = `:root{${vars}}html,body{margin:0;width:100%;height:100%;}`;
 
-    safeTopZone.style.cssText = `top:0;left:${m.left}px;right:0;height:${m.top}px;`;
+    const capH = m.capsule.bottom + 4;
+    safeTopZone.style.cssText = m.top > 0
+      ? `top:0;left:${m.left}px;right:0;height:${m.top}px;`
+      : `top:0;right:0;width:${Math.max(96, m.width - m.capsule.left)}px;height:${capH}px;`;
+    safeTopZone.textContent = m.top > 0 ? '顶部状态栏/胶囊' : '胶囊区';
     safeLeftZone.style.cssText = m.left > 0 ? `top:0;left:0;bottom:0;width:${m.left}px;` : 'display:none;';
     safeBottomZone.style.cssText = m.bottom > 0 ? `bottom:0;left:${m.left}px;right:0;height:${m.bottom}px;` : 'display:none;';
     safeRightZone.style.cssText = m.right > 0
@@ -638,12 +652,24 @@
       : 'display:none;';
 
     if (emitResize) {
+      lastViewportKey = `${window.innerWidth}x${window.innerHeight}`;
       try { window.dispatchEvent(new Event('resize')); } catch {}
       const info = { windowWidth: m.width, windowHeight: m.height - m.keyboardHeight };
       for (const fn of state.listeners.windowResize) { try { fn({ size: info }); } catch {} }
       for (const fn of state.listeners.dySafeArea) { try { fn({ ...m.safeArea }); } catch {} }
     }
   }
+
+  window.addEventListener('resize', () => {
+    const key = `${window.innerWidth}x${window.innerHeight}`;
+    if (key === lastViewportKey) return;
+    lastViewportKey = key;
+    syncChrome(false);
+    const m = getSafeAreaMetrics();
+    const info = { windowWidth: m.width, windowHeight: m.height - m.keyboardHeight };
+    for (const fn of state.listeners.windowResize) { try { fn({ size: info }); } catch {} }
+    for (const fn of state.listeners.dySafeArea) { try { fn({ ...m.safeArea }); } catch {} }
+  });
 
   // ---------- Native-style Toast / Modal / Sheet ----------
   let toastTimer = null;
@@ -1487,7 +1513,7 @@
   }
 
   function checkFeedGestureConflict(t) {
-    if (!state.feedChrome || !state.env.feedGestureGuard || state.device.platform === 'pc') return;
+    if (state.scene !== 'feed' || !state.feedChrome || !state.env.feedGestureGuard || state.device.platform === 'pc') return;
     if (t.movePrevented) return;
     const dx = t.clientX - t.startX;
     const dy = t.clientY - t.startY;
@@ -1809,9 +1835,29 @@
     };
   }
 
+  function encodeStorageEntry(v) {
+    if (typeof v === 'string') return { type: 'string', raw: v };
+    if (v === undefined) return { type: 'string', raw: '' };
+    const raw = JSON.stringify(v);
+    if (raw === undefined) return { type: 'string', raw: '' };
+    return { type: 'json', raw };
+  }
+
+  function decodeStorageEntry(entry) {
+    if (entry === undefined || entry === null) return '';
+    if (typeof entry === 'string') return entry;
+    if (entry.type === 'json') {
+      try { return JSON.parse(entry.raw); } catch { return entry.raw; }
+    }
+    return entry.raw;
+  }
+
   function storageTotalBytes() {
     let total = 0;
-    for (const [k, v] of state.store.entries()) total += k.length + v.length;
+    for (const [k, entry] of state.store.entries()) {
+      const raw = typeof entry === 'string' ? entry : String(entry?.raw ?? '');
+      total += k.length + raw.length;
+    }
     return total;
   }
 
@@ -1862,17 +1908,17 @@
       createImage() { return new Image(); },
       setStorageSync(k, v) {
         const key = String(k);
-        const val = typeof v === 'string' ? v : JSON.stringify(v);
-        if (val.length > STORAGE_MAX_KEY_BYTES) throw new Error('setStorageSync:fail single item exceeds 1MB limit');
-        const nextTotal = storageTotalBytes() - (state.store.get(key)?.length || 0) + val.length;
+        const entry = encodeStorageEntry(v);
+        if (entry.raw.length > STORAGE_MAX_KEY_BYTES) throw new Error('setStorageSync:fail single item exceeds 1MB limit');
+        const prev = state.store.get(key);
+        const prevLen = prev ? (key.length + (typeof prev === 'string' ? prev.length : String(prev.raw ?? '').length)) : 0;
+        const nextTotal = storageTotalBytes() - prevLen + key.length + entry.raw.length;
         if (nextTotal > STORAGE_MAX_TOTAL_BYTES) throw new Error('setStorageSync:fail storage exceeds 10MB limit');
-        state.store.set(key, val);
+        state.store.set(key, entry);
         emitStorage();
       },
       getStorageSync(k) {
-        const raw = state.store.get(String(k));
-        if (raw === undefined) return '';
-        try { return JSON.parse(raw); } catch { return raw; }
+        return decodeStorageEntry(state.store.get(String(k)));
       },
       removeStorageSync(k) { state.store.delete(String(k)); emitStorage(); },
       clearStorageSync() { state.store.clear(); emitStorage(); },
@@ -2654,10 +2700,13 @@
   function auditSafeArea() {
     const m = getSafeAreaMetrics();
     const cap = m.capsule;
+    const capBottom = Math.max(m.top, cap.bottom + 4);
     const zones = [
-      { id: 'capsule', name: '右上胶囊区', x1: cap.left, y1: 0, x2: m.width, y2: m.top, pctThresh: 4 },
-      { id: 'top', name: '顶部状态栏/安全区', x1: m.left, y1: 0, x2: cap.left, y2: m.top, pctThresh: 6 },
+      { id: 'capsule', name: '右上胶囊区', x1: cap.left, y1: 0, x2: m.width, y2: capBottom, pctThresh: 4 },
     ];
+    if (m.top > 0) {
+      zones.push({ id: 'top', name: '顶部状态栏/安全区', x1: m.left, y1: 0, x2: cap.left, y2: m.top, pctThresh: 6 });
+    }
     if (m.left > 0) {
       zones.push({ id: 'left', name: '横屏左侧刘海区', x1: 0, y1: 0, x2: m.left, y2: m.height, pctThresh: 6 });
     }
@@ -3217,7 +3266,10 @@
       if (m.initialStorage && typeof m.initialStorage === 'object') {
         if (Array.isArray(m.initialStorage.tt)) {
           state.store.clear();
-          for (const it of m.initialStorage.tt) state.store.set(String(it.key), String(it.value ?? ''));
+          for (const it of m.initialStorage.tt) {
+            const type = it?.type === 'json' ? 'json' : 'string';
+            state.store.set(String(it.key), { type, raw: String(it.value ?? '') });
+          }
         }
         if (Array.isArray(m.initialStorage.ls)) {
           state.lsStore.clear();
@@ -3278,12 +3330,19 @@
       if (m.open === true || (m.open === undefined && state.keyboardHeight === 0)) openSoftKeyboard({});
       else closeSoftKeyboard(false);
     } else if (m.cmd === 'storageOp') {
-      const targetMap = m.bucket === 'localStorage' ? state.lsStore : state.store;
-      if (m.op === 'set') targetMap.set(String(m.key), String(m.value ?? ''));
-      else if (m.op === 'remove') targetMap.delete(String(m.key));
-      else if (m.op === 'clear') {
-        targetMap.clear();
-        if (m.bucket === 'all') state.lsStore.clear();
+      if (m.bucket === 'localStorage') {
+        if (m.op === 'set') state.lsStore.set(String(m.key), String(m.value ?? ''));
+        else if (m.op === 'remove') state.lsStore.delete(String(m.key));
+        else if (m.op === 'clear') state.lsStore.clear();
+      } else {
+        if (m.op === 'set') {
+          const type = m.valueType === 'json' ? 'json' : 'string';
+          state.store.set(String(m.key), { type, raw: String(m.value ?? '') });
+        } else if (m.op === 'remove') state.store.delete(String(m.key));
+        else if (m.op === 'clear') {
+          state.store.clear();
+          if (m.bucket === 'all') state.lsStore.clear();
+        }
       }
       emitStorage();
     } else if (m.cmd === 'cameraResult') {
