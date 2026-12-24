@@ -867,9 +867,10 @@ const server = http.createServer(async (req, res) => {
     const isCompanionDist = (req.method === 'GET' || req.method === 'HEAD')
       && (p === '/companion/companion.mjs' || !!compInst);
 
-    // Block automated scrapers / crawlers (known search / AI engines may read public pages;
+    // Block automated scrapers / crawlers (known search / AI engines may read public pages
+    // and the static assets needed to render them;
     // CLI installers like curl/wget/PowerShell must still fetch /companion/*)
-    if (!isCompanionDist && isBlockedBot(req, isPublic)) {
+    if (!isCompanionDist && isBlockedBot(req, isPublic || isStaticPath(p))) {
       return reply(res, 403, 'forbidden (automated client)');
     }
 

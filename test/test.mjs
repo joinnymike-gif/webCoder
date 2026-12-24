@@ -453,6 +453,12 @@ try {
     assert.equal((await f('/llms-full.txt', { headers: { 'user-agent': goodUa } })).status, 200, `allows search/AI bot on /llms-full.txt: ${goodUa}`);
     const rs = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': goodUa } });
     assert.equal(rs.status, 403, `blocks search/AI bot on /session: ${goodUa}`);
+    for (const asset of ['/app.js', '/app.css', '/tools/manifest.js']) {
+      assert.equal((await f(asset, { headers: { 'user-agent': goodUa } })).status, 200, `allows search/AI bot to render with ${asset}: ${goodUa}`);
+    }
+    for (const priv of ['/proxy/openvsx', '/android-vm/status', '/bridge.mjs']) {
+      assert.equal((await f(priv, { headers: { 'user-agent': goodUa } })).status, 403, `blocks search/AI bot on ${priv}: ${goodUa}`);
+    }
   }
 
   // Anti-crawler blocking
@@ -462,6 +468,7 @@ try {
     assert.equal((await f('/llms-full.txt', { headers: { 'user-agent': botUa } })).status, 403, `blocks bot UA on /llms-full.txt: ${botUa}`);
     const rs = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': botUa } });
     assert.equal(rs.status, 403, `blocks bot UA on /session: ${botUa}`);
+    assert.equal((await f('/app.js', { headers: { 'user-agent': botUa } })).status, 403, `blocks bot UA on /app.js: ${botUa}`);
   }
   assert.equal((await f('/health', { headers: { 'user-agent': 'curl/8.7.1' } })).status, 200, '/health stays reachable for monitors');
 
@@ -555,6 +562,8 @@ try {
   assert.ok(prodRobots.body.includes('Disallow: /\n') && !prodRobots.body.includes('Sitemap'), 'NOINDEX robots disallows all');
   const prodBot = await rawHttp(PROD_PORT, '/en', 'GET', { host: 'ide.example.com', 'user-agent': 'Googlebot/2.1', 'x-real-ip': '203.0.113.13' });
   assert.equal(prodBot.status, 403, 'NOINDEX blocks search bots');
+  const prodBotJs = await rawHttp(PROD_PORT, '/app.js', 'GET', { host: 'ide.example.com', 'user-agent': 'Googlebot/2.1', 'x-real-ip': '203.0.113.13' });
+  assert.equal(prodBotJs.status, 403, 'NOINDEX blocks search bots on assets');
   const evilPort = await rawHttp(PROD_PORT, '/en', 'GET', { host: 'ide.example.com:"><x', 'user-agent': BROWSER_UA, 'x-real-ip': '203.0.113.14' });
   assert.ok(!evilPort.body.includes('"><x'), 'Host port is not echoed into HTML');
 
