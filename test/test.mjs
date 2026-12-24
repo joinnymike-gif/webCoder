@@ -164,12 +164,30 @@ assert.ok(
   assert.strictEqual(portFeed.top, 99);
   assert.strictEqual(portFeed.bottom, 148);
   assert.strictEqual(portFeed.safeArea.height, 605);
+  assert.strictEqual(portFeed.symLeft, 68);
+  assert.strictEqual(portFeed.symRight, 325);
+  assert.strictEqual(portFeed.symWidth, 257);
   const portDetail = makeCalc({ innerWidth: 393, innerHeight: 852 }, { device: ip15, orientation: 'portrait', scene: 'detail', feedChrome: true, keyboardHeight: 0 })();
   assert.strictEqual(portDetail.top, 99);
   assert.strictEqual(portDetail.bottom, 34);
   assert.strictEqual(portDetail.right, 0);
   assert.strictEqual(portDetail.safeArea.height, 719);
 }
+assert.ok(
+  dySandboxJs.includes('nonBlackRatio') && dySandboxJs.includes('captureFirstScreenPng')
+  && dySandboxJs.includes('captureFirstScreen') && dySandboxJs.includes('coldStartDetail')
+  && dySandboxJs.includes('h5.android-canvas-compat') && dySandboxJs.includes('symWidth')
+  && dySandboxJs.includes('EVENT_DISCONNECTED') && dySandboxJs.includes('subPackages'),
+  'dy-sandbox supports official creator.douyin.com non-black ratio, 1x first-screen PNG, cold-start detail, Android Canvas 2D compat guard, symmetric safe area, disconnected lifecycle & subPackages'
+);
+assert.ok(
+  dyToolSrc.includes('package.openplay-schema') && dyToolSrc.includes('h5.first-screen-non-black')
+  && dyToolSrc.includes('h5.ios-virtual-pay') && dyToolSrc.includes('h5.android-canvas-compat')
+  && dyToolSrc.includes('h5.audio-size') && dyToolSrc.includes('exportFirstScreenPng')
+  && dyToolSrc.includes('coldStartDetail') && dyToolSrc.includes('runRoundtripSelftest')
+  && dyToolSrc.includes('dpr-1-feed-first-screen.png'),
+  'douyin includes official CLI/creator rules (openplay schema, non-black, iOS virtual pay, Android canvas compat, audio size) & self-test Agent APIs'
+);
 assert.ok(
   mpToolSrc.includes('scheduleDevRender') && mpSandboxJs.includes('devtoolsSnapTimer') && tgToolSrc.includes('scheduleDevRender'),
   'miniprogram and telegram simulators coalesce DevTools renders and snapshot dumps'

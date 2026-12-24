@@ -415,10 +415,11 @@
       fps: 0, avgFps: 0, minFps: 0, frameMs: 0, p95FrameMs: 0, jankFrames: 0,
       bootMs: 0, inputLatencyMs: 0, touchCount: 0, maxMultiTouch: 0, errorCount: 0,
       gestureConflicts: 0, coldStartAdViolation: false, dpr: device.dpr || 1,
-      scene, feedReady: false, feedReadyMs: 0, preferredFps: 0, archiveBytes: 0, dyCliViolations: [],
+      scene, feedReady: false, feedReadyMs: 0, preferredFps: 0, nonBlackRatio: 1, archiveBytes: 0, dyCliViolations: [],
       canvasSize: '0×0', isBlank: false, isFrozen: false, frameHash: '', gameState: {},
     };
     let lastSnapshot = null;
+    let lastRoundtrip = null;
     let lastCollisions = [];
     let lastScriptLog = null;
     let auditTimer = null;
@@ -520,9 +521,14 @@
       const strippedParts = [];
       const htmlParts = [];
       let hasWoff2File = false;
+      const oversizedAudios = [];
+      let hasWavAudio = false;
       for (const [k, v] of Object.entries(files)) {
-        rawBytes += rawByteLen(v);
+        const b = rawByteLen(v);
+        rawBytes += b;
         if (/\.woff2$/i.test(k)) hasWoff2File = true;
+        if (/\.wav$/i.test(k)) hasWavAudio = true;
+        if (/\.(mp3|wav|ogg|m4a)$/i.test(k) && b > 200 * 1024) oversizedAudios.push(k);
         if (TEXT_EXT_RE.test(k) && !(typeof v === 'string' && v.startsWith('data:'))) {
           const s = String(v || '');
           codeParts.push(s);
@@ -536,8 +542,20 @@
       const zipBytes = estimateZipBytes(files);
       const hasOpenplay = 'openplay.json' in files;
       let openplayCfg = {};
+      let openplayParseError = false;
+      const missingEntries = [];
       if (hasOpenplay) {
-        try { openplayCfg = JSON.parse(String(files['openplay.json'] || '{}')); } catch {}
+        try { openplayCfg = JSON.parse(String(files['openplay.json'] || '{}')); } catch { openplayParseError = true; }
+        const fileKeys = Object.keys(files).map(p => p.replace(/^\.\//, ''));
+        for (const field of ['feedEntry', 'detailEntry']) {
+          const ref = openplayCfg[field] ? String(openplayCfg[field]).replace(/^\.\//, '') : '';
+          if (ref && !fileKeys.includes(ref)) missingEntries.push(`${field}:${ref}`);
+        }
+        const subs = Array.isArray(openplayCfg.subPackages) ? openplayCfg.subPackages : (Array.isArray(openplayCfg.subpackages) ? openplayCfg.subpackages : []);
+        for (const sub of subs) {
+          const root = String(sub?.root || '').replace(/^\.\//, '').replace(/\/+$/, '');
+          if (root && !fileKeys.some(fk => fk === root || fk.startsWith(root + '/'))) missingEntries.push(`subPackage:${root}`);
+        }
       }
       staticAuditCache = {
         version: filesVersion,
@@ -545,14 +563,21 @@
         zipBytes,
         hasOpenplay,
         openplayCfg,
+        openplayParseError,
+        missingEntries,
+        oversizedAudios,
+        hasWavAudio,
         hasWoff2File,
         isSdk3Static: hasOpenplay || /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(strippedAll),
         staticNetHit: /\b(?:fetch|XMLHttpRequest)\s*\(\s*['"]https?:|<(?:script|link)[^>]+(?:src|href)\s*=\s*['"]https?:/i.test(strippedAll),
         staticWsHit: /\bnew\s+WebSocket\s*\(/.test(strippedAll),
         staticLegacyHit: /\btt\.\w+/.test(strippedAll) || /openplay\.sdk|openplay-sdk/i.test(strippedAll),
         staticLandBtnHit: openplayCfg.feedOrientation === 'landscape' && /\bdy\.setBtnVisibility\s*\(/.test(strippedAll),
+        feedOnlyConflict: !!openplayCfg.feed_only && /\bdy\.enterDetail\s*\(/.test(strippedAll),
         disposeOnHideHit: /(?:hide|pagehide)[\s\S]{0,160}renderer\.dispose\s*\(/i.test(strippedAll),
         forbiddenUiHit: /<input[^>]+type\s*=\s*['"]?text|<textarea\b|\b(?:prompt|alert|confirm)\s*\(/i.test(htmlAll + '\n' + strippedAll),
+        androidCanvasCompatHit: /\.\s*(?:filter|letterSpacing)\s*=|\.\s*(?:reset|isContextLost)\s*\(/.test(strippedAll),
+        iosPayHit: /\btt\.(?:requestGamePayment|pay)\s*\(|\b(?:alipay|wxpay)\b|alipay:\/\/|weixin:\/\/wxpay/i.test(strippedAll),
         hasHealthNotice: /健康游戏忠告|抵制不良游戏/.test(rawAll),
         hasCashSymbol: /[￥¥]|\bCNY\b|\bRMB\b/.test(strippedAll),
         extLinkHit: /window\.open\s*\(|location\.href\s*=\s*['"]https?:|weixin:\/\/|加微信|微信号|公众号/.test(strippedAll),
@@ -591,6 +616,21 @@
       pushRule('h5.archive-limit', 'error',
         archBytes <= 512000 && !rtViols.some(v => v.code === 'h5.archive-limit'),
         `${(archBytes / 1024).toFixed(1)} KB / 500 KB`);
+      pushRule('package.openplay-schema', 'error',
+        !sa.openplayParseError && sa.missingEntries.length === 0 && !sa.feedOnlyConflict,
+        sa.openplayParseError ? 'invalid JSON' : sa.missingEntries.length ? `missing: ${sa.missingEntries.join(', ')}` : sa.feedOnlyConflict ? 'feed_only conflicts with dy.enterDetail()' : (sa.hasOpenplay ? 'openplay.json valid' : 'no openplay.json'));
+      const nbRatio = typeof latestMetrics.nonBlackRatio === 'number' ? latestMetrics.nonBlackRatio : 1;
+      const nbSev = latestMetrics.isBlank ? 'error' : 'warn';
+      pushRule('h5.first-screen-non-black', nbSev,
+        !latestMetrics.isBlank && nbRatio >= 0.05,
+        `${Math.round(nbRatio * 100)}% non-black`);
+      pushRule('h5.ios-virtual-pay', 'error', !sa.iosPayHit, sa.iosPayHit ? 'payment API detected' : 'iOS 禁虚拟支付/充值');
+      pushRule('h5.android-canvas-compat', 'warn',
+        !sa.androidCanvasCompatHit && !rtViols.some(v => v.code === 'h5.android-canvas-compat'),
+        '避免 ctx.filter/letterSpacing/reset');
+      pushRule('h5.audio-size', 'warn',
+        sa.oversizedAudios.length === 0 && !sa.hasWavAudio,
+        sa.oversizedAudios.length ? `>200KB: ${sa.oversizedAudios.length}` : sa.hasWavAudio ? 'prefer MP3/Opus over WAV' : '单音效≤200KB, 优先MP3/Opus');
       pushRule('h5.font-woff2', 'warn',
         !sa.hasWoff2File && !rtViols.some(v => v.code === 'h5.font-woff2'),
         'prefer .ttf/.otf');
@@ -900,6 +940,7 @@
       '- `getState()` / `getMetrics()` / `getComplianceReport()` / `runCliCheck()` / `captureFrame()`',
       '- `getDevices()` / `sweepResolutions(deviceIds?)`',
       '- Official SDK 3.0: `enterDetail()` / `exitDetail()` / `getScene()` / `setSdkMode("hybrid"|"xiaozhan3"|"minigame-tt")`',
+      '- Official Self-Test: `exportFirstScreenPng()` (`dpr-1-feed-first-screen.png`) / `coldStartDetail()` / `runRoundtripSelftest()`',
       '- Cloud Archive (500KB local): `getArchive()` / `setArchive(text)` / `clearArchive()`',
       '- `setEnv(patch)` / `getEnv()` / `triggerLifecycle(type)`',
       '- `setSensor({ ax, ay, az, alpha, beta, gamma })` / `shake()` / `toggleKeyboard(open?)`',
@@ -921,6 +962,7 @@
       qaDom.kpis.boot.textContent = `${latestMetrics.bootMs} ms`;
       qaDom.kpis.gesture.textContent = String(latestMetrics.gestureConflicts || 0);
       qaDom.kpis.touch.textContent = String(latestMetrics.maxMultiTouch);
+      if (qaDom.kpis.nonBlack) qaDom.kpis.nonBlack.textContent = `${Math.round((latestMetrics.nonBlackRatio ?? 1) * 100)}%`;
       qaDom.kpis.zip.textContent = `${(rep.zipBytes / 1024).toFixed(1)} KB`;
       qaDom.kpis.raw.textContent = `${(rep.rawBytes / 1024).toFixed(1)} KB`;
       for (const c of rep.checks) {
@@ -954,13 +996,34 @@
         const head = el('div', 'tb-row');
         const scoreBadge = el('span', 'tb-badge ' + (rep.score >= 85 ? 'ok' : rep.score >= 60 ? 'warn' : 'err'), `${zh ? '就绪度评分' : 'Readiness'}: ${rep.score} / 100`);
         const snapBtn = el('button', 'tb-btn sm', zh ? '📸 采帧快照' : '📸 Capture');
+        const firstScreenBtn = el('button', 'tb-btn sec sm', zh ? '📷 首屏 PNG' : '📷 1x PNG');
+        const rtBtn = el('button', 'tb-btn sec sm', zh ? '🔄 往返自检' : '🔄 Roundtrip');
         const auditBtn = el('button', 'tb-btn sec sm', zh ? '🔍 检测遮挡' : '🔍 Audit');
         const cpBtn = el('button', 'tb-btn sec sm', zh ? '📋 复制 JSON' : '📋 Copy JSON');
         const mdBtn = el('button', 'tb-btn sec sm', zh ? '📄 导出清单' : '📄 Export MD');
-        [snapBtn, auditBtn, cpBtn, mdBtn].forEach(b => { b.type = 'button'; });
+        [snapBtn, firstScreenBtn, rtBtn, auditBtn, cpBtn, mdBtn].forEach(b => { b.type = 'button'; });
         snapBtn.onclick = async () => {
           const r = await callSandboxRpc('captureFrame');
           if (r.ok && r.result) { lastSnapshot = r.result; renderDevBody(); }
+        };
+        firstScreenBtn.onclick = async () => {
+          const r = await agentApi.exportFirstScreenPng();
+          if (r?.ok && r.dataUrl) {
+            lastSnapshot = { dataUrl: r.dataUrl, frameHash: r.frameHash, isBlank: r.isBlank, luminance: Math.round((r.nonBlackRatio ?? 1) * 255) };
+            const bin = atob(r.dataUrl.split(',')[1] || '');
+            const u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            downloadBlob(new Blob([u8], { type: 'image/png' }), r.filename || 'dpr-1-feed-first-screen.png');
+            ctx.host?.toast?.(zh ? `已导出 ${r.filename} (${r.width}×${r.height})` : `Exported ${r.filename}`);
+            renderDevBody();
+          }
+        };
+        rtBtn.onclick = async () => {
+          rtBtn.disabled = true;
+          try {
+            lastRoundtrip = await agentApi.runRoundtripSelftest();
+            renderDevBody();
+          } finally { rtBtn.disabled = false; }
         };
         auditBtn.onclick = async () => {
           const r = await callSandboxRpc('getCompliance');
@@ -972,7 +1035,7 @@
           const lines = [`# 抖音小站发布前合规评估 (${r.score}/100)`, '', ...r.checks.map(c => `- [${c.ok ? 'PASS' : c.warn ? 'WARN' : 'FAIL'}] ${c.label} (${c.pts}分) — ${c.detail}`)];
           downloadBlob(new Blob([lines.join('\n')], { type: 'text/markdown' }), 'douyin-compliance-report.md');
         };
-        head.append(scoreBadge, el('span', 'sp'), snapBtn, auditBtn, cpBtn, mdBtn);
+        head.append(scoreBadge, el('span', 'sp'), snapBtn, firstScreenBtn, rtBtn, auditBtn, cpBtn, mdBtn);
 
         const kpis = el('div', 'dy-qa-grid');
         const kpiVals = {};
@@ -990,6 +1053,7 @@
           mkK('boot', 'Boot Time', `${latestMetrics.bootMs} ms`),
           mkK('gesture', 'Gesture Warn', latestMetrics.gestureConflicts || 0),
           mkK('touch', 'Max Touch', latestMetrics.maxMultiTouch),
+          mkK('nonBlack', 'Non-Black', `${Math.round((latestMetrics.nonBlackRatio ?? 1) * 100)}%`),
           mkK('zip', 'ZIP Size', `${(rep.zipBytes / 1024).toFixed(1)} KB`),
           mkK('raw', 'Raw Size', `${(rep.rawBytes / 1024).toFixed(1)} KB`),
         );
@@ -1032,6 +1096,14 @@
         if (rep.collisions.length > 0) {
           dtBody.append(el('pre', 'tb-pre and-pre', rep.collisions.map(c => `[${c.source || 'dom'}] ${c.zone}: ${c.label} (${c.overlapPx}px²)`).join('\n')));
         }
+        if (lastRoundtrip) {
+          const rtBox = el('div', 'dy-snap-box');
+          const rtB = el('span', 'tb-badge ' + (lastRoundtrip.ok ? 'ok' : 'err'), lastRoundtrip.ok ? 'ROUNDTRIP PASS' : 'ROUNDTRIP FAIL');
+          const rtHdr = el('div', 'tb-row');
+          rtHdr.append(rtB, el('span', 'tb-lbl', 'Feed → Detail → Feed'));
+          rtBox.append(rtHdr, el('pre', 'tb-pre and-pre', (lastRoundtrip.stages || []).map(s => `${s.stage}: ${s.ok ? 'OK' : 'FAIL'}${s.skipped ? ' (skipped)' : ''} · err=${s.errorCount ?? 0} · nonBlack=${Math.round((s.nonBlackRatio ?? 1) * 100)}% · collisions=${s.collisions ?? 0}`).join('\n')));
+          dtBody.append(rtBox);
+        }
         if (lastSnapshot?.dataUrl) {
           const box = el('div', 'dy-snap-box');
           const img = document.createElement('img');
@@ -1056,10 +1128,13 @@
         mkLc(zh ? '音频中断' : 'Audio Interrupt', 'audioInterrupt');
         mkLc(zh ? '内存告警' : 'Memory Warning', 'memoryWarning');
         mkLc(zh ? 'WebGL 丢失' : 'WebGL Lost', 'webglLost');
+        mkLc(zh ? '断开销毁' : 'Disconnect', 'disconnected');
         mkLc(zh ? '摇一摇脉冲' : 'Shake', 'shake');
+        const coldDetailBtn = el('button', 'tb-btn sec sm', zh ? '⚡ 冷启动详情页' : '⚡ Cold-Start Detail'); coldDetailBtn.type = 'button';
+        coldDetailBtn.onclick = () => { agentApi.coldStartDetail(); };
         const kbdBtn = el('button', 'tb-btn sec sm', zh ? '⌨ 切换软键盘' : '⌨ Keyboard'); kbdBtn.type = 'button';
         kbdBtn.onclick = () => sendToSandbox('toggleKeyboard', {});
-        lcRow.append(kbdBtn);
+        lcRow.append(coldDetailBtn, kbdBtn);
         lcBox.append(lcRow);
 
         const fidBox = el('div', 'dy-env-box');
@@ -1558,7 +1633,7 @@
         devices: DEVICES.map(d => d.id),
         templates: Object.keys(templates),
         actions: ['tap', 'doubleTap', 'longPress', 'swipe', 'pinch', 'rotate', 'multiTouch', 'mouse', 'key', 'wait', 'snapshot', 'assert'],
-        lifecycles: ['hide', 'show', 'feedSwipeAway', 'feedReturn', 'audioInterrupt', 'memoryWarning', 'webglLost', 'shake'],
+        lifecycles: ['hide', 'show', 'feedSwipeAway', 'feedReturn', 'audioInterrupt', 'memoryWarning', 'webglLost', 'disconnected', 'shake'],
       }),
       getState: () => ({
         controlMode, orientation, scene, device: device.id, feedChrome, safeOverlay, vpad, env,
@@ -1577,6 +1652,50 @@
       setArchive: (text) => { sendToSandbox('archiveOp', { op: 'set', text: String(text ?? '') }); return true; },
       clearArchive: () => { sendToSandbox('archiveOp', { op: 'clear' }); return true; },
       runCliCheck: () => runCliCheck(),
+      exportFirstScreenPng: async () => {
+        const r = await callSandboxRpc('captureFirstScreen');
+        if (!r?.ok || !r.result) return { ok: false, error: r?.error || 'capture_failed' };
+        return { ok: true, ...r.result };
+      },
+      coldStartDetail: async () => {
+        scene = 'detail';
+        syncSceneBtn();
+        const r = await callSandboxRpc('coldStartDetail', { files });
+        if (r?.ok && r.result?.orientation && r.result.orientation !== orientation) {
+          orientation = r.result.orientation === 'landscape' ? 'landscape' : 'portrait';
+          orientBtn.textContent = orientation === 'landscape' ? (zh ? '⇄ 横屏' : '⇄ Land') : (zh ? '⇅ 竖屏' : '⇅ Port');
+          applyFrameSize();
+        }
+        syncAgentStateDom();
+        scheduleComplianceAudit(450);
+        return r?.ok ? { ok: true, ...r.result } : { ok: false, error: r?.error || 'cold_start_failed' };
+      },
+      runRoundtripSelftest: async () => {
+        const sa = getStaticAudit();
+        const stages = [];
+        const errors = [];
+        const captureStage = async (stage) => {
+          await new Promise(r => setTimeout(r, 320));
+          const [snap, comp] = await Promise.all([callSandboxRpc('captureFrame'), callSandboxRpc('getCompliance')]);
+          const errCount = Number(snap?.result?.metrics?.errorCount ?? latestMetrics.errorCount ?? 0);
+          const nb = Number(snap?.result?.nonBlackRatio ?? latestMetrics.nonBlackRatio ?? 1);
+          const colCount = comp?.result?.collisions?.length || 0;
+          const ok = snap?.ok && errCount === 0 && !snap?.result?.isBlank;
+          if (!ok) errors.push(`${stage}: err=${errCount} blank=${!!snap?.result?.isBlank}`);
+          stages.push({ stage, ok, errorCount: errCount, nonBlackRatio: nb, collisions: colCount, frameHash: snap?.result?.frameHash || '' });
+        };
+        sendToSandbox('setScene', { scene: 'feed' });
+        await captureStage('feed-initial');
+        if (sa.openplayCfg?.feed_only) {
+          stages.push({ stage: 'detail', ok: true, skipped: true, errorCount: 0, nonBlackRatio: 1, collisions: 0 });
+        } else {
+          sendToSandbox('setScene', { scene: 'detail' });
+          await captureStage('detail');
+          sendToSandbox('setScene', { scene: 'feed' });
+          await captureStage('feed-return');
+        }
+        return { ok: errors.length === 0, stages, errors };
+      },
       getEnv: () => ({ ...env }),
       setEnv: (patch) => { applyEnvUpdate(patch); syncKpiStrip(); return { ...env }; },
       triggerLifecycle: (type) => { sendToSandbox('triggerLifecycle', { lifecycleType: type }); return true; },

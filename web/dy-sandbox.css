@@ -358,6 +358,20 @@
   border: 1px dashed rgba(254, 44, 85, 0.85);
 }
 
+.dy-safe-sym {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 6px;
+  font: 700 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #67e8f9;
+  text-shadow: 0 1px 4px #000;
+  border: 1.5px dashed rgba(37, 244, 238, 0.75);
+  background: rgba(37, 244, 238, 0.05);
+  pointer-events: none;
+}
+
 /* Virtual Twin-Stick Controller */
 .dy-vpad {
   position: absolute;

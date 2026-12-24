@@ -141,6 +141,9 @@
     frozenTicks: 0,
     isBlank: false,
     isFrozen: false,
+    nonBlackRatio: 1,
+    warnedAndroidCanvasApis: new Set(),
+    mountedHtmlEntry: '',
     lastPixelSampleTs: 0,
     lastCanvasSize: '0×0',
     blobUrls: [],
@@ -429,7 +432,8 @@
   const safeLeftZone = el('div', 'dy-safe-zone', '左侧刘海');
   const safeRightZone = el('div', 'dy-safe-zone', '互动栏遮挡');
   const safeBottomZone = el('div', 'dy-safe-zone', '底部信息流区');
-  safeLayer.append(safeTopZone, safeLeftZone, safeRightZone, safeBottomZone);
+  const safeSymZone = el('div', 'dy-safe-sym', '对称居中区');
+  safeLayer.append(safeTopZone, safeLeftZone, safeRightZone, safeBottomZone, safeSymZone);
 
   const hudLayer = el('div', 'dy-hud-layer');
   const hudSvg = svgEl('svg', { class: 'dy-hud-svg' }, hudLayer);
@@ -581,12 +585,17 @@
     const bottom = isPc ? 0 : inFeed
       ? (isLand ? 48 : 148)
       : (isLand ? (hasNotch && state.device.platform === 'ios' ? 21 : hasNotch ? 12 : 0) : (hasNotch ? 34 : 12));
+    const symMargin = Math.max(left, right);
+    const symWidth = Math.max(0, w - symMargin * 2);
     return {
       width: w, height: h,
       statusBarHeight,
       capsule,
       keyboardHeight: state.keyboardHeight,
       top, right, bottom, left,
+      symLeft: symMargin,
+      symRight: Math.max(symMargin, w - symMargin),
+      symWidth,
       safeArea: {
         left,
         right: Math.max(left, w - right),
@@ -649,6 +658,9 @@
     safeBottomZone.style.cssText = m.bottom > 0 ? `bottom:0;left:${m.left}px;right:0;height:${m.bottom}px;` : 'display:none;';
     safeRightZone.style.cssText = m.right > 0
       ? `right:0;bottom:${m.bottom}px;width:${m.right}px;height:${Math.min(280, Math.max(120, m.height - m.top - m.bottom - 16))}px;`
+      : 'display:none;';
+    safeSymZone.style.cssText = (m.left !== m.right && m.symWidth > 40)
+      ? `top:${m.top}px;left:${m.symLeft}px;width:${m.symWidth}px;bottom:${m.bottom}px;`
       : 'display:none;';
 
     if (emitResize) {
@@ -835,6 +847,7 @@
       exitBanner.classList.toggle('on', type === 'hide');
       for (const a of state.activeAudioEls) { try { a.pause(); } catch {} }
       for (const ia of state.activeInnerAudios) { try { ia.pause(); } catch {} }
+      for (const ac of state.activeAudioCtxs) { try { if (ac.state === 'running') ac.suspend(); } catch {} }
       for (const fn of state.listeners.hide) { try { fn({ mode: type }); } catch {} }
       emitDyLifecycle('hide', { mode: type });
       if (type === 'feedSwipeAway') {
@@ -845,6 +858,9 @@
       const showTs = performance.now();
       state.isHidden = false;
       exitBanner.classList.remove('on');
+      if (state.userGestureUnlocked) {
+        for (const ac of state.activeAudioCtxs) { try { if (ac.state === 'suspended') ac.resume(); } catch {} }
+      }
       for (const fn of state.listeners.show) { try { fn({ scene: state.env.launchScene, mode: type }); } catch {} }
       emitDyLifecycle('show', { mode: type });
       if (state.didUseRafBeforeHide) {
@@ -856,9 +872,19 @@
         }, 1500);
       }
       if (type === 'feedReturn') showToast({ title: '已回到小站 (onShow)', duration: 1000 });
+    } else if (type === 'disconnected') {
+      clearTimeout(resumeRafCheckTimer);
+      state.isHidden = true;
+      exitBanner.classList.add('on');
+      for (const a of state.activeAudioEls) { try { a.pause(); } catch {} }
+      for (const ia of state.activeInnerAudios) { try { ia.pause(); } catch {} }
+      for (const ac of state.activeAudioCtxs) { try { if (ac.state === 'running') ac.suspend(); } catch {} }
+      emitDyLifecycle('disconnected', { mode: 'disconnected' });
+      showToast({ title: '已触发断开销毁 (EVENT_DISCONNECTED)', duration: 1200 });
     } else if (type === 'audioInterrupt') {
       for (const a of state.activeAudioEls) { try { a.pause(); } catch {} }
       for (const ia of state.activeInnerAudios) { try { ia.pause(); } catch {} }
+      for (const ac of state.activeAudioCtxs) { try { if (ac.state === 'running') ac.suspend(); } catch {} }
       for (const fn of state.listeners.audioInterruptBegin) { try { fn(); } catch {} }
       showToast({ title: '音频中断模拟 (2s后恢复)', duration: 1100 });
       setTimeout(() => {
@@ -1227,7 +1253,46 @@
           if (gl) state.webglContexts.add(gl);
           return gl;
         }
-        return origGetContext.call(this, type, attrs);
+        const ctx = origGetContext.call(this, type, attrs);
+        if (type === '2d' && ctx && !ctx.__dyCompatWrapped) {
+          ctx.__dyCompatWrapped = true;
+          const warnCanvasApi = (api, detail) => {
+            if (state.warnedAndroidCanvasApis.has(api)) return;
+            state.warnedAndroidCanvasApis.add(api);
+            recordCliViolation('h5.android-canvas-compat', detail);
+            emitEvent('compat.androidCanvasApi', { api });
+          };
+          for (const method of ['reset', 'isContextLost']) {
+            if (typeof ctx[method] === 'function') {
+              const origFn = ctx[method].bind(ctx);
+              ctx[method] = (...args) => {
+                warnCanvasApi(`ctx.${method}`, `安卓小站容器可能静默失效或不支持 ctx.${method}()`);
+                return origFn(...args);
+              };
+            }
+          }
+          const proto = typeof CanvasRenderingContext2D === 'function' ? CanvasRenderingContext2D.prototype : null;
+          if (proto) {
+            for (const [prop, emptyVal] of [['filter', 'none'], ['letterSpacing', '0px']]) {
+              const desc = Object.getOwnPropertyDescriptor(proto, prop);
+              if (!desc || !desc.set || !desc.get) continue;
+              try {
+                Object.defineProperty(ctx, prop, {
+                  configurable: true,
+                  get() { return desc.get.call(this); },
+                  set(val) {
+                    const s = String(val ?? '').trim();
+                    if (s && s !== emptyVal) {
+                      warnCanvasApi(`ctx.${prop}`, `安卓小站容器可能忽略 ctx.${prop}="${s}"，建议改用兼容绘制方案`);
+                    }
+                    return desc.set.call(this, val);
+                  },
+                });
+              } catch {}
+            }
+          }
+        }
+        return ctx;
       };
     }
 
@@ -2286,9 +2351,9 @@
       feedLoading.classList.remove('on');
     }
 
-    function switchScene(nextScene) {
+    async function switchScene(nextScene) {
       const target = nextScene === 'detail' ? 'detail' : 'feed';
-      if (target === state.scene) return Promise.resolve(true);
+      if (target === state.scene) return true;
       const prev = state.scene;
       clearAllTouches();
       state.scene = target;
@@ -2297,13 +2362,30 @@
       } else if (target === 'feed' && state.openplay.feedOrientation) {
         state.orientation = state.openplay.feedOrientation;
       }
+      const targetHtmlRef = target === 'detail' ? state.openplay.detailEntry : state.openplay.feedEntry;
+      if (targetHtmlRef && /\.html?$/i.test(targetHtmlRef)) {
+        const htmlKey = resolveBundleKey(targetHtmlRef);
+        if (htmlKey && htmlKey !== state.mountedHtmlEntry) {
+          await mountProject(state.files, { preserveScene: true });
+          const payload = { scene: target, sceneName: target, from: prev };
+          send('sceneChanged', { scene: target, orientation: state.orientation, openplay: state.openplay });
+          return true;
+        }
+      }
+      if (target === 'detail' && state.openplay.detailEntry && /\.m?js$/i.test(state.openplay.detailEntry)) {
+        const entryKey = resolveBundleKey(state.openplay.detailEntry);
+        if (entryKey && !state.loadedSubpkgs.has(entryKey)) {
+          state.loadedSubpkgs.add(entryKey);
+          await runBlobScript(state.files[entryKey], entryKey, /\.mjs$/i.test(entryKey));
+        }
+      }
       syncChrome(true);
       const payload = { scene: target, sceneName: target, from: prev };
       for (const fn of state.listeners.dyScene) { try { fn(payload); } catch {} }
       emitDyLifecycle('scene', payload);
       emitEvent('dy.scene', payload);
       send('sceneChanged', { scene: target, orientation: state.orientation, openplay: state.openplay });
-      return Promise.resolve(true);
+      return true;
     }
 
     const dy = {
@@ -2557,8 +2639,9 @@
 
     if (!canvases.length && !hasDom) {
       state.isBlank = true;
+      state.nonBlackRatio = 0;
       state.lastCanvasSize = '0×0';
-      return { hasCanvas: false, canvasSize: '0×0', isBlank: true, isFrozen: false, frameHash: 'empty', luminance: 0, dataUrl: '' };
+      return { hasCanvas: false, canvasSize: '0×0', isBlank: true, isFrozen: false, nonBlackRatio: 0, frameHash: 'empty', luminance: 0, dataUrl: '' };
     }
 
     // Lightweight O(1) liveness hash for periodic DOM-only telemetry (avoid full layout/style walk)
@@ -2574,11 +2657,13 @@
       state.frameHash = fh;
       state.isBlank = false;
       state.isFrozen = false;
+      state.nonBlackRatio = 1;
       state.lastCanvasSize = `${vw}×${vh}(DOM)`;
-      return { hasCanvas: false, canvasSize: state.lastCanvasSize, isBlank: false, isFrozen: false, frameHash: fh, luminance: 0, dataUrl: '' };
+      return { hasCanvas: false, canvasSize: state.lastCanvasSize, isBlank: false, isFrozen: false, nonBlackRatio: 1, frameHash: fh, luminance: 0, dataUrl: '' };
     }
 
     let isBlank = false;
+    let nonBlackRatio = 1;
     let hash = 2166136261;
     let mean = 0;
     let dataUrl = '';
@@ -2590,17 +2675,20 @@
         paintDomToContext(sampleCtx, 64 / vw, 64 / vh);
       }
       const data = sampleCtx.getImageData(0, 0, 64, 64).data;
-      let sum = 0, sumSq = 0;
+      let sum = 0, sumSq = 0, nonBlack = 0;
       const n = 64 * 64;
       for (let i = 0; i < data.length; i += 4) {
-        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
         sum += lum;
         sumSq += lum * lum;
+        if (Math.max(r, g, b) > 12) nonBlack++;
         if ((i & 31) === 0) {
-          hash ^= data[i] + (data[i + 1] << 8) + (data[i + 2] << 16);
+          hash ^= r + (g << 8) + (b << 16);
           hash = Math.imul(hash, 16777619) >>> 0;
         }
       }
+      nonBlackRatio = Number((nonBlack / n).toFixed(3));
       mean = sum / n;
       const variance = Math.max(0, sumSq / n - mean * mean);
       isBlank = !hasDom && variance < 1.5;
@@ -2640,14 +2728,49 @@
     }
     state.frameHash = fh;
     state.isBlank = isBlank;
+    state.nonBlackRatio = nonBlackRatio;
     const cv = canvases[canvases.length - 1];
     return {
       hasCanvas: canvases.length > 0,
       canvasSize: cv ? `${cv.width}×${cv.height}` : `${vw}×${vh}(DOM)`,
       isBlank: state.isBlank,
       isFrozen: state.isFrozen,
+      nonBlackRatio,
       frameHash: fh,
       luminance: Math.round(mean),
+      dataUrl,
+    };
+  }
+
+  function captureFirstScreenPng() {
+    const metrics = sampleCanvasMetrics(false);
+    const vw = Math.max(1, window.innerWidth || state.device.width || 393);
+    const vh = Math.max(1, window.innerHeight || state.device.height || 852);
+    const canvases = listVisibleCanvases();
+    const hasDom = viewport.textContent.trim().length > 0 || viewport.children.length > 0;
+    const exp = document.createElement('canvas');
+    exp.width = vw;
+    exp.height = vh;
+    const ec = exp.getContext('2d');
+    const bodyCs = getComputedStyle(document.body);
+    if (bodyCs.backgroundColor && bodyCs.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+      ec.fillStyle = bodyCs.backgroundColor;
+      ec.fillRect(0, 0, vw, vh);
+    }
+    for (const layer of canvases) {
+      const r = layer.getBoundingClientRect();
+      try { ec.drawImage(layer, r.left, r.top, r.width, r.height); } catch {}
+    }
+    if (hasDom) paintDomToContext(ec, 1, 1);
+    let dataUrl = '';
+    try { dataUrl = exp.toDataURL('image/png'); } catch {}
+    return {
+      filename: state.scene === 'detail' ? 'dpr-1-detail-first-screen.png' : 'dpr-1-feed-first-screen.png',
+      width: vw,
+      height: vh,
+      nonBlackRatio: metrics.nonBlackRatio,
+      isBlank: metrics.isBlank,
+      frameHash: metrics.frameHash,
       dataUrl,
     };
   }
@@ -2678,6 +2801,7 @@
       feedReady: state.feedReady,
       feedReadyMs: state.feedReadyMs,
       preferredFps: state.preferredFps,
+      nonBlackRatio: state.nonBlackRatio,
       archiveBytes: utf8Bytes(state.archiveText),
       dyCliViolations: state.dyCliViolations.slice(-20),
       openplay: { ...state.openplay },
@@ -3075,6 +3199,9 @@
     state.frozenTicks = 0;
     state.isBlank = false;
     state.isFrozen = false;
+    state.nonBlackRatio = 1;
+    state.warnedAndroidCanvasApis.clear();
+    state.mountedHtmlEntry = '';
     isGameJsMode = false;
     warnedDomInGameJs = false;
     for (const k of Object.keys(state.listeners)) state.listeners[k].clear();
@@ -3106,7 +3233,7 @@
     try { window.dispatchEvent(new Event('load')); } catch {}
   }
 
-  async function mountProject(files) {
+  async function mountProject(files, opts = {}) {
     const seq = ++state.runSeq;
     state.bootStartMs = performance.now();
     cleanupProject();
@@ -3125,7 +3252,8 @@
     if (cfgFile) {
       try {
         const cfg = JSON.parse(String(state.files[cfgFile] || '{}'));
-        if (Array.isArray(cfg.subpackages)) state.subpackages = cfg.subpackages;
+        const subs = Array.isArray(cfg.subPackages) ? cfg.subPackages : (Array.isArray(cfg.subpackages) ? cfg.subpackages : null);
+        if (subs) state.subpackages = subs;
         state.openplay = {
           feed_only: !!cfg.feed_only,
           customDetailEntryButton: !!cfg.customDetailEntryButton,
@@ -3135,6 +3263,7 @@
           detailEntry: cfg.detailEntry || '',
         };
         if (state.openplay.feed_only) state.scene = 'feed';
+        else if (opts.preserveScene) { /* keep caller-selected scene (e.g. coldStartDetail) */ }
         const wantOrient = state.scene === 'feed'
           ? (state.openplay.feedOrientation || state.orientation)
           : (state.openplay.deviceOrientation || state.orientation);
@@ -3148,7 +3277,8 @@
     if ('game.json' in state.files && cfgFile !== 'game.json') {
       try {
         const gcfg = JSON.parse(String(state.files['game.json'] || '{}'));
-        if (Array.isArray(gcfg.subpackages)) state.subpackages = gcfg.subpackages;
+        const gsubs = Array.isArray(gcfg.subPackages) ? gcfg.subPackages : (Array.isArray(gcfg.subpackages) ? gcfg.subpackages : null);
+        if (gsubs) state.subpackages = gsubs;
       } catch {}
     }
 
@@ -3158,9 +3288,16 @@
       setTimeout(() => { if (!state.feedReady) window.__dyDismissFeedLoading?.(); }, 2500);
     }
 
-    const htmlEntry = 'index.html' in state.files
+    const detailHtmlCand = state.scene === 'detail' && state.openplay.detailEntry && /\.html?$/i.test(state.openplay.detailEntry)
+      ? resolveBundleKey(state.openplay.detailEntry)
+      : null;
+    const feedHtmlCand = state.scene === 'feed' && state.openplay.feedEntry && /\.html?$/i.test(state.openplay.feedEntry)
+      ? resolveBundleKey(state.openplay.feedEntry)
+      : null;
+    const htmlEntry = detailHtmlCand || feedHtmlCand || ('index.html' in state.files
       ? 'index.html'
-      : Object.keys(state.files).find(k => k.toLowerCase().endsWith('.html'));
+      : Object.keys(state.files).find(k => k.toLowerCase().endsWith('.html')));
+    state.mountedHtmlEntry = htmlEntry || '';
 
     simReadyState = 'loading';
 
@@ -3222,6 +3359,13 @@
         if (seq !== state.runSeq) return;
         const url = sc.isModule && sc.label in state.files ? (state.esmUrlMap.get(sc.label) || '') : '';
         await runBlobScript(sc.code, sc.label, sc.isModule, url);
+      }
+      if (state.scene === 'detail' && state.openplay.detailEntry && /\.m?js$/i.test(state.openplay.detailEntry)) {
+        const entryKey = resolveBundleKey(state.openplay.detailEntry);
+        if (entryKey && !state.loadedSubpkgs.has(entryKey) && seq === state.runSeq) {
+          state.loadedSubpkgs.add(entryKey);
+          await runBlobScript(state.files[entryKey], entryKey, /\.mjs$/i.test(entryKey));
+        }
       }
       await fireLifecycleEvents();
     } else if ('game.js' in state.files) {
@@ -3350,6 +3494,12 @@
       if (entry) { pendingCamera.delete(m.reqId); clearTimeout(entry.timer); entry.resolve(m); }
     } else if (m.cmd === 'captureFrame') {
       send('rpcReply', { reqId: m.reqId, ok: true, result: { ...sampleCanvasMetrics(true), metrics: buildMetricsSnapshot() } });
+    } else if (m.cmd === 'captureFirstScreen') {
+      send('rpcReply', { reqId: m.reqId, ok: true, result: captureFirstScreenPng() });
+    } else if (m.cmd === 'coldStartDetail') {
+      state.scene = 'detail';
+      await mountProject(m.files || state.files, { preserveScene: true });
+      send('rpcReply', { reqId: m.reqId, ok: true, result: { scene: state.scene, orientation: state.orientation, errorCount: state.errorCount } });
     } else if (m.cmd === 'getCompliance') {
       send('rpcReply', { reqId: m.reqId, ok: true, result: auditSafeArea() });
     } else if (m.cmd === 'agentAction') {
