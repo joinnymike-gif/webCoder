@@ -68,6 +68,16 @@
     activeKbdTarget: null,
     activeKbdOpts: null,
     isHidden: false,
+    scene: 'feed', // feed | detail
+    openplay: { feed_only: false, customDetailEntryButton: false, feedOrientation: null, deviceOrientation: null, feedEntry: '', detailEntry: '' },
+    platformBtnVisible: true,
+    feedReady: false,
+    feedReadyMs: 0,
+    preferredFps: 0,
+    archiveText: '',
+    dyCliViolations: [],
+    lastUserRafTs: 0,
+    didUseRafBeforeHide: false,
     clipboardText: '',
     store: new Map(),
     lsStore: new Map(),
@@ -89,6 +99,7 @@
       feedGestureGuard: true,
       strictWebgl: false,
       perfProfile: 'native', // native | 60fps | 30fps-lowend | janky-thermal
+      sdkMode: 'hybrid', // hybrid | xiaozhan3 | minigame-tt
       loggedIn: true,
       launchScene: 'xiaozhan_feed',
       mockUser: { nickName: '抖音测试玩家', avatarUrl: '' },
@@ -110,6 +121,7 @@
       accel: new Set(), gyro: new Set(),
       share: new Set(),
       privacyAuth: new Set(),
+      dyReady: new Set(), dyLifecycle: new Set(), dyScene: new Set(), dySafeArea: new Set(),
     },
     runSeq: 0,
     bootStartMs: performance.now(),
@@ -147,6 +159,20 @@
 
   const STORAGE_MAX_KEY_BYTES = 1024 * 1024;
   const STORAGE_MAX_TOTAL_BYTES = 10 * 1024 * 1024;
+  const ARCHIVE_MAX_BYTES = 512000; // Official Douyin Xiaozhan 500 KB cloud archive cap
+
+  function utf8Bytes(str) {
+    return new TextEncoder().encode(String(str ?? '')).length;
+  }
+
+  function recordCliViolation(code, message) {
+    const msg = String(message || code);
+    if (!state.dyCliViolations.some(v => v.code === code && v.message === msg)) {
+      state.dyCliViolations.push({ code, message: msg, time: Date.now() });
+    }
+    emitEvent(`cli:${code}`, { message: msg });
+    emitConsole('warn', [`[CLI规则 ${code}] ${msg}`]);
+  }
 
   function dataUrlToBytes(dataUrl) {
     const idx = dataUrl.indexOf(';base64,');
@@ -318,7 +344,17 @@
   statusBar.append(el('span', '', '19:30'), el('span', '', '5G · 92%'));
   const notch = el('div', 'dy-notch');
   const capsuleRow = el('div', 'dy-capsule-row');
+  const topLeft = el('div', 'dy-topbar-left');
+  const detailBackBtn = el('button', 'dy-detail-back', '← 返回推荐流');
+  detailBackBtn.type = 'button';
+  detailBackBtn.setAttribute('aria-label', '返回推荐流');
+  detailBackBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.dy?.exitDetail?.();
+  });
   const fpsPill = el('span', 'dy-fps-pill', '-- FPS');
+  const sceneBadge = el('span', 'dy-scene-badge', 'FEED');
+  topLeft.append(detailBackBtn, fpsPill, sceneBadge);
   const capsule = el('div', 'dy-capsule');
   const capMenuBtn = el('button', 'dy-capsule-btn', '···');
   capMenuBtn.type = 'button';
@@ -329,8 +365,18 @@
   capCloseBtn.title = '关闭/切后台';
   capCloseBtn.setAttribute('aria-label', '关闭小站');
   capsule.append(capMenuBtn, el('span', 'dy-capsule-div'), capCloseBtn);
-  capsuleRow.append(fpsPill, capsule);
+  capsuleRow.append(topLeft, capsule);
   topbar.append(statusBar, notch, capsuleRow);
+
+  const platformCta = el('button', 'dy-platform-cta', '进入全屏畅玩 ↗');
+  platformCta.type = 'button';
+  platformCta.addEventListener('click', (e) => {
+    e.stopPropagation();
+    window.dy?.enterDetail?.();
+  });
+
+  const feedLoading = el('div', 'dy-feed-loading');
+  feedLoading.append(el('strong', '', '抖音小站 Feed 首帧加载中…'), el('span', '', '等待 dy.deferFeedReady() 通知就绪'));
 
   const feedRail = el('div', 'dy-feed-rail');
   const railAvatar = el('div', 'dy-feed-avatar', 'AI');
@@ -473,7 +519,7 @@
   bannerAdClose.onclick = () => bannerAdEl.classList.remove('on');
   bannerAdEl.append(bannerAdClose);
 
-  shell.append(intercept, safeLayer, topbar, feedRail, feedBottom, homeInd, vpad, bannerAdEl, hudLayer, keyToast, gestureWarn, kbdDrawer, exitBanner, adOverlay);
+  shell.append(intercept, safeLayer, topbar, feedRail, feedBottom, platformCta, homeInd, vpad, bannerAdEl, feedLoading, hudLayer, keyToast, gestureWarn, kbdDrawer, exitBanner, adOverlay);
 
   // Capsule Interactive Handlers
   capCloseBtn.addEventListener('click', (e) => {
@@ -483,13 +529,13 @@
   capMenuBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     showActionSheet({
-      itemList: ['转发给好友 (模拟)', '添加到桌面 (模拟)', '触发内存告警 (onMemoryWarning)', '重新加载小站', '隐私授权弹窗'],
+      itemList: [state.scene === 'feed' ? '进入全屏详情页 (dy.enterDetail)' : '返回推荐流 (dy.exitDetail)', '转发给好友 (模拟)', '添加到桌面 (模拟)', '触发内存告警 (onMemoryWarning)', '重新加载小站'],
       success(res) {
-        if (res.tapIndex === 0) window.tt.shareAppMessage({ title: '抖音小站试玩' });
-        else if (res.tapIndex === 1) window.tt.addShortcut({});
-        else if (res.tapIndex === 2) triggerLifecycle('memoryWarning');
-        else if (res.tapIndex === 3) mountProject(state.files);
-        else if (res.tapIndex === 4) window.tt.requirePrivacyAuthorize({});
+        if (res.tapIndex === 0) { if (state.scene === 'feed') window.dy?.enterDetail?.(); else window.dy?.exitDetail?.(); }
+        else if (res.tapIndex === 1) window.tt ? window.tt.shareAppMessage({ title: '抖音小站试玩' }) : showToast({ title: '分享模拟：抖音小站' });
+        else if (res.tapIndex === 2) window.tt ? window.tt.addShortcut({}) : showToast({ title: '已模拟添加到桌面' });
+        else if (res.tapIndex === 3) triggerLifecycle('memoryWarning');
+        else if (res.tapIndex === 4) mountProject(state.files);
       },
     });
   });
@@ -549,12 +595,23 @@
     applyDprOverride();
     const isPc = state.device.platform === 'pc';
     const isLand = state.orientation === 'landscape';
+    const inFeedVisual = state.scene === 'feed' && state.feedChrome && !isPc;
     shell.classList.toggle('dy-pc', isPc);
     shell.classList.toggle('dy-landscape', isLand);
-    shell.classList.toggle('dy-feed-on', state.feedChrome && !isPc);
+    shell.classList.toggle('dy-feed-on', inFeedVisual);
     shell.classList.toggle('dy-safe-on', state.safeOverlay);
     vpad.classList.toggle('on', state.vpad);
     intercept.classList.toggle('active', state.controlMode === 'mobile' || state.controlMode === 'multitouch' || state.controlMode === 'hybrid');
+
+    sceneBadge.textContent = state.scene === 'feed' ? 'FEED' : 'DETAIL';
+    sceneBadge.classList.toggle('detail', state.scene === 'detail');
+    detailBackBtn.classList.toggle('on', state.scene === 'detail' && !isPc && !state.openplay.feed_only);
+
+    const showCta = inFeedVisual
+      && !state.openplay.feed_only
+      && !state.openplay.customDetailEntryButton
+      && state.platformBtnVisible;
+    platformCta.classList.toggle('on', showCta);
 
     const notchCls = state.device.notch === 'punch' ? 'notch-punch' : state.device.notch === 'notch' ? 'notch-notch' : state.device.notch === 'none' ? 'notch-none' : 'notch-island';
     notch.className = 'dy-notch ' + notchCls;
@@ -576,6 +633,7 @@
       try { window.dispatchEvent(new Event('resize')); } catch {}
       const info = { windowWidth: m.width, windowHeight: m.height - m.keyboardHeight };
       for (const fn of state.listeners.windowResize) { try { fn({ size: info }); } catch {} }
+      for (const fn of state.listeners.dySafeArea) { try { fn({ ...m.safeArea }); } catch {} }
     }
   }
 
@@ -728,22 +786,41 @@
   }
 
   // ---------- Unified Lifecycle Trigger ----------
+  function emitDyLifecycle(type, extra = {}) {
+    const payload = { type, scene: state.scene, sceneName: state.scene, visible: !state.isHidden, ...extra };
+    for (const fn of state.listeners.dyLifecycle) { try { fn(payload); } catch {} }
+  }
+
+  let resumeRafCheckTimer = null;
   function triggerLifecycle(type) {
     emitEvent('lifecycle', { type });
     if (type === 'hide' || type === 'feedSwipeAway') {
+      clearTimeout(resumeRafCheckTimer);
+      state.didUseRafBeforeHide = (performance.now() - state.lastUserRafTs) < 2000 && state.lastUserRafTs > 0;
       state.isHidden = true;
       exitBanner.classList.toggle('on', type === 'hide');
       for (const a of state.activeAudioEls) { try { a.pause(); } catch {} }
       for (const ia of state.activeInnerAudios) { try { ia.pause(); } catch {} }
       for (const fn of state.listeners.hide) { try { fn({ mode: type }); } catch {} }
+      emitDyLifecycle('hide', { mode: type });
       if (type === 'feedSwipeAway') {
         showToast({ title: '已模拟 Feed 上滑切走 (onHide)', duration: 1100 });
         setTimeout(() => triggerLifecycle('feedReturn'), 1600);
       }
     } else if (type === 'show' || type === 'feedReturn') {
+      const showTs = performance.now();
       state.isHidden = false;
       exitBanner.classList.remove('on');
       for (const fn of state.listeners.show) { try { fn({ scene: state.env.launchScene, mode: type }); } catch {} }
+      emitDyLifecycle('show', { mode: type });
+      if (state.didUseRafBeforeHide) {
+        clearTimeout(resumeRafCheckTimer);
+        resumeRafCheckTimer = setTimeout(() => {
+          if (!state.isHidden && state.lastUserRafTs < showTs) {
+            recordCliViolation('compat.rafStoppedAfterResume', '切回前台后 1.5s 内未重新调度 requestAnimationFrame（真机易卡死，请在 dy.onLifecycleChange show 中重启帧循环）');
+          }
+        }, 1500);
+      }
       if (type === 'feedReturn') showToast({ title: '已回到小站 (onShow)', duration: 1000 });
     } else if (type === 'audioInterrupt') {
       for (const a of state.activeAudioEls) { try { a.pause(); } catch {} }
@@ -843,7 +920,12 @@
       emitNetwork({ method, url: rawUrl, status, ms: Math.round(performance.now() - t0), source: 'local-mock', size: bytes.length });
       return { ok: true, status, bytes, text: bodyStr, mime: 'application/json', headers: { 'content-type': 'application/json', ...(mock.headers || {}) }, source: 'local-mock' };
     }
-    // 3. Policy checks
+    // 3. Policy checks (strict Xiaozhan SDK 3.0 forbids external runtime network)
+    if (state.env.sdkMode === 'xiaozhan3') {
+      recordCliViolation('h5.runtime-network', `小站 SDK 3.0 禁止运行时外部网络请求: ${rawUrl}`);
+      emitNetwork({ method, url: rawUrl, status: 0, ms: Math.round(performance.now() - t0), source: 'blocked', blockedReason: 'h5.runtime-network' });
+      return { ok: false, errMsg: 'request:fail h5.runtime-network forbidden in Douyin Xiaozhan SDK 3.0', reason: 'h5.runtime-network' };
+    }
     const pol = checkExternalPolicy(rawUrl);
     if (!pol.ok) {
       emitNetwork({ method, url: rawUrl, status: 0, ms: Math.round(performance.now() - t0), source: 'blocked', blockedReason: pol.reason });
@@ -1115,15 +1197,17 @@
       };
     }
 
-    // 10. Performance profile pacing for requestAnimationFrame
+    // 10. Performance profile pacing + dy.setPreferredFramesPerSecond + resume rAF tracking
     let rafTimerSeq = 0;
     const rafTimers = new Map();
     let perfFrameCount = 0;
     let lastPacedTs = 0;
     window.requestAnimationFrame = function (cb) {
+      state.lastUserRafTs = performance.now();
       const profile = state.env.perfProfile;
-      if (!profile || profile === 'native') return origRaf(cb);
-      let interval = profile === '60fps' ? 16.67 : 33.33;
+      const prefFps = state.preferredFps > 0 ? state.preferredFps : 0;
+      if ((!profile || profile === 'native') && !prefFps) return origRaf(cb);
+      let interval = profile === '60fps' ? 16.67 : (profile === '30fps-lowend' || profile === 'janky-thermal') ? 33.33 : (1000 / prefFps);
       if (profile === 'janky-thermal') {
         perfFrameCount++;
         if (perfFrameCount % 25 === 0) interval = 95;
@@ -1147,6 +1231,27 @@
       }
       return origCaf(id);
     };
+
+    // 10b. WebSocket guard for strict Xiaozhan SDK 3.0 (h5.socket)
+    if (typeof window.WebSocket === 'function') {
+      const OrigWs = window.WebSocket;
+      const WrappedWs = function (url, protocols) {
+        const u = String(url || '');
+        if (state.env.sdkMode === 'xiaozhan3') {
+          recordCliViolation('h5.socket', `小站 SDK 3.0 禁止 WebSocket 连接: ${u}`);
+          emitNetwork({ method: 'WS', url: u, status: 0, ms: 0, source: 'blocked', blockedReason: 'h5.socket' });
+          throw new Error('WebSocket blocked: h5.socket forbidden in Douyin Xiaozhan SDK 3.0');
+        }
+        emitNetwork({ method: 'WS', url: u, status: 101, ms: 0, source: 'network', size: 0 });
+        return protocols !== undefined ? new OrigWs(url, protocols) : new OrigWs(url);
+      };
+      WrappedWs.prototype = OrigWs.prototype;
+      WrappedWs.CONNECTING = OrigWs.CONNECTING;
+      WrappedWs.OPEN = OrigWs.OPEN;
+      WrappedWs.CLOSING = OrigWs.CLOSING;
+      WrappedWs.CLOSED = OrigWs.CLOSED;
+      window.WebSocket = WrappedWs;
+    }
 
     // 11. Non-fatal DOM warning when running pure game.js mode
     const warnDom = (api) => {
@@ -2118,7 +2223,176 @@
       },
     };
 
-    window.tt = tt;
+    window.tt = state.env.sdkMode === 'xiaozhan3' ? undefined : tt;
+
+    // ---------- Official Douyin Xiaozhan Bridge SDK 3.0 (window.dy) ----------
+    let feedLoadingTimer = null;
+    function dismissFeedLoading() {
+      clearTimeout(feedLoadingTimer);
+      feedLoading.classList.remove('on');
+    }
+
+    function switchScene(nextScene) {
+      const target = nextScene === 'detail' ? 'detail' : 'feed';
+      if (target === state.scene) return Promise.resolve(true);
+      const prev = state.scene;
+      clearAllTouches();
+      state.scene = target;
+      if (target === 'detail' && state.openplay.deviceOrientation) {
+        state.orientation = state.openplay.deviceOrientation;
+      } else if (target === 'feed' && state.openplay.feedOrientation) {
+        state.orientation = state.openplay.feedOrientation;
+      }
+      syncChrome(true);
+      const payload = { scene: target, sceneName: target, from: prev };
+      for (const fn of state.listeners.dyScene) { try { fn(payload); } catch {} }
+      emitDyLifecycle('scene', payload);
+      emitEvent('dy.scene', payload);
+      send('sceneChanged', { scene: target, orientation: state.orientation, openplay: state.openplay });
+      return Promise.resolve(true);
+    }
+
+    const dy = {
+      version: '3.0.0',
+      ready(fn) {
+        if (typeof fn === 'function') {
+          if (simReadyState === 'complete') { try { fn(); } catch {} }
+          else state.listeners.dyReady.add(fn);
+        }
+        return Promise.resolve(true);
+      },
+      deferFeedReady() {
+        if (!state.feedReady) {
+          state.feedReady = true;
+          state.feedReadyMs = Math.round(performance.now() - state.bootStartMs);
+          dismissFeedLoading();
+          emitEvent('dy.deferFeedReady', { feedReadyMs: state.feedReadyMs });
+        }
+      },
+      feedReady() { dy.deferFeedReady(); },
+      getScene: () => state.scene,
+      isInFeed: () => state.scene === 'feed',
+      enterDetail() {
+        if (state.openplay.feed_only && state.openplay.customDetailEntryButton) {
+          recordCliViolation('package.enter-detail-forbidden', 'openplay.json 开启 feed_only + customDetailEntryButton 时禁止调用 dy.enterDetail()');
+          return Promise.resolve(false);
+        }
+        return switchScene('detail');
+      },
+      exitDetail() {
+        return switchScene('feed');
+      },
+      setBtnVisibility(show) {
+        const isLandFeed = (state.scene === 'feed' && state.orientation === 'landscape') || state.openplay.feedOrientation === 'landscape';
+        if (isLandFeed) {
+          recordCliViolation('package.landscape-btn-visibility-forbidden', '横屏 Feed 态严禁调用 dy.setBtnVisibility() 隐藏平台主按钮');
+          return false;
+        }
+        state.platformBtnVisible = !!show;
+        syncChrome(false);
+        emitEvent('dy.setBtnVisibility', { visible: state.platformBtnVisible });
+        return true;
+      },
+      onSceneChange(fn) {
+        if (typeof fn !== 'function') return () => {};
+        state.listeners.dyScene.add(fn);
+        return () => state.listeners.dyScene.delete(fn);
+      },
+      offSceneChange(fn) { if (fn) state.listeners.dyScene.delete(fn); else state.listeners.dyScene.clear(); },
+      onLifecycleChange(fn) {
+        if (typeof fn !== 'function') return () => {};
+        state.listeners.dyLifecycle.add(fn);
+        return () => state.listeners.dyLifecycle.delete(fn);
+      },
+      offLifecycleChange(fn) { if (fn) state.listeners.dyLifecycle.delete(fn); else state.listeners.dyLifecycle.clear(); },
+      getSafeArea: () => ({ ...getSafeAreaMetrics().safeArea }),
+      watchSafeArea(fn) {
+        if (typeof fn !== 'function') return () => {};
+        state.listeners.dySafeArea.add(fn);
+        try { fn({ ...getSafeAreaMetrics().safeArea }); } catch {}
+        return () => state.listeners.dySafeArea.delete(fn);
+      },
+      async saveArchive(data) {
+        const text = typeof data === 'string' ? data : JSON.stringify(data ?? '');
+        const bytes = utf8Bytes(text);
+        if (bytes > ARCHIVE_MAX_BYTES) {
+          recordCliViolation('h5.archive-limit', `存档大小 ${bytes}B 超过官方 500KB (${ARCHIVE_MAX_BYTES}B) 上限`);
+          return { ok: false, code: 413, bytes, errMsg: 'saveArchive:fail exceeds 500KB limit' };
+        }
+        state.archiveText = text;
+        send('archive', { text, bytes });
+        emitEvent('dy.saveArchive', { bytes });
+        return { ok: true, code: 0, bytes };
+      },
+      async loadArchive() {
+        const exist = state.archiveText.length > 0;
+        emitEvent('dy.loadArchive', { exist, bytes: utf8Bytes(state.archiveText) });
+        return { ok: true, exist, archive: state.archiveText };
+      },
+      async deleteArchive() {
+        state.archiveText = '';
+        send('archive', { text: '', bytes: 0 });
+        emitEvent('dy.deleteArchive', {});
+        return { ok: true, code: 0 };
+      },
+      async clearArchive() { return dy.deleteArchive(); },
+      async loadFont(familyOrPath, maybePath) {
+        let family = 'DyFont';
+        let srcPath = '';
+        if (familyOrPath && typeof familyOrPath === 'object') {
+          family = String(familyOrPath.family || 'DyFont');
+          srcPath = String(familyOrPath.src || familyOrPath.url || '');
+        } else if (maybePath) {
+          family = String(familyOrPath);
+          srcPath = String(maybePath);
+        } else {
+          srcPath = String(familyOrPath || '');
+          family = (srcPath.split('/').pop() || 'DyFont').replace(/\.[^.]+$/, '');
+        }
+        if (/\.woff2(\?|#|$)/i.test(srcPath)) {
+          recordCliViolation('h5.font-woff2', `检测到 .woff2 字体 "${srcPath}"，抖音小站容器建议使用 .ttf/.otf 子集字体`);
+        }
+        if (state.scene === 'feed' && !state.feedReady) {
+          emitConsole('warn', [`[性能提示] Feed 首帧就绪前调用了 dy.loadFont("${srcPath}")，建议在 dy.deferFeedReady() 后异步加载`]);
+        }
+        const resolved = resolveAssetUrl(srcPath) || srcPath;
+        if (typeof FontFace === 'function' && resolved) {
+          const face = new FontFace(family, `url("${resolved}")`);
+          await face.load();
+          document.fonts.add(face);
+        }
+        emitEvent('dy.loadFont', { family, src: srcPath });
+        return family;
+      },
+      setPreferredFramesPerSecond(fps) {
+        const n = Math.max(15, Math.min(120, Math.round(Number(fps) || 60)));
+        state.preferredFps = n;
+        emitEvent('dy.setPreferredFramesPerSecond', { fps: n });
+      },
+      vibrateShort(opts = {}) { tt.vibrateShort(opts); },
+      vibrateLong(opts = {}) { tt.vibrateLong(opts); },
+      vibrate(opts = {}) {
+        if (opts && opts.type === 'heavy') tt.vibrateLong(opts);
+        else tt.vibrateShort(opts);
+      },
+      createInnerAudioContext: () => tt.createInnerAudioContext(),
+      getSystemInfoSync() {
+        const base = sysInfo();
+        return { ...base, SDKVersion: '3.0.0', scene: state.scene, orientation: state.orientation, openplay: { ...state.openplay } };
+      },
+      getSystemInfo(opts = {}) { const r = dy.getSystemInfoSync(); opts.success?.(r); opts.complete?.(r); return Promise.resolve(r); },
+      report(metric, data) { emitEvent(`dy.report:${metric}`, data); },
+      reportEvent(name, data) { emitEvent(`dy.report:${name}`, data); },
+    };
+
+    window.dy = dy;
+    window.__dySwitchScene = switchScene;
+    window.__dyDismissFeedLoading = dismissFeedLoading;
+    window.__dyFireReady = () => {
+      for (const fn of state.listeners.dyReady) { try { fn(); } catch {} }
+      state.listeners.dyReady.clear();
+      emitDyLifecycle('init', { scene: state.scene });
+    };
 
     window.DouyinXiaozhan = {
       version: '2.0.0',
@@ -2328,6 +2602,13 @@
       gestureConflicts: state.gestureConflicts,
       coldStartAdViolation: state.coldStartAdViolation,
       dpr: Number(state.device.dpr) || 1,
+      scene: state.scene,
+      feedReady: state.feedReady,
+      feedReadyMs: state.feedReadyMs,
+      preferredFps: state.preferredFps,
+      archiveBytes: utf8Bytes(state.archiveText),
+      dyCliViolations: state.dyCliViolations.slice(-20),
+      openplay: { ...state.openplay },
       frameHash: state.frameHash,
       isBlank: state.isBlank,
       isFrozen: state.isFrozen,
@@ -2678,6 +2959,15 @@
     state.errorCount = 0;
     state.gestureConflicts = 0;
     state.coldStartAdViolation = false;
+    state.dyCliViolations = [];
+    state.feedReady = false;
+    state.feedReadyMs = 0;
+    state.preferredFps = 0;
+    state.platformBtnVisible = true;
+    state.lastUserRafTs = 0;
+    state.didUseRafBeforeHide = false;
+    state.openplay = { feed_only: false, customDetailEntryButton: false, feedOrientation: null, deviceOrientation: null, feedEntry: '', detailEntry: '' };
+    feedLoading.classList.remove('on');
     state.frameTimes = [];
     state.allFps = [];
     state.minFps = 999;
@@ -2732,16 +3022,42 @@
     installSdk();
     syncChrome();
 
-    // Parse game.json if present for orientation / subpackages
-    if ('game.json' in state.files) {
+    // Parse openplay.json / manifest.json / game.json for official Xiaozhan config
+    const cfgFile = 'openplay.json' in state.files ? 'openplay.json' : ('manifest.json' in state.files ? 'manifest.json' : ('game.json' in state.files ? 'game.json' : ''));
+    if (cfgFile) {
       try {
-        const cfg = JSON.parse(String(state.files['game.json'] || '{}'));
+        const cfg = JSON.parse(String(state.files[cfgFile] || '{}'));
         if (Array.isArray(cfg.subpackages)) state.subpackages = cfg.subpackages;
-        if (!('index.html' in state.files) && cfg.deviceOrientation === 'landscape') {
-          state.orientation = 'landscape';
-          syncChrome();
+        state.openplay = {
+          feed_only: !!cfg.feed_only,
+          customDetailEntryButton: !!cfg.customDetailEntryButton,
+          feedOrientation: cfg.feedOrientation || cfg.deviceOrientation || null,
+          deviceOrientation: cfg.deviceOrientation || null,
+          feedEntry: cfg.feedEntry || '',
+          detailEntry: cfg.detailEntry || '',
+        };
+        if (state.openplay.feed_only) state.scene = 'feed';
+        const wantOrient = state.scene === 'feed'
+          ? (state.openplay.feedOrientation || state.orientation)
+          : (state.openplay.deviceOrientation || state.orientation);
+        if (wantOrient === 'landscape' || wantOrient === 'portrait') {
+          state.orientation = wantOrient;
         }
+        syncChrome();
+        send('sceneChanged', { scene: state.scene, orientation: state.orientation, openplay: state.openplay });
       } catch {}
+    }
+    if ('game.json' in state.files && cfgFile !== 'game.json') {
+      try {
+        const gcfg = JSON.parse(String(state.files['game.json'] || '{}'));
+        if (Array.isArray(gcfg.subpackages)) state.subpackages = gcfg.subpackages;
+      } catch {}
+    }
+
+    const usesDySdk = 'openplay.json' in state.files || Object.values(state.files).some(v => typeof v === 'string' && !v.startsWith('data:') && /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(v));
+    if (usesDySdk && state.scene === 'feed' && state.feedChrome && state.device.platform !== 'pc') {
+      feedLoading.classList.add('on');
+      setTimeout(() => { if (!state.feedReady) window.__dyDismissFeedLoading?.(); }, 2500);
     }
 
     const htmlEntry = 'index.html' in state.files
@@ -2779,10 +3095,16 @@
         const isModule = (sc.getAttribute('type') || '').toLowerCase() === 'module';
         if (isModule) hasModule = true;
         if (src) {
+          if (/douyin-interact-bridge-sdk(\.min)?\.js/i.test(src) && !resolveBundleKey(src, htmlEntry)) {
+            continue; // Satisfied by built-in local window.dy SDK 3.0 runtime
+          }
           if (src.startsWith('/')) checkAbsoluteLocalPath(src, htmlEntry);
           const key = resolveBundleKey(src, htmlEntry);
           if (key) scripts.push({ code: state.files[key], label: key, isModule });
-          else if (/^https?:/i.test(src)) emitConsole('warn', [`Blocked external script in sandbox: ${src}`]);
+          else if (/^https?:/i.test(src)) {
+            recordCliViolation('h5.runtime-network', `沙箱拦截外部脚本 CDN: ${src}`);
+            emitConsole('warn', [`Blocked external script in sandbox: ${src}`]);
+          }
         } else {
           scripts.push({ code: sc.textContent || '', label: htmlEntry, isModule });
         }
@@ -2822,7 +3144,9 @@
 
     state.bootMs = performance.now() - state.bootStartMs;
     primaryCanvas = findPrimaryCanvas();
+    window.__dyFireReady?.();
     emitStorage();
+    send('archive', { text: state.archiveText, bytes: utf8Bytes(state.archiveText) });
     send('booted', { bootMs: Math.round(state.bootMs), entry: htmlEntry || ('game.js' in state.files ? 'game.js' : '') });
   }
 
@@ -2850,7 +3174,11 @@
           state.lsStore.clear();
           for (const it of m.initialStorage.ls) state.lsStore.set(String(it.key), String(it.value ?? ''));
         }
+        if (typeof m.initialStorage.archive === 'string') {
+          state.archiveText = m.initialStorage.archive;
+        }
       }
+      state.scene = m.scene === 'detail' ? 'detail' : (m.feedChrome === false ? 'detail' : 'feed');
       syncChrome();
       await mountProject(m.files || {});
       return;
@@ -2864,14 +3192,29 @@
       if (typeof m.pinchLock === 'boolean') state.pinchLock = m.pinchLock;
       if (typeof m.pinMode === 'boolean') state.pinMode = m.pinMode;
       syncChrome();
-    } else if (m.cmd === 'setFeedChrome') { state.feedChrome = !!m.enabled; syncChrome(true); }
-    else if (m.cmd === 'setSafeOverlay') { state.safeOverlay = !!m.enabled; syncChrome(); }
+    } else if (m.cmd === 'setFeedChrome') {
+      state.feedChrome = !!m.enabled;
+      if (!state.feedChrome) state.scene = 'detail';
+      else if (!state.openplay.feed_only) state.scene = 'feed';
+      syncChrome(true);
+    } else if (m.cmd === 'setScene') {
+      if (m.scene === 'detail') window.dy?.enterDetail?.();
+      else window.dy?.exitDetail?.();
+    } else if (m.cmd === 'archiveOp') {
+      if (m.op === 'clear') state.archiveText = '';
+      else if (m.op === 'set') state.archiveText = String(m.text ?? '').slice(0, ARCHIVE_MAX_BYTES);
+      send('archive', { text: state.archiveText, bytes: utf8Bytes(state.archiveText) });
+    } else if (m.cmd === 'setSafeOverlay') { state.safeOverlay = !!m.enabled; syncChrome(); }
     else if (m.cmd === 'setVpad') { state.vpad = !!m.enabled; if (!state.vpad) { heldVKeys.clear(); syncVpadStickFromKeys(); } syncChrome(); }
     else if (m.cmd === 'setRecording') { state.recording = !!m.enabled; }
     else if (m.cmd === 'clearPinned') { clearAllTouches(); }
     else if (m.cmd === 'setEnv') {
       const prevNet = state.env.network;
+      const prevSdk = state.env.sdkMode;
       state.env = { ...state.env, ...(m.env || {}) };
+      if (prevSdk !== state.env.sdkMode) {
+        installSdk();
+      }
       if (prevNet !== state.env.network) {
         const payload = { isConnected: state.env.network !== 'none', networkType: state.env.network };
         for (const fn of state.listeners.networkStatus) { try { fn(payload); } catch {} }

@@ -63,6 +63,20 @@ assert.ok(
   && dySandboxJs.includes('perfProfile') && dySandboxJs.includes('paintDomToContext'),
   'dy-sandbox covers Shadow-DOM chrome isolation, click synthesis, ESM/CJS/XHR/Audio/Worker/localStorage shims, full local tt.* SDK, gesture/autoplay/perf fidelity & composite capture'
 );
+assert.ok(
+  dySandboxJs.includes('window.dy = dy') && dySandboxJs.includes('deferFeedReady')
+  && dySandboxJs.includes('enterDetail') && dySandboxJs.includes('exitDetail')
+  && dySandboxJs.includes('getScene') && dySandboxJs.includes('isInFeed')
+  && dySandboxJs.includes('setBtnVisibility') && dySandboxJs.includes('onLifecycleChange')
+  && dySandboxJs.includes('watchSafeArea') && dySandboxJs.includes('saveArchive')
+  && dySandboxJs.includes('loadArchive') && dySandboxJs.includes('loadFont')
+  && dySandboxJs.includes('setPreferredFramesPerSecond') && dySandboxJs.includes('512000')
+  && dySandboxJs.includes('openplay.json') && dySandboxJs.includes("state.env.sdkMode === 'xiaozhan3' ? undefined : tt")
+  && dySandboxJs.includes('package.landscape-btn-visibility-forbidden')
+  && dySandboxJs.includes('h5.runtime-network') && dySandboxJs.includes('h5.socket')
+  && dySandboxJs.includes('compat.rafStoppedAfterResume'),
+  'dy-sandbox implements official Douyin Xiaozhan SDK 3.0 (window.dy), openplay.json dual-scene, 500KB archive, tt isolation & CLI rule guards'
+);
 const dyToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'douyin.js'), 'utf8');
 assert.ok(dyToolSrc.includes("'sandbox', 'allow-scripts allow-forms'") && !dyToolSrc.includes('allow-same-origin'), 'douyin iframe is sandboxed without allow-same-origin');
 assert.ok(dyToolSrc.includes("frame.allow = 'camera; microphone'") && dyToolSrc.includes('__DOUYIN_SIM__') && dyToolSrc.includes('window.WebIDEToolModules') && dyToolSrc.includes('pendingRpc.get(p.reqId)'), 'douyin registers on WebIDEToolModules, unwraps rpcReply payload, supports camera permission and __DOUYIN_SIM__ Agent API');
@@ -73,6 +87,14 @@ assert.ok(
   && dyToolSrc.includes("id: 'gesture'") && dyToolSrc.includes("id: 'extlinks'") && dyToolSrc.includes("id: 'aigc'") && dyToolSrc.includes("id: 'runtime'")
   && !/\/proxy\/|\/session/.test(dyToolSrc),
   'douyin exposes env/lifecycle/sensor/network APIs, 12-point compliance audit, browser-local persistence, and zero server upload/proxy calls'
+);
+assert.ok(
+  dyToolSrc.includes('xiaozhanSdk3') && dyToolSrc.includes('runCliCheck')
+  && dyToolSrc.includes('enterDetail') && dyToolSrc.includes('exitDetail')
+  && dyToolSrc.includes('setSdkMode') && dyToolSrc.includes('getArchive')
+  && dyToolSrc.includes('h5.legacy-sdk') && dyToolSrc.includes('h5.lifecycle-dispose')
+  && dyToolSrc.includes('50 * 1024 * 1024'),
+  'douyin includes SDK 3.0 dual-scene template, CLI check rules, scene/archive Agent APIs & 50 MiB official ZIP check'
 );
 const devicesSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'devices.js'), 'utf8');
 for (const brand of ['Apple', 'Google', 'Samsung', 'Xiaomi', 'OPPO', 'vivo', 'OnePlus']) {

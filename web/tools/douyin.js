@@ -38,6 +38,7 @@
     feedGestureGuard: true,
     strictWebgl: false,
     perfProfile: 'native', // native | 60fps | 30fps-lowend | janky-thermal
+    sdkMode: 'hybrid', // hybrid | xiaozhan3 | minigame-tt
     loggedIn: true,
     launchScene: 'xiaozhan_feed',
     mockUser: { nickName: '抖音测试玩家', avatarUrl: '' },
@@ -61,15 +62,16 @@
   function loadLocalPersist() {
     try {
       const raw = window.localStorage.getItem(PERSIST_KEY);
-      if (!raw) return { env: {}, tt: [], ls: [] };
+      if (!raw) return { env: {}, tt: [], ls: [], archive: '' };
       const parsed = JSON.parse(raw);
       return {
         env: parsed.env && typeof parsed.env === 'object' ? parsed.env : {},
         tt: Array.isArray(parsed.tt) ? parsed.tt : [],
         ls: Array.isArray(parsed.ls) ? parsed.ls : [],
+        archive: typeof parsed.archive === 'string' ? parsed.archive : '',
       };
     } catch {
-      return { env: {}, tt: [], ls: [] };
+      return { env: {}, tt: [], ls: [], archive: '' };
     }
   }
 
@@ -227,9 +229,27 @@
     return html;
   }
 
-  // ---------- 4 Built-in Douyin Xiaozhan Game Templates ----------
+  // ---------- 5 Built-in Douyin Xiaozhan Game Templates ----------
   function createTemplates() {
     return {
+      xiaozhanSdk3: {
+        nameZh: '小站 SDK 3.0 双场景 (外竖里横 · window.dy)',
+        nameEn: 'Xiaozhan SDK 3.0 Dual-Scene (window.dy)',
+        files: {
+          'openplay.json': JSON.stringify({
+            schema: 'douyin-interact-bridge',
+            name: '星轨弹球 (SDK 3.0)',
+            feed_only: false,
+            feedOrientation: 'portrait',
+            deviceOrientation: 'landscape',
+            customDetailEntryButton: false,
+          }, null, 2),
+          'index.html': `<!doctype html>\n<html lang="zh-CN">\n<head>\n  <meta charset="utf-8">\n  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">\n  <link rel="stylesheet" href="style.css">\n</head>\n<body>\n  <canvas id="c"></canvas>\n  <script src="douyin-interact-bridge-sdk.js"></script>\n  <script src="app.js"></script>\n</body>\n</html>\n`,
+          'style.css': `html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080914;touch-action:none}\n#c{display:block;width:100%;height:100%}\n`,
+          'app.js': `(() => {\n  const cv = document.getElementById('c');\n  const ctx = cv.getContext('2d');\n  let W = 393, H = 852, safe = { left: 0, top: 96, right: 325, bottom: 704, width: 325, height: 608 };\n  let scene = 'feed', score = 0, best = 0, visible = true, frameId = null, lastTs = 0;\n  const orb = { x: 180, y: 320, vx: 170, vy: 140, r: 16 };\n\n  function resize() {\n    const dpr = Math.min(3, window.devicePixelRatio || 1);\n    W = window.innerWidth; H = window.innerHeight;\n    cv.width = Math.max(1, Math.round(W * dpr));\n    cv.height = Math.max(1, Math.round(H * dpr));\n    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);\n  }\n  window.addEventListener('resize', resize);\n  resize();\n\n  async function loadBest() {\n    const res = await window.dy?.loadArchive?.();\n    if (res?.ok && res.exist) {\n      try { best = Number(JSON.parse(res.archive).best) || 0; } catch {}\n    }\n  }\n\n  async function saveBest() {\n    if (score > best) {\n      best = score;\n      await window.dy?.saveArchive?.(JSON.stringify({ best, scene, updatedAt: Date.now() }));\n    }\n  }\n\n  function draw(ts) {\n    if (!visible) { frameId = null; return; }\n    const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016;\n    lastTs = ts;\n\n    const bx1 = safe.left + orb.r, bx2 = Math.max(bx1 + 20, safe.right - orb.r);\n    const by1 = safe.top + orb.r + 36, by2 = Math.max(by1 + 20, safe.bottom - orb.r - 28);\n    orb.x += orb.vx * dt; orb.y += orb.vy * dt;\n    if (orb.x < bx1) { orb.x = bx1; orb.vx = Math.abs(orb.vx); }\n    if (orb.x > bx2) { orb.x = bx2; orb.vx = -Math.abs(orb.vx); }\n    if (orb.y < by1) { orb.y = by1; orb.vy = Math.abs(orb.vy); }\n    if (orb.y > by2) { orb.y = by2; orb.vy = -Math.abs(orb.vy); }\n\n    ctx.fillStyle = scene === 'detail' ? '#07111a' : '#0b0816';\n    ctx.fillRect(0, 0, W, H);\n    ctx.strokeStyle = 'rgba(37,244,238,0.22)';\n    ctx.lineWidth = 1;\n    ctx.strokeRect(safe.left + 8, safe.top + 8, Math.max(20, safe.width - 16), Math.max(20, safe.height - 16));\n\n    ctx.fillStyle = scene === 'detail' ? '#25f4ee' : '#fe2c55';\n    ctx.beginPath(); ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2); ctx.fill();\n\n    ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 16px system-ui';\n    ctx.fillText((scene === 'detail' ? 'DETAIL 横屏畅玩' : 'FEED 竖屏预览') + ' · 得分 ' + score, safe.left + 18, safe.top + 28);\n    ctx.fillStyle = '#94a3b8'; ctx.font = '12px system-ui';\n    ctx.fillText('云存档最高分: ' + best + ' · 点击弹球加分', safe.left + 18, safe.top + 48);\n    ctx.fillStyle = 'rgba(226,232,240,0.58)'; ctx.font = '10px system-ui';\n    ctx.fillText('健康游戏忠告：抵制不良游戏，拒绝盗版游戏，适度游戏益脑。', safe.left + 18, safe.bottom - 14);\n\n    window.DouyinXiaozhan?.reportState({ scene, score, best });\n    frameId = requestAnimationFrame(draw);\n  }\n\n  function ensureLoop() {\n    if (visible && frameId === null) { lastTs = 0; frameId = requestAnimationFrame(draw); }\n  }\n\n  cv.addEventListener('pointerdown', (e) => {\n    if (Math.hypot(e.clientX - orb.x, e.clientY - orb.y) <= orb.r + 36) {\n      score += 10;\n      orb.vx *= -1.04; orb.vy *= 1.02;\n      window.dy?.vibrateShort?.({ type: 'light' });\n      saveBest();\n    }\n  });\n\n  window.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });\n\n  window.dy?.ready?.(() => {\n    window.dy.setPreferredFramesPerSecond?.(60);\n    window.dy.watchSafeArea?.((s) => { safe = s; });\n    window.dy.onLifecycleChange?.((ev) => {\n      if (ev.type === 'hide') { visible = false; saveBest(); }\n      else if (ev.type === 'show') { visible = true; ensureLoop(); }\n      else if (ev.type === 'scene') { scene = ev.sceneName || ev.scene; resize(); ensureLoop(); }\n    });\n    loadBest();\n    ensureLoop();\n    window.dy.deferFeedReady?.();\n  });\n})();\n`,
+        },
+      },
+
       neonDodge: {
         nameZh: '霓虹星际闪避 (PC + 多点触控)',
         nameEn: 'Neon Dodge (PC + Multi-Touch)',
@@ -356,6 +376,8 @@
 
     let env = { ...DEFAULT_ENV, ...persisted.env };
     let persistEnabled = true;
+    let scene = feedChrome ? 'feed' : 'detail';
+    let archiveText = persisted.archive || '';
     let storageItems = persisted.tt || [];
     let localStorageItems = persisted.ls || [];
     let networkLogs = [];
@@ -367,6 +389,7 @@
       fps: 0, avgFps: 0, minFps: 0, frameMs: 0, p95FrameMs: 0, jankFrames: 0,
       bootMs: 0, inputLatencyMs: 0, touchCount: 0, maxMultiTouch: 0, errorCount: 0,
       gestureConflicts: 0, coldStartAdViolation: false, dpr: device.dpr || 1,
+      scene, feedReady: false, feedReadyMs: 0, preferredFps: 0, archiveBytes: 0, dyCliViolations: [],
       canvasSize: '0×0', isBlank: false, isFrozen: false, frameHash: '', gameState: {},
     };
     let lastSnapshot = null;
@@ -376,7 +399,7 @@
 
     const persistNow = () => {
       if (!persistEnabled) return;
-      saveLocalPersist({ env, tt: storageItems, ls: localStorageItems });
+      saveLocalPersist({ env, tt: storageItems, ls: localStorageItems, archive: archiveText });
     };
 
     const scheduleComplianceAudit = (delayMs = 800) => {
@@ -439,6 +462,57 @@
       return sum;
     }
 
+    // ---------- Official douyin-interact-bridge-cli check Rules ----------
+    function runCliCheck() {
+      const codeEntries = Object.entries(files).filter(([k]) => TEXT_EXT_RE.test(k));
+      const strippedAll = codeEntries.map(([, v]) => stripCodeComments(v)).join('\n');
+      const htmlAll = codeEntries.filter(([k]) => k.toLowerCase().endsWith('.html')).map(([, v]) => String(v || '')).join('\n');
+      const zipBytes = buildZipBlob(files).size;
+      const archBytes = new TextEncoder().encode(String(archiveText || '')).length;
+      const hasOpenplay = 'openplay.json' in files;
+      let openplayCfg = {};
+      if (hasOpenplay) {
+        try { openplayCfg = JSON.parse(String(files['openplay.json'] || '{}')); } catch {}
+      }
+      const isSdk3Project = env.sdkMode === 'xiaozhan3' || hasOpenplay || /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(strippedAll);
+      const rtViols = Array.isArray(latestMetrics.dyCliViolations) ? latestMetrics.dyCliViolations : [];
+
+      const rules = [];
+      const pushRule = (id, severity, ok, detail) => rules.push({ id, severity, ok, detail });
+
+      pushRule('package.size-limit', 'error', zipBytes <= 50 * 1024 * 1024, `${(zipBytes / 1024).toFixed(1)} KB / 50 MiB`);
+      pushRule('h5.runtime-network', 'error',
+        !rtViols.some(v => v.code === 'h5.runtime-network')
+        && !/\b(?:fetch|XMLHttpRequest)\s*\(\s*['"]https?:|<(?:script|link)[^>]+(?:src|href)\s*=\s*['"]https?:/i.test(strippedAll),
+        rtViols.some(v => v.code === 'h5.runtime-network') ? 'runtime blocked' : 'self-contained check');
+      pushRule('h5.socket', 'error',
+        !rtViols.some(v => v.code === 'h5.socket') && !/\bnew\s+WebSocket\s*\(/.test(strippedAll),
+        'no WebSocket');
+      pushRule('h5.legacy-sdk', isSdk3Project ? 'error' : 'warn',
+        !(isSdk3Project && (/\btt\.\w+/.test(strippedAll) || /openplay\.sdk|openplay-sdk/i.test(strippedAll))),
+        isSdk3Project ? 'no tt.*/openplay SDK' : 'n/a');
+      pushRule('package.landscape-btn-visibility-forbidden', 'error',
+        !rtViols.some(v => v.code === 'package.landscape-btn-visibility-forbidden')
+        && !(openplayCfg.feedOrientation === 'landscape' && /\bdy\.setBtnVisibility\s*\(/.test(strippedAll)),
+        'landscape CTA locked');
+      pushRule('h5.archive-limit', 'error',
+        archBytes <= 512000 && !rtViols.some(v => v.code === 'h5.archive-limit'),
+        `${(archBytes / 1024).toFixed(1)} KB / 500 KB`);
+      pushRule('h5.font-woff2', 'warn',
+        !Object.keys(files).some(k => /\.woff2$/i.test(k)) && !rtViols.some(v => v.code === 'h5.font-woff2'),
+        'prefer .ttf/.otf');
+      pushRule('h5.lifecycle-dispose', 'warn',
+        !/(?:hide|pagehide)[\s\S]{0,160}renderer\.dispose\s*\(/i.test(strippedAll),
+        'no dispose on hide');
+      pushRule('h5.forbidden-ui', 'warn',
+        !(isSdk3Project && (/<input[^>]+type\s*=\s*['"]?text|<textarea\b|\b(?:prompt|alert|confirm)\s*\(/i.test(htmlAll + '\n' + strippedAll))),
+        'canvas-only UI in SDK 3.0');
+
+      const errors = rules.filter(r => r.severity === 'error' && !r.ok).length;
+      const warnings = rules.filter(r => r.severity === 'warn' && !r.ok).length;
+      return { ok: errors === 0, errors, warnings, rules, runtimeViolations: rtViols };
+    }
+
     function computeComplianceReport() {
       const codeEntries = Object.entries(files).filter(([k]) => TEXT_EXT_RE.test(k));
       const strippedAll = codeEntries.map(([, v]) => stripCodeComments(v)).join('\n');
@@ -446,6 +520,7 @@
       const htmlAll = codeEntries.filter(([k]) => k.toLowerCase().endsWith('.html')).map(([, v]) => String(v || '')).join('\n');
       const rawBytes = computeRawBundleBytes();
       const zipBytes = buildZipBlob(files).size;
+      const cliCheck = runCliCheck();
 
       const hasHealthNotice = /健康游戏忠告|抵制不良游戏/.test(rawAll);
       const hasCashSymbol = /[￥¥]|\bCNY\b|\bRMB\b/.test(strippedAll);
@@ -466,7 +541,7 @@
       const gConflicts = Number(latestMetrics.gestureConflicts) || 0;
 
       const checks = [
-        { id: 'bundle', label: zh ? 'ZIP 包体 (≤ 4 MB)' : 'ZIP ≤ 4 MB', ok: zipBytes <= 4 * 1024 * 1024, pts: 10, detail: `ZIP ${(zipBytes / 1024).toFixed(1)}KB / Raw ${(rawBytes / 1024).toFixed(1)}KB` },
+        { id: 'bundle', label: zh ? 'ZIP 包体 (官方≤50MiB, 建议≤4MB)' : 'ZIP ≤ 50 MiB (fast ≤ 4MB)', ok: zipBytes <= 4 * 1024 * 1024, warn: zipBytes > 4 * 1024 * 1024 && zipBytes <= 50 * 1024 * 1024, pts: 10, detail: `ZIP ${(zipBytes / 1024).toFixed(1)}KB / Raw ${(rawBytes / 1024).toFixed(1)}KB` },
         { id: 'errors', label: zh ? '运行时零 JS 报错' : 'Zero JS errors', ok: errors === 0, pts: 15, detail: `${errors} errors` },
         { id: 'fps', label: zh ? '帧率稳定 (≥ 50 FPS)' : 'FPS ≥ 50', ok: fps >= 50, warn: fps >= 30 && fps < 50, pts: 12, detail: `${fps} FPS` },
         { id: 'alive', label: zh ? '画面非白屏/非卡死' : 'Not blank / frozen', ok: !latestMetrics.isBlank && !latestMetrics.isFrozen, pts: 10, detail: latestMetrics.isBlank ? 'blank' : latestMetrics.isFrozen ? 'frozen' : 'live' },
@@ -484,7 +559,7 @@
         if (c.ok) score += c.pts;
         else if (c.warn) score += Math.round(c.pts * 0.5);
       }
-      return { score, bytes: zipBytes, rawBytes, zipBytes, checks, collisions: lastCollisions, metrics: latestMetrics };
+      return { score, bytes: zipBytes, rawBytes, zipBytes, checks, cliCheck, collisions: lastCollisions, metrics: latestMetrics };
     }
 
     // ---------- Toolbar ----------
@@ -520,6 +595,7 @@
     }
 
     const orientBtn = el('button', 'tb-btn sec sm', orientation === 'landscape' ? (zh ? '⇄ 横屏' : '⇄ Land') : (zh ? '⇅ 竖屏' : '⇅ Port'));
+    const sceneBtn = el('button', 'tb-btn sec sm' + (scene === 'detail' ? ' on' : ''), scene === 'feed' ? (zh ? '🎬 Feed态' : '🎬 Feed') : (zh ? '🖥 详情页' : '🖥 Detail'));
     const feedBtn = el('button', 'tb-btn sec sm' + (feedChrome ? ' on' : ''), '🎵 Feed');
     const safeBtn = el('button', 'tb-btn sec sm' + (safeOverlay ? ' on' : ''), zh ? '📐 安全区' : '📐 Safe');
     const vpadBtn = el('button', 'tb-btn sec sm' + (vpad ? ' on' : ''), zh ? '🎮 摇杆' : '🎮 Pad');
@@ -529,13 +605,13 @@
     const wsBtn = el('button', 'tb-btn sec sm', zh ? '📂 工作区' : '📂 WS');
     const zipBtn = el('button', 'tb-btn sec sm', zh ? '📦 目录/ZIP' : '📦 ZIP');
     const expBtn = el('button', 'tb-btn sec sm', zh ? '💾 导出' : '💾 Export');
-    [orientBtn, feedBtn, safeBtn, vpadBtn, camBtn, pasteBtn, runBtn, wsBtn, zipBtn, expBtn].forEach(b => { b.type = 'button'; });
+    [orientBtn, sceneBtn, feedBtn, safeBtn, vpadBtn, camBtn, pasteBtn, runBtn, wsBtn, zipBtn, expBtn].forEach(b => { b.type = 'button'; });
     runBtn.dataset.agentId = 'dy-run-btn';
 
     const dirInp = el('input'); dirInp.type = 'file'; dirInp.webkitdirectory = true; dirInp.multiple = true; dirInp.hidden = true;
     const zipInp = el('input'); zipInp.type = 'file'; zipInp.accept = '.zip'; zipInp.hidden = true;
 
-    bar.append(tplSel, devSel, modeSel, zoomSel, orientBtn, feedBtn, safeBtn, vpadBtn, camBtn, pasteBtn, el('span', 'sp'), runBtn, wsBtn, zipBtn, expBtn, dirInp, zipInp);
+    bar.append(tplSel, devSel, modeSel, zoomSel, orientBtn, sceneBtn, feedBtn, safeBtn, vpadBtn, camBtn, pasteBtn, el('span', 'sp'), runBtn, wsBtn, zipBtn, expBtn, dirInp, zipInp);
 
     // ---------- Split Layout ----------
     const shell = el('div', 'mp-shell');
@@ -734,8 +810,10 @@
       'Live state JSON is mirrored in `<script type="application/json" id="dy-agent-state">`.',
       '',
       'Methods:',
-      '- `getState()` / `getMetrics()` / `getComplianceReport()` / `captureFrame()`',
+      '- `getState()` / `getMetrics()` / `getComplianceReport()` / `runCliCheck()` / `captureFrame()`',
       '- `getDevices()` / `sweepResolutions(deviceIds?)`',
+      '- Official SDK 3.0: `enterDetail()` / `exitDetail()` / `getScene()` / `setSdkMode("hybrid"|"xiaozhan3"|"minigame-tt")`',
+      '- Cloud Archive (500KB local): `getArchive()` / `setArchive(text)` / `clearArchive()`',
       '- `setEnv(patch)` / `getEnv()` / `triggerLifecycle(type)`',
       '- `setSensor({ ax, ay, az, alpha, beta, gamma })` / `shake()` / `toggleKeyboard(open?)`',
       '- `getNetworkLogs()` / `clearNetworkLogs()` / `setMockRules(rulesArray)`',
@@ -800,7 +878,22 @@
           tbody.append(tr);
         }
         tbl.append(tbody);
-        dtBody.append(head, kpis, tbl);
+        const cliHdr = el('div', 'tb-row');
+        cliHdr.append(
+          el('span', 'tb-lbl', 'douyin-interact-bridge-cli check'),
+          el('span', 'tb-badge ' + (rep.cliCheck.ok ? 'ok' : 'err'), rep.cliCheck.ok ? `PASS (${rep.cliCheck.warnings} warn)` : `${rep.cliCheck.errors} err / ${rep.cliCheck.warnings} warn`),
+        );
+        const cliTbl = el('table', 'tb-table');
+        const cliBody = el('tbody');
+        for (const r of rep.cliCheck.rules) {
+          const tr = el('tr');
+          const b = el('span', 'tb-badge ' + (r.ok ? 'ok' : r.severity === 'error' ? 'err' : 'warn'), r.ok ? 'PASS' : r.severity.toUpperCase());
+          const tdB = el('td'); tdB.append(b);
+          tr.append(tdB, el('td', 'tb-mono', r.id), el('td', 'tb-mono', r.detail));
+          cliBody.append(tr);
+        }
+        cliTbl.append(cliBody);
+        dtBody.append(head, kpis, tbl, cliHdr, cliTbl);
         if (rep.collisions.length > 0) {
           dtBody.append(el('pre', 'tb-pre and-pre', rep.collisions.map(c => `[${c.source || 'dom'}] ${c.zone}: ${c.label} (${c.overlapPx}px²)`).join('\n')));
         }
@@ -860,7 +953,12 @@
           const o = el('option', '', lbl); o.value = id; if (env.launchScene === id) o.selected = true; sceneSel.append(o);
         }
         sceneSel.onchange = () => applyEnvUpdate({ launchScene: sceneSel.value });
-        selRow.append(perfSel, sceneSel);
+        const sdkSel = el('select', 'tb-sel mp-sel');
+        for (const [id, lbl] of [['hybrid', 'SDK: 混合兼容 (dy + tt)'], ['xiaozhan3', 'SDK: 纯小站 3.0 (隔离 tt)'], ['minigame-tt', 'SDK: 传统小游戏 (tt)']]) {
+          const o = el('option', '', lbl); o.value = id; if (env.sdkMode === id) o.selected = true; sdkSel.append(o);
+        }
+        sdkSel.onchange = () => applyEnvUpdate({ sdkMode: sdkSel.value });
+        selRow.append(sdkSel, perfSel, sceneSel);
         fidBox.append(chkRow, selRow);
 
         const senBox = el('div', 'dy-env-box');
@@ -1039,6 +1137,21 @@
           dtBody.append(h, tbl);
         };
         dtBody.append(note, row);
+        const archBox = el('div', 'dy-env-box');
+        const archBytes = new TextEncoder().encode(archiveText || '').length;
+        archBox.append(el('span', 'tb-lbl', `dy.saveArchive / dy.loadArchive (${(archBytes / 1024).toFixed(1)} KB / 500 KB)`));
+        const archTa = el('textarea', 'tb-ta tb-mono');
+        archTa.style.minHeight = '64px';
+        archTa.value = archiveText;
+        const archBtns = el('div', 'dy-pill-row');
+        const archSave = el('button', 'tb-btn sm', zh ? '保存存档' : 'Save Archive');
+        const archClr = el('button', 'tb-btn danger sm', zh ? '清空存档' : 'Clear');
+        [archSave, archClr].forEach(b => { b.type = 'button'; });
+        archSave.onclick = () => { sendToSandbox('archiveOp', { op: 'set', text: archTa.value }); };
+        archClr.onclick = () => { archTa.value = ''; sendToSandbox('archiveOp', { op: 'clear' }); };
+        archBtns.append(archSave, archClr);
+        archBox.append(archTa, archBtns);
+        dtBody.append(archBox);
         mkTbl('tt.* Storage', storageItems, 'tt');
         mkTbl('window.localStorage Proxy', localStorageItems, 'localStorage');
       }
@@ -1156,6 +1269,14 @@
       sendToSandbox('setOrientation', { orientation });
       scheduleComplianceAudit(450);
     };
+    const syncSceneBtn = () => {
+      sceneBtn.textContent = scene === 'feed' ? (zh ? '🎬 Feed态' : '🎬 Feed') : (zh ? '🖥 详情页' : '🖥 Detail');
+      sceneBtn.classList.toggle('on', scene === 'detail');
+    };
+    sceneBtn.onclick = () => {
+      const next = scene === 'feed' ? 'detail' : 'feed';
+      sendToSandbox('setScene', { scene: next });
+    };
     feedBtn.onclick = () => { feedChrome = !feedChrome; feedBtn.classList.toggle('on', feedChrome); sendToSandbox('setFeedChrome', { enabled: feedChrome }); syncAgentStateDom(); scheduleComplianceAudit(450); };
     safeBtn.onclick = () => { safeOverlay = !safeOverlay; safeBtn.classList.toggle('on', safeOverlay); sendToSandbox('setSafeOverlay', { enabled: safeOverlay }); syncAgentStateDom(); };
     vpadBtn.onclick = () => { vpad = !vpad; vpadBtn.classList.toggle('on', vpad); sendToSandbox('setVpad', { enabled: vpad }); syncAgentStateDom(); };
@@ -1219,8 +1340,8 @@
           frameReady = true;
           sendToSandbox('boot', {
             files, device, orientation, controlMode, feedChrome, safeOverlay, vpad, pinchLock, pinMode,
-            env,
-            initialStorage: { tt: storageItems, ls: localStorageItems },
+            scene, env,
+            initialStorage: { tt: storageItems, ls: localStorageItems, archive: archiveText },
           });
           return;
         }
@@ -1242,6 +1363,20 @@
           localStorageItems = m.payload?.localStorage || [];
           persistNow();
           if (devTab === 'storage') renderDevBody();
+        } else if (m.type === 'archive') {
+          archiveText = typeof m.payload?.text === 'string' ? m.payload.text : '';
+          persistNow();
+          if (devTab === 'storage') renderDevBody();
+        } else if (m.type === 'sceneChanged') {
+          scene = m.payload?.scene === 'detail' ? 'detail' : 'feed';
+          syncSceneBtn();
+          if (m.payload?.orientation && m.payload.orientation !== orientation) {
+            orientation = m.payload.orientation === 'landscape' ? 'landscape' : 'portrait';
+            orientBtn.textContent = orientation === 'landscape' ? (zh ? '⇄ 横屏' : '⇄ Land') : (zh ? '⇅ 竖屏' : '⇅ Port');
+            applyFrameSize();
+          }
+          syncAgentStateDom();
+          scheduleComplianceAudit(450);
         } else if (m.type === 'booted') {
           scheduleComplianceAudit(900);
         } else if (m.type === 'metrics') {
@@ -1280,8 +1415,9 @@
     const agentApi = {
       help: () => agentDocText(),
       getSchema: () => ({
-        version: '2.0.0',
+        version: '3.0.0',
         localOnly: true,
+        sdkModes: ['hybrid', 'xiaozhan3', 'minigame-tt'],
         modes: CONTROL_MODES.map(m => m[0]),
         devices: DEVICES.map(d => d.id),
         templates: Object.keys(templates),
@@ -1289,9 +1425,22 @@
         lifecycles: ['hide', 'show', 'feedSwipeAway', 'feedReturn', 'audioInterrupt', 'memoryWarning', 'webglLost', 'shake'],
       }),
       getState: () => ({
-        controlMode, orientation, device: device.id, feedChrome, safeOverlay, vpad, env,
+        controlMode, orientation, scene, device: device.id, feedChrome, safeOverlay, vpad, env,
         activeFile, fileCount: Object.keys(files).length, metrics: latestMetrics,
       }),
+      getScene: () => scene,
+      enterDetail: () => { sendToSandbox('setScene', { scene: 'detail' }); return true; },
+      exitDetail: () => { sendToSandbox('setScene', { scene: 'feed' }); return true; },
+      setSdkMode: (mode) => {
+        if (!['hybrid', 'xiaozhan3', 'minigame-tt'].includes(mode)) return false;
+        applyEnvUpdate({ sdkMode: mode });
+        if (devTab === 'env') renderDevBody();
+        return true;
+      },
+      getArchive: () => archiveText,
+      setArchive: (text) => { sendToSandbox('archiveOp', { op: 'set', text: String(text ?? '') }); return true; },
+      clearArchive: () => { sendToSandbox('archiveOp', { op: 'clear' }); return true; },
+      runCliCheck: () => runCliCheck(),
       getEnv: () => ({ ...env }),
       setEnv: (patch) => { applyEnvUpdate(patch); syncKpiStrip(); return { ...env }; },
       triggerLifecycle: (type) => { sendToSandbox('triggerLifecycle', { lifecycleType: type }); return true; },
