@@ -173,6 +173,32 @@
     return out;
   }
 
+  const SHARED_ENCODER = new TextEncoder();
+
+  function rawByteLen(val) {
+    const s = String(val ?? '');
+    if (s.startsWith('data:') && s.includes(';base64,')) {
+      const b64 = s.slice(s.indexOf(';base64,') + 8);
+      const len = b64.length;
+      if (!len) return 0;
+      let pad = 0;
+      if (b64.charCodeAt(len - 1) === 61) pad++;
+      if (len > 1 && b64.charCodeAt(len - 2) === 61) pad++;
+      return Math.max(0, Math.floor((len * 3) / 4) - pad);
+    }
+    return SHARED_ENCODER.encode(s).length;
+  }
+
+  // Exact O(fileCount) STORE ZIP size calculation — zero atob(), zero Uint8Array, zero crc32()
+  function estimateZipBytes(filesMap) {
+    let total = 22; // EOCD
+    for (const [name, content] of Object.entries(filesMap)) {
+      const nameBytes = SHARED_ENCODER.encode(name).length;
+      total += 30 + nameBytes + 46 + nameBytes + rawByteLen(content);
+    }
+    return total;
+  }
+
   function buildZipBlob(files) {
     const enc = new TextEncoder();
     const locals = [];
@@ -396,10 +422,49 @@
     let lastCollisions = [];
     let lastScriptLog = null;
     let auditTimer = null;
+    let persistTimer = null;
+    let devRenderTimer = null;
+    let devRenderNeedTabs = false;
+    let devRenderNeedBody = false;
+    let editDirtyTimer = null;
+    let filesVersion = 0;
+    let staticAuditCache = null;
+    let qaDom = null;
+
+    const markFilesDirty = () => {
+      filesVersion++;
+      staticAuditCache = null;
+    };
+
+    const flushPersist = () => {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+      if (!persistEnabled) return;
+      saveLocalPersist({ env, tt: storageItems, ls: localStorageItems, archive: archiveText });
+    };
 
     const persistNow = () => {
       if (!persistEnabled) return;
-      saveLocalPersist({ env, tt: storageItems, ls: localStorageItems, archive: archiveText });
+      clearTimeout(persistTimer);
+      persistTimer = setTimeout(() => {
+        persistTimer = null;
+        saveLocalPersist({ env, tt: storageItems, ls: localStorageItems, archive: archiveText });
+      }, 300);
+    };
+
+    const scheduleDevRender = ({ tabs = false, body = false } = {}) => {
+      if (tabs) devRenderNeedTabs = true;
+      if (body) devRenderNeedBody = true;
+      if (devRenderTimer) return;
+      devRenderTimer = setTimeout(() => {
+        devRenderTimer = null;
+        const doTabs = devRenderNeedTabs;
+        const doBody = devRenderNeedBody;
+        devRenderNeedTabs = false;
+        devRenderNeedBody = false;
+        if (doTabs) renderDevTabs();
+        if (doBody) renderDevBody();
+      }, 120);
     };
 
     const scheduleComplianceAudit = (delayMs = 800) => {
@@ -447,66 +512,90 @@
       sendToSandbox('setEnv', { env });
     };
 
-    // ---------- 12-Point Real-Device Compliance Audit ----------
-    function computeRawBundleBytes() {
-      let sum = 0;
-      for (const v of Object.values(files)) {
-        const s = String(v || '');
-        if (s.startsWith('data:') && s.includes(';base64,')) {
-          const b64 = s.slice(s.indexOf(';base64,') + 8);
-          sum += Math.floor((b64.length * 3) / 4);
-        } else {
-          sum += new TextEncoder().encode(s).length;
+    // ---------- Cached Static Audit & 12-Point Compliance Audit ----------
+    function getStaticAudit() {
+      if (staticAuditCache && staticAuditCache.version === filesVersion) return staticAuditCache;
+      let rawBytes = 0;
+      const codeParts = [];
+      const strippedParts = [];
+      const htmlParts = [];
+      let hasWoff2File = false;
+      for (const [k, v] of Object.entries(files)) {
+        rawBytes += rawByteLen(v);
+        if (/\.woff2$/i.test(k)) hasWoff2File = true;
+        if (TEXT_EXT_RE.test(k) && !(typeof v === 'string' && v.startsWith('data:'))) {
+          const s = String(v || '');
+          codeParts.push(s);
+          strippedParts.push(stripCodeComments(s));
+          if (k.toLowerCase().endsWith('.html')) htmlParts.push(s);
         }
       }
-      return sum;
-    }
-
-    // ---------- Official douyin-interact-bridge-cli check Rules ----------
-    function runCliCheck() {
-      const codeEntries = Object.entries(files).filter(([k]) => TEXT_EXT_RE.test(k));
-      const strippedAll = codeEntries.map(([, v]) => stripCodeComments(v)).join('\n');
-      const htmlAll = codeEntries.filter(([k]) => k.toLowerCase().endsWith('.html')).map(([, v]) => String(v || '')).join('\n');
-      const zipBytes = buildZipBlob(files).size;
-      const archBytes = new TextEncoder().encode(String(archiveText || '')).length;
+      const rawAll = codeParts.join('\n');
+      const strippedAll = strippedParts.join('\n');
+      const htmlAll = htmlParts.join('\n');
+      const zipBytes = estimateZipBytes(files);
       const hasOpenplay = 'openplay.json' in files;
       let openplayCfg = {};
       if (hasOpenplay) {
         try { openplayCfg = JSON.parse(String(files['openplay.json'] || '{}')); } catch {}
       }
-      const isSdk3Project = env.sdkMode === 'xiaozhan3' || hasOpenplay || /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(strippedAll);
+      staticAuditCache = {
+        version: filesVersion,
+        rawBytes,
+        zipBytes,
+        hasOpenplay,
+        openplayCfg,
+        hasWoff2File,
+        isSdk3Static: hasOpenplay || /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(strippedAll),
+        staticNetHit: /\b(?:fetch|XMLHttpRequest)\s*\(\s*['"]https?:|<(?:script|link)[^>]+(?:src|href)\s*=\s*['"]https?:/i.test(strippedAll),
+        staticWsHit: /\bnew\s+WebSocket\s*\(/.test(strippedAll),
+        staticLegacyHit: /\btt\.\w+/.test(strippedAll) || /openplay\.sdk|openplay-sdk/i.test(strippedAll),
+        staticLandBtnHit: openplayCfg.feedOrientation === 'landscape' && /\bdy\.setBtnVisibility\s*\(/.test(strippedAll),
+        disposeOnHideHit: /(?:hide|pagehide)[\s\S]{0,160}renderer\.dispose\s*\(/i.test(strippedAll),
+        forbiddenUiHit: /<input[^>]+type\s*=\s*['"]?text|<textarea\b|\b(?:prompt|alert|confirm)\s*\(/i.test(htmlAll + '\n' + strippedAll),
+        hasHealthNotice: /健康游戏忠告|抵制不良游戏/.test(rawAll),
+        hasCashSymbol: /[￥¥]|\bCNY\b|\bRMB\b/.test(strippedAll),
+        extLinkHit: /window\.open\s*\(|location\.href\s*=\s*['"]https?:|weixin:\/\/|加微信|微信号|公众号/.test(strippedAll),
+        absPathHit: /(?:src|href)\s*=\s*['"]\/(?!\/)[^'"]+['"]|url\(\s*['"]?\/(?!\/)[^'")]+/i.test(strippedAll),
+        usesAiOrCamera: /\b(OpenAI|DeepSeek|LLM|chatbot|AI对话|AI陪伴|createCameraContext|getUserMedia|requirePrivacyAuthorize)\b/i.test(strippedAll),
+        hasAigcDisclosure: /AIGC|AI生成|人工智能生成|隐私政策|requirePrivacyAuthorize/.test(rawAll),
+        unguardedShim: /(?<![?\w])DouyinXiaozhan\./.test(strippedAll.replace(/window\.DouyinXiaozhan\?\./g, '')),
+        hasViewportFit: !htmlAll || /viewport-fit\s*=\s*cover/i.test(htmlAll),
+      };
+      return staticAuditCache;
+    }
+
+    // ---------- Official douyin-interact-bridge-cli check Rules ----------
+    function runCliCheck(st) {
+      const sa = st || getStaticAudit();
+      const archBytes = SHARED_ENCODER.encode(String(archiveText || '')).length;
+      const isSdk3Project = env.sdkMode === 'xiaozhan3' || sa.isSdk3Static;
       const rtViols = Array.isArray(latestMetrics.dyCliViolations) ? latestMetrics.dyCliViolations : [];
 
       const rules = [];
       const pushRule = (id, severity, ok, detail) => rules.push({ id, severity, ok, detail });
 
-      pushRule('package.size-limit', 'error', zipBytes <= 50 * 1024 * 1024, `${(zipBytes / 1024).toFixed(1)} KB / 50 MiB`);
+      pushRule('package.size-limit', 'error', sa.zipBytes <= 50 * 1024 * 1024, `${(sa.zipBytes / 1024).toFixed(1)} KB / 50 MiB`);
       pushRule('h5.runtime-network', 'error',
-        !rtViols.some(v => v.code === 'h5.runtime-network')
-        && !/\b(?:fetch|XMLHttpRequest)\s*\(\s*['"]https?:|<(?:script|link)[^>]+(?:src|href)\s*=\s*['"]https?:/i.test(strippedAll),
+        !rtViols.some(v => v.code === 'h5.runtime-network') && !sa.staticNetHit,
         rtViols.some(v => v.code === 'h5.runtime-network') ? 'runtime blocked' : 'self-contained check');
       pushRule('h5.socket', 'error',
-        !rtViols.some(v => v.code === 'h5.socket') && !/\bnew\s+WebSocket\s*\(/.test(strippedAll),
+        !rtViols.some(v => v.code === 'h5.socket') && !sa.staticWsHit,
         'no WebSocket');
       pushRule('h5.legacy-sdk', isSdk3Project ? 'error' : 'warn',
-        !(isSdk3Project && (/\btt\.\w+/.test(strippedAll) || /openplay\.sdk|openplay-sdk/i.test(strippedAll))),
+        !(isSdk3Project && sa.staticLegacyHit),
         isSdk3Project ? 'no tt.*/openplay SDK' : 'n/a');
       pushRule('package.landscape-btn-visibility-forbidden', 'error',
-        !rtViols.some(v => v.code === 'package.landscape-btn-visibility-forbidden')
-        && !(openplayCfg.feedOrientation === 'landscape' && /\bdy\.setBtnVisibility\s*\(/.test(strippedAll)),
+        !rtViols.some(v => v.code === 'package.landscape-btn-visibility-forbidden') && !sa.staticLandBtnHit,
         'landscape CTA locked');
       pushRule('h5.archive-limit', 'error',
         archBytes <= 512000 && !rtViols.some(v => v.code === 'h5.archive-limit'),
         `${(archBytes / 1024).toFixed(1)} KB / 500 KB`);
       pushRule('h5.font-woff2', 'warn',
-        !Object.keys(files).some(k => /\.woff2$/i.test(k)) && !rtViols.some(v => v.code === 'h5.font-woff2'),
+        !sa.hasWoff2File && !rtViols.some(v => v.code === 'h5.font-woff2'),
         'prefer .ttf/.otf');
-      pushRule('h5.lifecycle-dispose', 'warn',
-        !/(?:hide|pagehide)[\s\S]{0,160}renderer\.dispose\s*\(/i.test(strippedAll),
-        'no dispose on hide');
-      pushRule('h5.forbidden-ui', 'warn',
-        !(isSdk3Project && (/<input[^>]+type\s*=\s*['"]?text|<textarea\b|\b(?:prompt|alert|confirm)\s*\(/i.test(htmlAll + '\n' + strippedAll))),
-        'canvas-only UI in SDK 3.0');
+      pushRule('h5.lifecycle-dispose', 'warn', !sa.disposeOnHideHit, 'no dispose on hide');
+      pushRule('h5.forbidden-ui', 'warn', !(isSdk3Project && sa.forbiddenUiHit), 'canvas-only UI in SDK 3.0');
 
       const errors = rules.filter(r => r.severity === 'error' && !r.ok).length;
       const warnings = rules.filter(r => r.severity === 'warn' && !r.ok).length;
@@ -514,27 +603,15 @@
     }
 
     function computeComplianceReport() {
-      const codeEntries = Object.entries(files).filter(([k]) => TEXT_EXT_RE.test(k));
-      const strippedAll = codeEntries.map(([, v]) => stripCodeComments(v)).join('\n');
-      const rawAll = codeEntries.map(([, v]) => String(v || '')).join('\n');
-      const htmlAll = codeEntries.filter(([k]) => k.toLowerCase().endsWith('.html')).map(([, v]) => String(v || '')).join('\n');
-      const rawBytes = computeRawBundleBytes();
-      const zipBytes = buildZipBlob(files).size;
-      const cliCheck = runCliCheck();
+      const sa = getStaticAudit();
+      const cliCheck = runCliCheck(sa);
+      const { rawBytes, zipBytes } = sa;
 
-      const hasHealthNotice = /健康游戏忠告|抵制不良游戏/.test(rawAll);
-      const hasCashSymbol = /[￥¥]|\bCNY\b|\bRMB\b/.test(strippedAll);
-      const extLinkHit = /window\.open\s*\(|location\.href\s*=\s*['"]https?:|weixin:\/\/|加微信|微信号|公众号/.test(strippedAll);
-      const absPathHit = /(?:src|href)\s*=\s*['"]\/(?!\/)[^'"]+['"]|url\(\s*['"]?\/(?!\/)[^'")]+/i.test(strippedAll);
-      const usesAiOrCamera = /\b(OpenAI|DeepSeek|LLM|chatbot|AI对话|AI陪伴|createCameraContext|getUserMedia|requirePrivacyAuthorize)\b/i.test(strippedAll);
-      const hasAigcDisclosure = /AIGC|AI生成|人工智能生成|隐私政策|requirePrivacyAuthorize/.test(rawAll);
-      const unguardedShim = /(?<![?\w])DouyinXiaozhan\./.test(strippedAll.replace(/window\.DouyinXiaozhan\?\./g, ''));
-      const hasViewportFit = !htmlAll || /viewport-fit\s*=\s*cover/i.test(htmlAll);
       const coldAdBad = !!latestMetrics.coldStartAdViolation;
       const runtimeIssues = [];
       if (coldAdBad) runtimeIssues.push('冷启动30s内弹广告');
-      if (unguardedShim) runtimeIssues.push('未判空调用DouyinXiaozhan');
-      if (!hasViewportFit) runtimeIssues.push('缺少viewport-fit=cover');
+      if (sa.unguardedShim) runtimeIssues.push('未判空调用DouyinXiaozhan');
+      if (!sa.hasViewportFit) runtimeIssues.push('缺少viewport-fit=cover');
 
       const fps = Number(latestMetrics.fps) || 0;
       const errors = Number(latestMetrics.errorCount) || 0;
@@ -547,11 +624,11 @@
         { id: 'alive', label: zh ? '画面非白屏/非卡死' : 'Not blank / frozen', ok: !latestMetrics.isBlank && !latestMetrics.isFrozen, pts: 10, detail: latestMetrics.isBlank ? 'blank' : latestMetrics.isFrozen ? 'frozen' : 'live' },
         { id: 'safearea', label: zh ? '校准真机安全区零遮挡' : 'No safe-area collision', ok: lastCollisions.length === 0, pts: 10, detail: `${lastCollisions.length} overlaps` },
         { id: 'gesture', label: zh ? '无 Feed 手势冲突' : 'No Feed gesture conflict', ok: gConflicts === 0, pts: 8, detail: `${gConflicts} conflicts` },
-        { id: 'extlinks', label: zh ? '无外链/私域导流红线' : 'No external/private links', ok: !extLinkHit, pts: 8, detail: extLinkHit ? 'detected' : 'clean' },
-        { id: 'relpath', label: zh ? '无根绝对路径资源引用' : 'Relative asset paths only', ok: !absPathHit, pts: 7, detail: absPathHit ? 'found /path' : 'clean' },
-        { id: 'currency', label: zh ? '无禁用现金符号 (￥/CNY/RMB)' : 'No cash symbols', ok: !hasCashSymbol, pts: 5, detail: hasCashSymbol ? 'detected' : 'clean' },
-        { id: 'health', label: zh ? '含《健康游戏忠告》' : 'Health notice present', ok: hasHealthNotice, pts: 5, detail: hasHealthNotice ? 'present' : 'missing' },
-        { id: 'aigc', label: zh ? 'AIGC 标识 / 隐私合规' : 'AIGC / Privacy compliant', ok: !usesAiOrCamera || hasAigcDisclosure, pts: 5, detail: usesAiOrCamera ? (hasAigcDisclosure ? 'disclosed' : 'missing notice') : 'n/a' },
+        { id: 'extlinks', label: zh ? '无外链/私域导流红线' : 'No external/private links', ok: !sa.extLinkHit, pts: 8, detail: sa.extLinkHit ? 'detected' : 'clean' },
+        { id: 'relpath', label: zh ? '无根绝对路径资源引用' : 'Relative asset paths only', ok: !sa.absPathHit, pts: 7, detail: sa.absPathHit ? 'found /path' : 'clean' },
+        { id: 'currency', label: zh ? '无禁用现金符号 (￥/CNY/RMB)' : 'No cash symbols', ok: !sa.hasCashSymbol, pts: 5, detail: sa.hasCashSymbol ? 'detected' : 'clean' },
+        { id: 'health', label: zh ? '含《健康游戏忠告》' : 'Health notice present', ok: sa.hasHealthNotice, pts: 5, detail: sa.hasHealthNotice ? 'present' : 'missing' },
+        { id: 'aigc', label: zh ? 'AIGC 标识 / 隐私合规' : 'AIGC / Privacy compliant', ok: !sa.usesAiOrCamera || sa.hasAigcDisclosure, pts: 5, detail: sa.usesAiOrCamera ? (sa.hasAigcDisclosure ? 'disclosed' : 'missing notice') : 'n/a' },
         { id: 'runtime', label: zh ? '真机兼容规范 (无冷启动强弹/判空/viewport)' : 'Runtime compat checks', ok: runtimeIssues.length === 0, pts: 5, detail: runtimeIssues.length ? runtimeIssues.join(', ') : 'ok' },
       ];
       let score = 0;
@@ -652,11 +729,11 @@
     agentStateNode.id = 'dy-agent-state';
     root.append(agentStateNode);
 
-    const syncAgentStateDom = () => {
-      const report = computeComplianceReport();
+    const syncAgentStateDom = (report) => {
+      const rep = report || computeComplianceReport();
       agentStateNode.textContent = JSON.stringify({
         controlMode, orientation, device: device.id, feedChrome, safeOverlay, vpad,
-        env, score: report.score, metrics: latestMetrics,
+        env, score: rep.score, metrics: latestMetrics,
       });
     };
 
@@ -673,7 +750,8 @@
       kpiScore.textContent = `${zh ? '合规评分' : 'Score'}: ${rep.score}`;
       kpiErr.className = 'tb-badge ' + ((latestMetrics.errorCount || 0) === 0 ? 'ok' : 'err');
       kpiErr.textContent = `Err: ${latestMetrics.errorCount || 0}`;
-      syncAgentStateDom();
+      syncAgentStateDom(rep);
+      return rep;
     };
 
     const applyFrameSize = () => {
@@ -734,10 +812,17 @@
     };
 
     const commitEditor = (andReload) => {
-      if (activeFile && !codeTa.disabled) files[activeFile] = codeTa.value;
+      clearTimeout(editDirtyTimer);
+      if (activeFile && !codeTa.disabled) { files[activeFile] = codeTa.value; markFilesDirty(); }
       if (andReload) reloadSandbox();
     };
-    codeTa.addEventListener('input', () => { if (activeFile && !codeTa.disabled) files[activeFile] = codeTa.value; });
+    codeTa.addEventListener('input', () => {
+      if (activeFile && !codeTa.disabled) {
+        files[activeFile] = codeTa.value;
+        clearTimeout(editDirtyTimer);
+        editDirtyTimer = setTimeout(markFilesDirty, 250);
+      }
+    });
     codeTa.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); commitEditor(true); ctx.host?.toast?.(zh ? '已应用并重载' : 'Applied & reloaded'); }
     });
@@ -746,12 +831,13 @@
       const name = prompt(zh ? '新建文件路径：' : 'New file path:', 'helper.js');
       if (!name) return;
       const clean = name.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (clean && !(clean in files)) files[clean] = '';
+      if (clean && !(clean in files)) { files[clean] = ''; markFilesDirty(); }
       activeFile = clean; edTitle.textContent = clean; renderFileTree();
     };
     delFileBtn.onclick = () => {
       if (Object.keys(files).length <= 1) return;
       delete files[activeFile];
+      markFilesDirty();
       activeFile = Object.keys(files).sort()[0] || '';
       edTitle.textContent = activeFile; renderFileTree();
     };
@@ -824,7 +910,43 @@
       '- `tap`, `doubleTap`, `longPress`, `swipe`, `pinch`, `rotate`, `multiTouch`, `mouse`, `key`, `runScript`',
     ].join('\n');
 
+    const patchQaLiveDom = (rep) => {
+      if (!qaDom || devTab !== 'qa') return false;
+      qaDom.scoreBadge.className = 'tb-badge ' + (rep.score >= 85 ? 'ok' : rep.score >= 60 ? 'warn' : 'err');
+      qaDom.scoreBadge.textContent = `${zh ? '就绪度评分' : 'Readiness'}: ${rep.score} / 100`;
+      qaDom.kpis.fps.textContent = `${latestMetrics.fps} / ${latestMetrics.avgFps}`;
+      qaDom.kpis.p95.textContent = `${latestMetrics.p95FrameMs} ms`;
+      qaDom.kpis.dpr.textContent = `${device.dpr || 1}x`;
+      qaDom.kpis.boot.textContent = `${latestMetrics.bootMs} ms`;
+      qaDom.kpis.gesture.textContent = String(latestMetrics.gestureConflicts || 0);
+      qaDom.kpis.touch.textContent = String(latestMetrics.maxMultiTouch);
+      qaDom.kpis.zip.textContent = `${(rep.zipBytes / 1024).toFixed(1)} KB`;
+      qaDom.kpis.raw.textContent = `${(rep.rawBytes / 1024).toFixed(1)} KB`;
+      for (const c of rep.checks) {
+        const b = qaDom.checkBadges[c.id];
+        if (b) {
+          b.className = 'tb-badge ' + (c.ok ? 'ok' : c.warn ? 'warn' : 'err');
+          b.textContent = c.ok ? 'PASS' : c.warn ? 'WARN' : 'FAIL';
+        }
+        const d = qaDom.checkDetails[c.id];
+        if (d) d.textContent = c.detail;
+      }
+      qaDom.cliSummaryBadge.className = 'tb-badge ' + (rep.cliCheck.ok ? 'ok' : 'err');
+      qaDom.cliSummaryBadge.textContent = rep.cliCheck.ok ? `PASS (${rep.cliCheck.warnings} warn)` : `${rep.cliCheck.errors} err / ${rep.cliCheck.warnings} warn`;
+      for (const r of rep.cliCheck.rules) {
+        const b = qaDom.cliBadges[r.id];
+        if (b) {
+          b.className = 'tb-badge ' + (r.ok ? 'ok' : r.severity === 'error' ? 'err' : 'warn');
+          b.textContent = r.ok ? 'PASS' : r.severity.toUpperCase();
+        }
+        const d = qaDom.cliDetails[r.id];
+        if (d) d.textContent = r.detail;
+      }
+      return true;
+    };
+
     const renderDevBody = () => {
+      qaDom = null;
       dtBody.replaceChildren();
       if (devTab === 'qa') {
         const rep = computeComplianceReport();
@@ -852,48 +974,60 @@
         head.append(scoreBadge, el('span', 'sp'), snapBtn, auditBtn, cpBtn, mdBtn);
 
         const kpis = el('div', 'dy-qa-grid');
-        const mkK = (k, v) => {
+        const kpiVals = {};
+        const mkK = (id, k, v) => {
           const d = el('div', 'dy-qa-kpi');
-          d.append(el('span', 'tb-lbl', k), el('strong', 'tb-mono', String(v)));
+          const strong = el('strong', 'tb-mono', String(v));
+          kpiVals[id] = strong;
+          d.append(el('span', 'tb-lbl', k), strong);
           return d;
         };
         kpis.append(
-          mkK('FPS / Avg', `${latestMetrics.fps} / ${latestMetrics.avgFps}`),
-          mkK('P95 Frame', `${latestMetrics.p95FrameMs} ms`),
-          mkK('DPR', `${device.dpr || 1}x`),
-          mkK('Boot Time', `${latestMetrics.bootMs} ms`),
-          mkK('Gesture Warn', latestMetrics.gestureConflicts || 0),
-          mkK('Max Touch', latestMetrics.maxMultiTouch),
-          mkK('ZIP Size', `${(rep.zipBytes / 1024).toFixed(1)} KB`),
-          mkK('Raw Size', `${(rep.rawBytes / 1024).toFixed(1)} KB`),
+          mkK('fps', 'FPS / Avg', `${latestMetrics.fps} / ${latestMetrics.avgFps}`),
+          mkK('p95', 'P95 Frame', `${latestMetrics.p95FrameMs} ms`),
+          mkK('dpr', 'DPR', `${device.dpr || 1}x`),
+          mkK('boot', 'Boot Time', `${latestMetrics.bootMs} ms`),
+          mkK('gesture', 'Gesture Warn', latestMetrics.gestureConflicts || 0),
+          mkK('touch', 'Max Touch', latestMetrics.maxMultiTouch),
+          mkK('zip', 'ZIP Size', `${(rep.zipBytes / 1024).toFixed(1)} KB`),
+          mkK('raw', 'Raw Size', `${(rep.rawBytes / 1024).toFixed(1)} KB`),
         );
 
         const tbl = el('table', 'tb-table');
         const tbody = el('tbody');
+        const checkBadges = {};
+        const checkDetails = {};
         for (const c of rep.checks) {
           const tr = el('tr');
           const b = el('span', 'tb-badge ' + (c.ok ? 'ok' : c.warn ? 'warn' : 'err'), c.ok ? 'PASS' : c.warn ? 'WARN' : 'FAIL');
           const tdB = el('td'); tdB.append(b);
-          tr.append(tdB, el('td', '', `${c.label} (${c.pts})`), el('td', 'tb-mono', c.detail));
+          const tdD = el('td', 'tb-mono', c.detail);
+          checkBadges[c.id] = b;
+          checkDetails[c.id] = tdD;
+          tr.append(tdB, el('td', '', `${c.label} (${c.pts})`), tdD);
           tbody.append(tr);
         }
         tbl.append(tbody);
         const cliHdr = el('div', 'tb-row');
-        cliHdr.append(
-          el('span', 'tb-lbl', 'douyin-interact-bridge-cli check'),
-          el('span', 'tb-badge ' + (rep.cliCheck.ok ? 'ok' : 'err'), rep.cliCheck.ok ? `PASS (${rep.cliCheck.warnings} warn)` : `${rep.cliCheck.errors} err / ${rep.cliCheck.warnings} warn`),
-        );
+        const cliSummaryBadge = el('span', 'tb-badge ' + (rep.cliCheck.ok ? 'ok' : 'err'), rep.cliCheck.ok ? `PASS (${rep.cliCheck.warnings} warn)` : `${rep.cliCheck.errors} err / ${rep.cliCheck.warnings} warn`);
+        cliHdr.append(el('span', 'tb-lbl', 'douyin-interact-bridge-cli check'), cliSummaryBadge);
         const cliTbl = el('table', 'tb-table');
         const cliBody = el('tbody');
+        const cliBadges = {};
+        const cliDetails = {};
         for (const r of rep.cliCheck.rules) {
           const tr = el('tr');
           const b = el('span', 'tb-badge ' + (r.ok ? 'ok' : r.severity === 'error' ? 'err' : 'warn'), r.ok ? 'PASS' : r.severity.toUpperCase());
           const tdB = el('td'); tdB.append(b);
-          tr.append(tdB, el('td', 'tb-mono', r.id), el('td', 'tb-mono', r.detail));
+          const tdD = el('td', 'tb-mono', r.detail);
+          cliBadges[r.id] = b;
+          cliDetails[r.id] = tdD;
+          tr.append(tdB, el('td', 'tb-mono', r.id), tdD);
           cliBody.append(tr);
         }
         cliTbl.append(cliBody);
         dtBody.append(head, kpis, tbl, cliHdr, cliTbl);
+        qaDom = { scoreBadge, kpis: kpiVals, checkBadges, checkDetails, cliSummaryBadge, cliBadges, cliDetails };
         if (rep.collisions.length > 0) {
           dtBody.append(el('pre', 'tb-pre and-pre', rep.collisions.map(c => `[${c.source || 'dom'}] ${c.zone}: ${c.label} (${c.overlapPx}px²)`).join('\n')));
         }
@@ -1223,7 +1357,7 @@
       cancel.onclick = () => dlg.close();
       apply.onclick = () => {
         if (!ta.value.trim()) return;
-        files = { 'index.html': ta.value }; activeFile = 'index.html'; edTitle.textContent = activeFile;
+        files = { 'index.html': ta.value }; markFilesDirty(); activeFile = 'index.html'; edTitle.textContent = activeFile;
         renderFileTree(); reloadSandbox(); dlg.close();
       };
       ft.append(el('span', 'sp'), cancel, apply);
@@ -1238,6 +1372,7 @@
       if (!tpl) return false;
       tplSel.value = id;
       files = { ...tpl.files };
+      markFilesDirty();
       activeFile = 'index.html' in files ? 'index.html' : Object.keys(files).sort()[0];
       edTitle.textContent = activeFile;
       consoleLogs = []; eventLogs = []; networkLogs = []; lastSnapshot = null; lastCollisions = [];
@@ -1300,7 +1435,7 @@
         }
       }
       if (!('index.html' in next) && !('game.js' in next)) return ctx.host?.toast?.(zh ? '未找到 index.html 或 game.js' : 'No index.html or game.js found', 'warn');
-      files = next; activeFile = 'index.html' in next ? 'index.html' : 'game.js'; edTitle.textContent = activeFile; renderFileTree(); reloadSandbox();
+      files = next; markFilesDirty(); activeFile = 'index.html' in next ? 'index.html' : 'game.js'; edTitle.textContent = activeFile; renderFileTree(); reloadSandbox();
     };
     zipBtn.onclick = () => (confirm(zh ? '确定导入 ZIP；取消导入本地文件夹' : 'OK for ZIP; Cancel for local folder') ? zipInp : dirInp).click();
     zipInp.onchange = async () => {
@@ -1308,7 +1443,7 @@
       try {
         const next = await readZipFiles(await f.arrayBuffer());
         if (!('index.html' in next) && !('game.js' in next)) throw new Error('No index.html or game.js found');
-        files = next; activeFile = 'index.html' in next ? 'index.html' : 'game.js'; edTitle.textContent = activeFile; renderFileTree(); reloadSandbox();
+        files = next; markFilesDirty(); activeFile = 'index.html' in next ? 'index.html' : 'game.js'; edTitle.textContent = activeFile; renderFileTree(); reloadSandbox();
       } catch (e) { ctx.host?.toast?.(e.message, 'error'); }
     };
     dirInp.onchange = async () => {
@@ -1321,7 +1456,7 @@
         else if (MIME_BY_EXT[(rel.split('.').pop() || '').toLowerCase()] && f.size <= 4 * 1024 * 1024) next[rel] = bytesToDataUrl(new Uint8Array(await f.arrayBuffer()), rel);
       }
       if (!('index.html' in next) && !('game.js' in next)) return ctx.host?.toast?.('No index.html or game.js found', 'warn');
-      files = next; activeFile = 'index.html' in next ? 'index.html' : 'game.js'; edTitle.textContent = activeFile; renderFileTree(); reloadSandbox();
+      files = next; markFilesDirty(); activeFile = 'index.html' in next ? 'index.html' : 'game.js'; edTitle.textContent = activeFile; renderFileTree(); reloadSandbox();
     };
     expBtn.onclick = () => {
       commitEditor(false);
@@ -1349,24 +1484,24 @@
         if (m.type === 'console') {
           consoleLogs.push(m.payload);
           if (consoleLogs.length > 300) consoleLogs.shift();
-          renderDevTabs(); if (devTab === 'console') renderDevBody();
+          scheduleDevRender({ tabs: true, body: devTab === 'console' });
         } else if (m.type === 'event') {
           eventLogs.push(m.payload);
           if (eventLogs.length > 300) eventLogs.shift();
-          renderDevTabs(); if (devTab === 'events') renderDevBody();
+          scheduleDevRender({ tabs: true, body: devTab === 'events' });
         } else if (m.type === 'network') {
           networkLogs.push(m.payload);
           if (networkLogs.length > 200) networkLogs.shift();
-          renderDevTabs(); if (devTab === 'network') renderDevBody();
+          scheduleDevRender({ tabs: true, body: devTab === 'network' });
         } else if (m.type === 'storage') {
           storageItems = m.payload?.items || [];
           localStorageItems = m.payload?.localStorage || [];
           persistNow();
-          if (devTab === 'storage') renderDevBody();
+          if (devTab === 'storage') scheduleDevRender({ body: true });
         } else if (m.type === 'archive') {
           archiveText = typeof m.payload?.text === 'string' ? m.payload.text : '';
           persistNow();
-          if (devTab === 'storage') renderDevBody();
+          if (devTab === 'storage') scheduleDevRender({ body: true });
         } else if (m.type === 'sceneChanged') {
           scene = m.payload?.scene === 'detail' ? 'detail' : 'feed';
           syncSceneBtn();
@@ -1381,8 +1516,8 @@
           scheduleComplianceAudit(900);
         } else if (m.type === 'metrics') {
           latestMetrics = m.payload || latestMetrics;
-          syncKpiStrip();
-          if (devTab === 'qa') renderDevBody();
+          const rep = syncKpiStrip();
+          if (devTab === 'qa' && !patchQaLiveDom(rep)) renderDevBody();
         } else if (m.type === 'recorded') {
           recordedSteps.push(m.payload);
         } else if (m.type === 'rpcReply') {
@@ -1503,7 +1638,7 @@
       setVpad: (v) => { vpad = !!v; vpadBtn.classList.toggle('on', vpad); sendToSandbox('setVpad', { enabled: vpad }); return true; },
       loadFiles: (f) => {
         if (!f || typeof f !== 'object') return false;
-        files = { ...f }; activeFile = 'index.html' in files ? 'index.html' : Object.keys(files).sort()[0];
+        files = { ...f }; markFilesDirty(); activeFile = 'index.html' in files ? 'index.html' : Object.keys(files).sort()[0];
         edTitle.textContent = activeFile; renderFileTree(); reloadSandbox(); return true;
       },
       loadHtml: (html) => agentApi.loadFiles({ 'index.html': String(html || '') }),
@@ -1530,6 +1665,9 @@
     window.addEventListener('message', onMsg);
     ctx.onUnmount(() => {
       clearTimeout(auditTimer);
+      clearTimeout(devRenderTimer);
+      clearTimeout(editDirtyTimer);
+      flushPersist();
       try { activeDlg?.close(); } catch {}
       window.removeEventListener('message', onMsg);
       for (const e of pendingRpc.values()) clearTimeout(e.timer);

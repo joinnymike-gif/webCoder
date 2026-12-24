@@ -141,7 +141,11 @@
     frozenTicks: 0,
     isBlank: false,
     isFrozen: false,
+    lastPixelSampleTs: 0,
+    lastCanvasSize: '0×0',
     blobUrls: [],
+    assetBytesCache: new Map(),
+    assetUrlCache: new Map(),
     esmUrlMap: new Map(),
     cjsRegistry: new Map(),
     cjsCache: new Map(),
@@ -212,9 +216,13 @@
     return null;
   }
 
-  function fileToBytes(val) {
-    if (typeof val === 'string' && val.startsWith('data:')) return dataUrlToBytes(val);
-    return new TextEncoder().encode(String(val ?? ''));
+  function fileToBytes(val, cacheKey = '') {
+    if (cacheKey && state.assetBytesCache.has(cacheKey)) return state.assetBytesCache.get(cacheKey);
+    const bytes = (typeof val === 'string' && val.startsWith('data:'))
+      ? dataUrlToBytes(val)
+      : new TextEncoder().encode(String(val ?? ''));
+    if (cacheKey) state.assetBytesCache.set(cacheKey, bytes);
+    return bytes;
   }
 
   function fileMime(key) {
@@ -903,7 +911,7 @@
     if (rawUrl && !/^(https?:|data:|blob:|about:)/i.test(rawUrl)) {
       const key = resolveBundleKey(rawUrl);
       if (key) {
-        const bytes = fileToBytes(state.files[key]);
+        const bytes = fileToBytes(state.files[key], key);
         const mime = fileMime(key);
         emitNetwork({ method, url: rawUrl, status: 200, ms: Math.round(performance.now() - t0), source: 'local-bundle', size: bytes.length });
         return { ok: true, status: 200, bytes, text: new TextDecoder().decode(bytes), mime, headers: { 'content-type': mime }, source: 'local-bundle' };
@@ -2503,7 +2511,25 @@
 
     if (!canvases.length && !hasDom) {
       state.isBlank = true;
+      state.lastCanvasSize = '0×0';
       return { hasCanvas: false, canvasSize: '0×0', isBlank: true, isFrozen: false, frameHash: 'empty', luminance: 0, dataUrl: '' };
+    }
+
+    // Lightweight O(1) liveness hash for periodic DOM-only telemetry (avoid full layout/style walk)
+    if (!canvases.length && !includeJpeg) {
+      const txt = viewport.textContent || '';
+      const sig = `${viewport.childElementCount}:${txt.length}:${txt.slice(0, 32)}:${txt.slice(-32)}`;
+      let h = 2166136261;
+      for (let i = 0; i < sig.length; i++) {
+        h ^= sig.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      const fh = h.toString(16).padStart(8, '0');
+      state.frameHash = fh;
+      state.isBlank = false;
+      state.isFrozen = false;
+      state.lastCanvasSize = `${vw}×${vh}(DOM)`;
+      return { hasCanvas: false, canvasSize: state.lastCanvasSize, isBlank: false, isFrozen: false, frameHash: fh, luminance: 0, dataUrl: '' };
     }
 
     let isBlank = false;
@@ -2736,18 +2762,32 @@
       }
     }
     state.lastRafTs = ts;
+    if (state.isHidden || document.hidden) {
+      origRaf(rafLoop);
+      return;
+    }
     if (ts - state.lastMetricsEmit >= 500) {
       state.lastMetricsEmit = ts;
+      const doPixel = ts - state.lastPixelSampleTs >= 1500;
+      if (doPixel) state.lastPixelSampleTs = ts;
       const runSample = () => {
-        const snap = sampleCanvasMetrics(false);
+        const snap = doPixel ? sampleCanvasMetrics(false) : null;
         const metrics = buildMetricsSnapshot();
         state.allFps.push(metrics.fps);
         if (state.allFps.length > 120) state.allFps.shift();
         if (metrics.fps > 0 && metrics.fps < state.minFps) state.minFps = metrics.fps;
-        metrics.canvasSize = snap.canvasSize;
-        metrics.isBlank = snap.isBlank;
-        metrics.isFrozen = snap.isFrozen;
-        metrics.frameHash = snap.frameHash;
+        if (snap) {
+          state.lastCanvasSize = snap.canvasSize;
+          metrics.canvasSize = snap.canvasSize;
+          metrics.isBlank = snap.isBlank;
+          metrics.isFrozen = snap.isFrozen;
+          metrics.frameHash = snap.frameHash;
+        } else {
+          metrics.canvasSize = state.lastCanvasSize;
+          metrics.isBlank = state.isBlank;
+          metrics.isFrozen = state.isFrozen;
+          metrics.frameHash = state.frameHash;
+        }
         fpsPill.textContent = `${metrics.fps} FPS · ${metrics.frameMs}ms`;
         fpsPill.className = 'dy-fps-pill' + (metrics.fps >= 50 ? '' : metrics.fps >= 30 ? ' warn' : ' err');
         send('metrics', metrics);
@@ -2894,10 +2934,15 @@
     if (!ref || /^(https?:|data:|blob:|#)/i.test(ref)) return null;
     const key = resolveBundleKey(ref, baseFile);
     if (!key) return null;
+    if (state.assetUrlCache.has(key)) return state.assetUrlCache.get(key);
     const val = state.files[key];
-    if (typeof val === 'string' && val.startsWith('data:')) return val;
+    if (typeof val === 'string' && val.startsWith('data:')) {
+      state.assetUrlCache.set(key, val);
+      return val;
+    }
     const url = URL.createObjectURL(new Blob([val], { type: fileMime(key) }));
     state.blobUrls.push(url);
+    state.assetUrlCache.set(key, url);
     return url;
   }
 
@@ -2946,6 +2991,10 @@
     state.webglContexts.clear();
     for (const u of state.blobUrls) { try { URL.revokeObjectURL(u); } catch {} }
     state.blobUrls = [];
+    state.assetBytesCache.clear();
+    state.assetUrlCache.clear();
+    state.lastPixelSampleTs = 0;
+    state.lastCanvasSize = '0×0';
     for (const s of document.querySelectorAll('script[data-dy-user], style[data-dy-user], link[data-dy-user]')) s.remove();
     viewport.textContent = '';
     primaryCanvas = null;
@@ -3054,7 +3103,7 @@
       } catch {}
     }
 
-    const usesDySdk = 'openplay.json' in state.files || Object.values(state.files).some(v => typeof v === 'string' && !v.startsWith('data:') && /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(v));
+    const usesDySdk = 'openplay.json' in state.files || Object.entries(state.files).some(([k, v]) => /\.(js|mjs|html?)$/i.test(k) && typeof v === 'string' && !v.startsWith('data:') && /\bdy\.(deferFeedReady|onLifecycleChange|saveArchive|loadArchive|watchSafeArea)\b/.test(v));
     if (usesDySdk && state.scene === 'feed' && state.feedChrome && state.device.platform !== 'pc') {
       feedLoading.classList.add('on');
       setTimeout(() => { if (!state.feedReady) window.__dyDismissFeedLoading?.(); }, 2500);

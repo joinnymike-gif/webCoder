@@ -308,6 +308,33 @@
     };
     let startParam = 'webide_demo';
     let currentInitData = { initData: '', initDataUnsafe: {} };
+    let devRenderTimer = null;
+    let devRenderNeedTabs = false;
+    let devRenderNeedBody = false;
+    let themeRafId = 0;
+
+    const scheduleDevRender = ({ tabs = false, body = false } = {}) => {
+      if (tabs) devRenderNeedTabs = true;
+      if (body) devRenderNeedBody = true;
+      if (devRenderTimer) return;
+      devRenderTimer = setTimeout(() => {
+        devRenderTimer = null;
+        const doTabs = devRenderNeedTabs;
+        const doBody = devRenderNeedBody;
+        devRenderNeedTabs = false;
+        devRenderNeedBody = false;
+        if (doTabs) renderDevTabs();
+        if (doBody) renderDevBody();
+      }, 100);
+    };
+
+    const scheduleThemeSend = () => {
+      if (themeRafId) return;
+      themeRafId = requestAnimationFrame(() => {
+        themeRafId = 0;
+        sendToSandbox('setTheme', { colorScheme, themeParams });
+      });
+    };
 
     const sendToSandbox = (cmd, extra = {}) => {
       if (!frame.contentWindow || !frameReady) return;
@@ -545,7 +572,7 @@
           pick.value = /^#[0-9a-f]{6}$/i.test(val) ? val : '#2481cc';
           pick.oninput = () => {
             themeParams[k] = pick.value;
-            sendToSandbox('setTheme', { colorScheme, themeParams });
+            scheduleThemeSend();
           };
           item.append(pick, el('span', 'tb-mono', k));
           grid.append(item);
@@ -909,14 +936,14 @@
       if (m.type === 'console') {
         consoleLogs.push(m.payload);
         if (consoleLogs.length > 300) consoleLogs.shift();
-        renderDevTabs(); if (devTab === 'console') renderDevBody();
+        scheduleDevRender({ tabs: true, body: devTab === 'console' });
       } else if (m.type === 'event') {
         eventLogs.push(m.payload);
         if (eventLogs.length > 300) eventLogs.shift();
-        renderDevTabs(); if (devTab === 'events') renderDevBody();
+        scheduleDevRender({ tabs: true, body: devTab === 'events' });
       } else if (m.type === 'storage') {
         storageDump = m.payload || { cloud: [], device: [], secure: [] };
-        if (devTab === 'storage') renderDevBody();
+        if (devTab === 'storage') scheduleDevRender({ body: true });
       } else if (m.type === 'mode') {
         mode = m.payload?.mode || mode;
         modeSel.value = mode;
@@ -935,6 +962,8 @@
 
     window.addEventListener('message', onMsg);
     ctx.onUnmount(() => {
+      clearTimeout(devRenderTimer);
+      if (themeRafId) cancelAnimationFrame(themeRafId);
       try { activeCamDlg?.close(); } catch {}
       window.removeEventListener('message', onMsg);
       frame.src = 'about:blank';

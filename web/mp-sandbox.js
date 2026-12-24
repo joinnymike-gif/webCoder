@@ -3115,15 +3115,23 @@
   }
 
   // ---------- Page Lifecycle & Routing ----------
+  let devtoolsSnapTimer = null;
   function emitDevtoolsSnapshot() {
     const ap = activePage();
     if (!ap) return;
-    send('appdata', { route: ap.route, data: safeClone(ap.instance.data) });
-    send('wxml', { route: ap.route, tree: dumpWxmlTree(ap.bodyEl) });
+    // Route updates immediately for crisp navigation bar; coalesce heavy data clone + WXML dump
     send('route', {
       route: ap.route,
       stack: runtime.pages.map(p => ({ route: p.route, query: p.query })),
     });
+    if (devtoolsSnapTimer) return;
+    devtoolsSnapTimer = setTimeout(() => {
+      devtoolsSnapTimer = null;
+      const cur = activePage();
+      if (!cur) return;
+      send('appdata', { route: cur.route, data: safeClone(cur.instance.data) });
+      send('wxml', { route: cur.route, tree: dumpWxmlTree(cur.bodyEl) });
+    }, 120);
   }
 
   async function mountPage(route, query = {}) {

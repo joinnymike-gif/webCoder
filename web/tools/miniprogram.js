@@ -368,6 +368,24 @@
     let storageItems = [];
     let networkLogs = [];
     let routeStack = [];
+    let devRenderTimer = null;
+    let devRenderNeedTabs = false;
+    let devRenderNeedBody = false;
+
+    const scheduleDevRender = ({ tabs = false, body = false } = {}) => {
+      if (tabs) devRenderNeedTabs = true;
+      if (body) devRenderNeedBody = true;
+      if (devRenderTimer) return;
+      devRenderTimer = setTimeout(() => {
+        devRenderTimer = null;
+        const doTabs = devRenderNeedTabs;
+        const doBody = devRenderNeedBody;
+        devRenderNeedTabs = false;
+        devRenderNeedBody = false;
+        if (doTabs) renderDevTabs();
+        if (doBody) renderDevBody();
+      }, 100);
+    };
 
     const sendToSandbox = (cmd, extra = {}) => {
       if (!frame.contentWindow || !frameReady) return;
@@ -492,10 +510,10 @@
         b.onclick = () => {
           activeFile = p;
           edTitle.textContent = p;
+          for (const ch of fileTree.children) ch.classList.toggle('on', ch.title === p);
           const v = files[p];
           codeTa.disabled = typeof v === 'string' && v.startsWith('data:image/');
           codeTa.value = codeTa.disabled ? (zh ? '[二进制图片资源 — 已以 data: URL 内嵌]' : '[Binary image asset]') : String(v ?? '');
-          renderFileTree();
         };
         fileTree.append(b);
       }
@@ -1099,23 +1117,20 @@
       if (m.type === 'console') {
         consoleLogs.push(m.payload);
         if (consoleLogs.length > 300) consoleLogs.shift();
-        renderDevTabs();
-        if (devTab === 'console') renderDevBody();
+        scheduleDevRender({ tabs: true, body: devTab === 'console' });
       } else if (m.type === 'appdata') {
         appDataState = m.payload || { route: '', data: {} };
-        if (devTab === 'appdata') renderDevBody();
+        if (devTab === 'appdata') scheduleDevRender({ body: true });
       } else if (m.type === 'wxml') {
         wxmlTree = m.payload?.tree || null;
-        if (devTab === 'wxml') renderDevBody();
+        if (devTab === 'wxml') scheduleDevRender({ body: true });
       } else if (m.type === 'storage') {
         storageItems = m.payload?.items || [];
-        renderDevTabs();
-        if (devTab === 'storage') renderDevBody();
+        scheduleDevRender({ tabs: true, body: devTab === 'storage' });
       } else if (m.type === 'network') {
         networkLogs.push(m.payload);
         if (networkLogs.length > 120) networkLogs.shift();
-        renderDevTabs();
-        if (devTab === 'network') renderDevBody();
+        scheduleDevRender({ tabs: true, body: devTab === 'network' });
       } else if (m.type === 'route') {
         routeStack = m.payload?.stack || [];
         routeTxt.textContent = routeStack.map(s => '/' + s.route).join(' → ') || '/';
@@ -1124,8 +1139,7 @@
         copyText(m.payload?.text || '');
       } else if (m.type === 'error') {
         consoleLogs.push({ level: 'error', text: m.payload?.message || 'Unknown error', time: Date.now() });
-        renderDevTabs();
-        if (devTab === 'console') renderDevBody();
+        scheduleDevRender({ tabs: true, body: devTab === 'console' });
       } else if (m.type === 'theme') {
         theme = m.payload?.theme === 'dark' ? 'dark' : 'light';
         themeBtn.textContent = theme === 'dark' ? (zh ? '🌙 深色' : '🌙 Dark') : (zh ? '☀ 浅色' : '☀ Light');
@@ -1141,6 +1155,7 @@
 
     window.addEventListener('message', onMsg);
     ctx.onUnmount(() => {
+      clearTimeout(devRenderTimer);
       try { activeCamDlg?.close(); } catch {}
       window.removeEventListener('message', onMsg);
       frame.src = 'about:blank';

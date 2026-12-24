@@ -96,6 +96,21 @@ assert.ok(
   && dyToolSrc.includes('50 * 1024 * 1024'),
   'douyin includes SDK 3.0 dual-scene template, CLI check rules, scene/archive Agent APIs & 50 MiB official ZIP check'
 );
+assert.equal((dyToolSrc.match(/\bbuildZipBlob\s*\(/g) || []).length, 2, 'douyin calls buildZipBlob only on explicit export (definition + expBtn.onclick)');
+assert.ok(
+  dyToolSrc.includes('estimateZipBytes') && dyToolSrc.includes('getStaticAudit')
+  && dyToolSrc.includes('filesVersion') && dyToolSrc.includes('patchQaLiveDom')
+  && dyToolSrc.includes('scheduleDevRender') && dyToolSrc.includes('flushPersist'),
+  'douyin caches static audit, estimates ZIP bytes in O(n), patches QA DOM in place, coalesces DevTools renders & debounces persistence'
+);
+assert.ok(
+  dySandboxJs.includes('assetUrlCache') && dySandboxJs.includes('assetBytesCache') && dySandboxJs.includes('lastPixelSampleTs'),
+  'dy-sandbox caches decoded assets & throttles pixel readback sampling'
+);
+assert.ok(
+  mpToolSrc.includes('scheduleDevRender') && mpSandboxJs.includes('devtoolsSnapTimer') && tgToolSrc.includes('scheduleDevRender'),
+  'miniprogram and telegram simulators coalesce DevTools renders and snapshot dumps'
+);
 const devicesSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'devices.js'), 'utf8');
 for (const brand of ['Apple', 'Google', 'Samsung', 'Xiaomi', 'OPPO', 'vivo', 'OnePlus']) {
   assert.ok(devicesSrc.includes(`brand: '${brand}'`), `devices.js covers ${brand}`);
