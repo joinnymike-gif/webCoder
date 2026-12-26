@@ -54,11 +54,12 @@ try {
   });
   await step('status', async () => { const s = await get('status'); console.log('     ' + s.xcode); assert.ok(s.supported, s.reason); });
   const dev = await step('devices', async () => {
-    const d = await get('devices');
+    let d; do d = await get('devices'); while (d.pending);
     const ph = d.devices.filter(x => /^iPhone \d+( Pro)?$/.test(x.name)).pop() || d.devices.find(x => /iPhone/.test(x.name));
     console.log(`     ${d.devices.length} devices, ${d.runtimes.map(r => r.name).join(', ')}; using ${ph?.name} ${ph?.runtime}`);
     assert.ok(ph); return ph;
   });
+  assert.ok(dev, 'cannot continue without a device');
   udid = dev.udid;
   assert.ok(await step('boot', async () => job(await post('boot', { udid }))), 'cannot continue without a booted simulator');
   assert.ok(await step('chunked upload + install', async () => { const r = await job(await post('install', { udid, upload: await upload(zip) })); assert.equal(r.bundleId, BUNDLE); assert.deepEqual(r.schemes, ['webidefixture']); return r; }), 'cannot continue without the app');

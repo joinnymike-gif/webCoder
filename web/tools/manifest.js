@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (51 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (52 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -168,12 +168,17 @@
       descZh: '纯浏览器本地高清预览 PDF 文档、目录检索与页码跳转', descEn: 'Read-only browser-local native PDF viewer with zoom, search & print',
       kw: 'pdf preview viewer reader document office' },
 
-    // --- Tier A+B: 14 System, Emulators, SSH & Remote Tools (5 Browser-Native + 9 Companion-Backed) ---
+    // --- Tier A+B: 15 System, Emulators, SSH & Remote Tools (5 Browser-Native + 10 Companion-Backed) ---
     { id: 'android', cat: 'sys', tier: 'A', icon: '🤖', color: '#3ddc84',
       zh: 'Web 安卓模拟器', en: 'Android Emulator',
       descZh: '当前页运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网 + 真机指纹伪装与风控检测套件）',
       descEn: 'In-tab Android 17 emulator (wasmdroid Wasm + OPFS + Wisp + real-device spoofing & risk-control audit)',
       kw: 'android emulator wasmdroid lineageos apk apks xapk apkm arm64 wasm unkernel mobile realdev resetprop fingerprint' },
+    { id: 'ios', cat: 'sys', tier: 'B', icon: '🍎', color: '#0a84ff',
+      zh: '在线 iOS 模拟器', en: 'iOS Simulator',
+      descZh: '网页操控 Mac / 云 Mac 上的 Apple 模拟器：安装、触控、推送定位、自动化测试、日志崩溃与测试报告；内置 IPA 体检',
+      descEn: 'Drive Apple\'s Simulator on your Mac or a cloud Mac: install, touch, push, location, automated tests, logs, crashes & reports, plus an in-browser IPA checker',
+      kw: 'ios iphone ipad simulator emulator ipa app xcode xctest xcuitest simctl serve-sim swift apple testflight monkey crash plist entitlements 苹果 模拟器' },
     { id: 'miniprogram', cat: 'sys', tier: 'A', icon: '📱', color: '#07c160',
       zh: '微信小程序模拟器', en: 'WeChat Mini Program Simulator',
       descZh: '纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、wx.* API 与 DevTools 调试器',

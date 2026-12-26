@@ -335,3 +335,76 @@
   .doc-ppt-rail { flex-direction: row; overflow-x: auto; }
   .doc-paper { padding: 20px 18px; }
 }
+
+/* iOS Simulator workbench */
+.ios-root { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; border-radius: 10px; }
+.ios-root.drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.ios-root [hidden] { display: none !important; }
+.ios-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
+.ios-top .tb-sel { width: auto; max-width: 260px; }
+.ios-conn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--dim); }
+.ios-dot { width: 8px; height: 8px; border-radius: 50%; background: #6b7280; }
+.ios-dot.on { background: #34d399; }
+.ios-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 42%) minmax(0, 1fr); gap: 14px; }
+.ios-stage { min-height: 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ios-phone { flex: 1; min-height: 0; width: 100%; position: relative; display: grid; place-items: center; }
+.ios-screen { max-width: 100%; max-height: 100%; min-height: 0; background: #000; border-radius: 28px; border: 6px solid #26262e; touch-action: none; user-select: none; cursor: pointer; outline: none; }
+.ios-screen:focus-visible, .ios-screen:focus { border-color: var(--accent); }
+.ios-veil { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; font-size: 13px; line-height: 1.6; color: var(--fg); }
+.ios-veil > div { max-width: 230px; }
+.ios-keys { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; flex: none; }
+.ios-keys.off { opacity: .4; pointer-events: none; }
+.ios-side { min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ios-side .tb-tabs { flex: none; }
+.ios-panel { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 10px; align-content: start; padding-right: 4px; }
+.ios-panel .tb-ta { min-height: 0; }
+.ios-panel .tb-row > .tb-sel, .ios-panel .tb-row > .tb-inp { flex: 1 1 120px; width: auto; }
+.ios-panel summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--fg); }
+.ios-panel details:not([open]).tb-card { gap: 0; }
+.ios-note { font-size: 12px; line-height: 1.6; color: var(--dim); }
+.ios-note a { color: #a5b4fc; }
+.ios-bad, .ios-warn { color: #fde68a; }
+.ios-warn { border-color: #fbbf2455; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; }
+.ios-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; font-size: 12.5px; line-height: 1.6; }
+.ios-yml { max-height: 160px; white-space: pre; word-break: normal; }
+.ios-run, .ios-files, .ios-ax { display: grid; gap: 8px; min-width: 0; }
+.ios-files, .ios-ax { gap: 1px; max-height: 320px; overflow: auto; }
+.ios-file { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--fg); font-size: 12px; text-align: left; }
+.ios-file:hover { background: #ffffff0d; }
+.ios-file span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.ios-file span:last-child { color: var(--dim); white-space: nowrap; }
+.ios-sum { font-size: 13px; font-weight: 600; }
+.ios-steps-run { list-style: none; margin: 0; padding: 0; display: grid; max-height: 340px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.ios-steps-run li { display: flex; align-items: baseline; gap: 8px; padding: 5px 10px; font-size: 12px; }
+.ios-steps-run li + li { border-top: 1px solid var(--border); }
+.ios-steps-run code { font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; }
+.ios-det { flex: 1; min-width: 0; color: var(--dim); overflow-wrap: anywhere; }
+.ios-ms { margin-left: auto; color: var(--dim); font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+.ios-st { width: 12px; text-align: center; flex: none; }
+.st-pass .ios-st { color: #6ee7b7; }
+.st-fail .ios-st, .st-fail .ios-det { color: #fca5a5; }
+.st-run { background: #6366f11f; }
+.st-skip, .st-wait { color: var(--dim); }
+.ios-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+.ios-shots figure { margin: 0; }
+.ios-shots img { width: 100%; border-radius: 10px; border: 1px solid var(--border); display: block; }
+.ios-shots figcaption { font-size: 11px; color: var(--dim); margin-top: 4px; text-align: center; }
+.ios-logbox { height: 340px; overflow: auto; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #07070b; font: 11.5px/1.55 var(--mono); overflow-wrap: anywhere; }
+.lv-error, .lv-fault { color: #fca5a5; }
+.lv-debug, .lv-info { color: var(--dim); }
+.ios-kv { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 14px; font-size: 12.5px; }
+.ios-kv dt { color: var(--dim); }
+.ios-kv dd { margin: 0; overflow-wrap: anywhere; }
+.ios-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font-size: 12.5px; line-height: 1.5; }
+.ios-checks li { display: flex; gap: 10px; }
+.ios-checks b { flex: none; min-width: 32px; }
+.ck-fail b { color: #fca5a5; }
+.ck-warn b { color: #fde68a; }
+.ck-pass b { color: #6ee7b7; }
+.ck-info b { color: var(--dim); }
+@media (max-width: 860px) {
+  .ios-root, .ios-main, .ios-side { flex: none; min-height: 0; }
+  .ios-main { display: flex; flex-direction: column; }
+  .ios-phone { flex: none; height: 62vh; }
+  .ios-panel { overflow: visible; }
+}

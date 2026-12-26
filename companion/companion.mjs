@@ -1405,8 +1405,16 @@ function iosJob(kind, fn) {
   return { job: job.id };
 }
 
+// The first simctl call after an Xcode install starts CoreSimulator and can take minutes. Callers share one
+// run, and a request that would outlive a tunnel's limit gets null ("still starting") and asks again.
+let iosListing = null;
+async function iosList() {
+  iosListing ||= simctl(['list', '-j'], { timeoutMs: 15 * 60 * 1000 }).then(r => JSON.parse(r.stdout)).finally(() => { iosListing = null; });
+  let timer;
+  try { return await Promise.race([iosListing, new Promise(r => { timer = setTimeout(r, 45000, null); })]); } finally { clearTimeout(timer); }
+}
 async function iosDeviceState(udid) {
-  const j = JSON.parse((await simctl(['list', 'devices', '-j'])).stdout);
+  const j = JSON.parse((await simctl(['list', 'devices', '-j'], { timeoutMs: 180000 })).stdout);
   for (const list of Object.values(j.devices || {})) for (const d of list) if (d.udid === udid) return d;
   throw iosErr(404, 'Simulator not found.');
 }
@@ -1659,7 +1667,8 @@ async function handleIosRoute(u, req, res) {
     return sendJson(res, 200, { ok: true });
   }
   if (op === 'devices' && GET) {
-    const j = JSON.parse((await simctl(['list', '-j'])).stdout);
+    const j = await iosList();
+    if (!j) return sendJson(res, 200, { pending: true, devices: [], runtimes: [], types: [] });
     const isIos = r => (r.platform ? r.platform === 'iOS' : /\.iOS-/.test(r.identifier));
     const runtimes = (j.runtimes || []).filter(r => r.isAvailable && isIos(r)).map(r => ({ id: r.identifier, name: r.name, version: r.version, types: (r.supportedDeviceTypes || []).map(t => t.identifier) }));
     const names = new Map(runtimes.map(r => [r.id, r]));

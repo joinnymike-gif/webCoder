@@ -17,6 +17,7 @@
   };
   const TOOL_MODULE_PATHS = {
     android: '/tools/android.js',
+    ios: '/tools/ios.js',
     miniprogram: '/tools/miniprogram.js',
     telegram: '/tools/telegram.js',
     douyin: '/tools/douyin.js',
@@ -27,7 +28,7 @@
     pptview: '/tools/docs.js',
     pdfview: '/tools/docs.js',
   };
-  const FULL_HEIGHT_TOOLS = new Set(['android', 'miniprogram', 'telegram', 'douyin', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
+  const FULL_HEIGHT_TOOLS = new Set(['android', 'ios', 'miniprogram', 'telegram', 'douyin', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
   const DEVICE_CATALOG_TOOLS = new Set(['douyin', 'miniprogram', 'telegram', 'android']);
 
   function isZh() {
