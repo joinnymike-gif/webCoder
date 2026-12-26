@@ -371,7 +371,8 @@ jobs:
           nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:47399 > "$RUNNER_TEMP/tunnel.log" 2>&1 &
       - name: Simulator address (open this step)
         run: |
-          for i in $(seq 60); do URL=$(grep -oE 'https://[a-z0-9]+(-[a-z0-9]+)+\\.trycloudflare\\.com' "$RUNNER_TEMP/tunnel.log" | head -1 || true); [ -n "$URL" ] && break; sleep 1; done
+          for i in $(seq 60); do URL=$(grep -oE 'https://[a-z0-9]+(-[a-z0-9]+)+\\.trycloudflare\\.com' "$RUNNER_TEMP/tunnel.log" | head -1 || true); [ -n "$URL" ] && grep -q "Registered tunnel connection" "$RUNNER_TEMP/tunnel.log" && break; sleep 1; done
+          sleep 8
           [ -n "$URL" ] || { cat "$RUNNER_TEMP/tunnel.log"; exit 1; }
           curl -fsS --retry 5 http://127.0.0.1:47399/health > /dev/null
           echo "$URL"

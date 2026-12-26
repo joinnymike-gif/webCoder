@@ -73,6 +73,16 @@ export default async function ui({ step, root, base, token, zip, out, real }) {
       await button('Finish recording').click();
       assert.equal((await page.locator('.ios-root').getByLabel('Test script').inputValue()).trim(), 'tap "Tap me"');
     });
+    if (real) await step('ui: touch lands correctly in landscape', async () => {
+      await script('launch\nwaitFor "Ready" 30\nrotate left\nwait 2', true);
+      const ax = await (await fetch(`${base}/sys/ios/ax?udid=${await page.locator('.ios-top select').first().inputValue()}`, { headers: { authorization: 'Bearer ' + token } })).json();
+      const n = ax.nodes.find(x => x.label === 'Tap me'), c = page.locator('.ios-screen'), r = await c.boundingBox(), b = 6;
+      console.log('     ' + JSON.stringify({ screen: ax.screen, frame: n.frame, canvas: r }));
+      assert.ok(r.width > r.height, 'the picture turns to landscape');
+      const w = Math.max(ax.screen.width, ax.screen.height), h = Math.min(ax.screen.width, ax.screen.height);
+      await page.mouse.click(r.x + b + (r.width - 2 * b) * n.center.x / w, r.y + b + (r.height - 2 * b) * n.center.y / h, { delay: 80 });
+      await script('assert "Tapped 1"\nrotate portrait\nwait 1', true);
+    });
     if (real) {
       await step('ui: failing script reports the crash', async () => { const rows = await script('launch\nwaitFor "Ready" 30\ntap "Crash now"\nwait 3\nassertRunning', false); assert.ok(rows.at(-1).startsWith('fail'), rows.join('\n')); await page.locator('.ios-crash').first().waitFor({ timeout: 5000 }); await shot('4-crash'); });
     } else await step('ui: failing step stops the run', async () => { const rows = await script('launch\nassert "Nope"\nhome', false); assert.deepEqual(rows.map(r => r.split(' ')[0]), ['pass', 'fail', 'skip']); });

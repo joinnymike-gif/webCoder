@@ -44,7 +44,18 @@ const zip = path.join(out, 'WebIDEFixture.app.zip');
 execFileSync('ditto', ['-c', '-k', '--keepParent', app, zip]);
 
 const comp = spawn(process.execPath, [path.join(root, 'companion/companion.mjs'), '--ios-only', '--root', root, '--port', String(PORT)], { stdio: 'inherit', env: { ...process.env, WEBIDE_COMPANION_TOKEN: TOKEN } });
-let udid = '', tunnel = null;
+let udid = '', tunnel = null, tunnelUrl = null;
+async function openTunnel() {
+  let log = '', url = '', last = '';
+  tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', B], { stdio: ['ignore', 'ignore', 'pipe'] });
+  tunnel.stderr.on('data', d => { log += d; }); tunnel.on('error', e => { log += e.message; });
+  // Resolving the name before the tunnel is registered makes the system cache "no such host".
+  for (let i = 0; i < 90 && !(url && /Registered tunnel connection/.test(log)); i++) { await sleep(1000); url = (/https:\/\/[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com/.exec(log) || [''])[0]; }
+  await sleep(8000);
+  for (let i = 0; i < 90; i++) { try { const r = await fetch(url + '/health'); if (r.ok) { console.log(`     tunnel reachable after ${i} retries`); return url; } last = 'HTTP ' + r.status; } catch (e) { last = String(e.cause || e); } await sleep(1000); }
+  console.log(`     tunnel unreachable: ${last}\n${log.replace(/^/gm, '     | ')}`);
+  return '';
+}
 try {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(B + '/health')).ok) break; } catch {} await sleep(250); }
   await step('--ios-only refuses shell and file access', async () => {
@@ -52,6 +63,7 @@ try {
     assert.equal((await fetch(B + '/fs/list', { headers: H })).status, 403);
     assert.equal((await fetch(B + '/sys/ios/devices')).status, 401);
   });
+  if (process.env.IOS_E2E_UI) tunnelUrl = openTunnel();
   await step('status', async () => { const s = await get('status'); sdk = s.sdk; console.log(`     ${s.xcode} · SDK ${s.sdk}`); assert.ok(s.supported, s.reason); });
   const dev = await step('devices', async () => {
     let d; do d = await get('devices'); while (d.pending);
@@ -137,12 +149,8 @@ try {
     // Same path a cloud Mac uses: browser -> Cloudflare quick tunnel -> companion -> Simulator.
     let base = B;
     await step('cloud Mac tunnel streams the live screen', async () => {
-      let log = '';
-      tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', B], { stdio: ['ignore', 'ignore', 'pipe'] });
-      tunnel.stderr.on('data', d => { log += d; }); tunnel.on('error', e => { log += e.message; });
-      let url = ''; for (let i = 0; i < 60 && !url; i++) { await sleep(1000); url = (/https:\/\/[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com/.exec(log) || [''])[0]; }
-      assert.ok(url, log.slice(-600));
-      for (let i = 0; ; i++) { try { if ((await fetch(url + '/health')).ok) break; } catch {} assert.ok(i < 60, 'tunnel never became reachable'); await sleep(1000); }
+      const url = await tunnelUrl;
+      assert.ok(url, 'tunnel never became reachable');
       base = url;
       await job(await post('screen', { udid }));
       const ac = new AbortController(), t = Date.now(), r = await fetch(`${url}/sys/ios/stream?udid=${udid}`, { headers: H, signal: ac.signal });
