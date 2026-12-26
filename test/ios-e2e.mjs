@@ -136,6 +136,18 @@ try {
     assert.ok(c, 'no crash report'); console.log('     ' + c.exception + ' | ' + c.frames.slice(0, 3).join(' | '));
     assert.equal((await get(`running?udid=${udid}&bundle=${BUNDLE}`)).running, false);
   });
+  if (process.env.IOS_E2E_UI) await step('Xcode project: list, build + install, XCUITest', async () => {
+    execFileSync('xcodegen', ['generate', '--quiet', '--spec', path.join(root, 'test/ios-fixture/project.yml')], { stdio: 'inherit' });
+    const x = { udid, path: 'test/ios-fixture/WebIDEFixture.xcodeproj', scheme: 'WebIDEFixture' };
+    try {
+      assert.deepEqual((await post('xcode', { ...x, action: 'list' })).schemes, ['WebIDEFixture']);
+      const t = Date.now(), b = await job(await post('xcode', { ...x, action: 'build' })); assert.equal(b.app.bundleId, BUNDLE); console.log(`     build ${Date.now() - t} ms`);
+      const good = await job(await post('xcode', { ...x, action: 'test', only: ['FixtureUITests/FixtureUITests/testTap'] }));
+      console.log('     ' + JSON.stringify(good).slice(0, 500)); assert.equal(good.passed, true); assert.equal(good.summary.totalTestCount, 1);
+      const bad = await job(await post('xcode', { ...x, action: 'test', only: ['FixtureUITests/FixtureUITests/testFails'] }));
+      assert.equal(bad.passed, false); assert.equal(bad.summary.failedTests, 1); assert.match(JSON.stringify(bad.summary.testFailures), /expected failure/);
+    } finally { fs.rmSync(path.join(root, x.path), { recursive: true, force: true }); }
+  });
   await step('device builds are refused with a clear message', async () => {
     const d = path.join(work, 'Payload', 'Dev.app'); fs.cpSync(app, d, { recursive: true });
     fs.writeFileSync(path.join(d, 'Info.plist'), fs.readFileSync(path.join(d, 'Info.plist'), 'utf8').replace('<string>iPhoneSimulator</string>', '<string>iPhoneOS</string>'));

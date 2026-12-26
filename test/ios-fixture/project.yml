@@ -1,0 +1,19 @@
+# XcodeGen spec for the iOS E2E: exercises "Build & install" and "Run tests" (XCUITest).
+name: WebIDEFixture
+options: { deploymentTarget: { iOS: '17.0' } }
+targets:
+  WebIDEFixture:
+    type: application
+    platform: iOS
+    sources: [main.swift]
+    settings: { INFOPLIST_FILE: Info.plist, PRODUCT_BUNDLE_IDENTIFIER: com.mywebide.fixture, SWIFT_VERSION: '5.0', OTHER_SWIFT_FLAGS: -parse-as-library, GENERATE_INFOPLIST_FILE: NO }
+  FixtureUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [FixtureUITests.swift]
+    settings: { PRODUCT_BUNDLE_IDENTIFIER: com.mywebide.fixture.uitests, GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: '5.0' }
+    dependencies: [{ target: WebIDEFixture }]
+schemes:
+  WebIDEFixture:
+    build: { targets: { WebIDEFixture: all, FixtureUITests: [test] } }
+    test: { targets: [FixtureUITests] }
