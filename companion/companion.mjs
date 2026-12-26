@@ -1660,6 +1660,7 @@ async function handleIosRoute(u, req, res) {
   if (op === 'job' && GET) {
     const j = iosJobs.get(q.get('id') || '');
     if (!j) throw iosErr(404, 'Job not found.');
+    j.polledAt = Date.now();
     const from = Math.max(0, (Number(q.get('since')) || 0) - j.dropped);
     return sendJson(res, 200, { id: j.id, kind: j.kind, status: j.status, log: j.log.slice(from), next: j.dropped + j.log.length, result: j.result, error: j.error, ms: (j.endedAt || Date.now()) - j.startedAt });
   }
@@ -1808,21 +1809,6 @@ async function handleIosRoute(u, req, res) {
       res.on('close', () => up.destroy());
       return;
     }
-    if (op === 'logs') {
-      const level = iosPick(q.get('level') || 'info', ['default', 'info', 'debug'], 'log level'), proc = q.get('process') || '';
-      if (proc && /["\\\r\n]/.test(proc)) throw iosErr(400, 'Invalid process name.');
-      const child = spawn(IOS_XCRUN, ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'ndjson', '--level', level, ...(proc ? ['--predicate', `process == "${proc}"`] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
-      iosStreams.add(child);
-      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-      res.write('\n');
-      const beat = setInterval(() => { if (!res.writableEnded) res.write('\n'); }, 15000);
-      child.stdout.pipe(res);
-      const stop = () => { clearInterval(beat); iosStreams.delete(child); try { child.kill('SIGTERM'); } catch {} };
-      child.on('error', () => { stop(); res.end(); });
-      child.on('close', () => { stop(); res.end(); });
-      res.on('close', stop);
-      return;
-    }
     if (op === 'pasteboard') return sendJson(res, 200, { text: (await simctl(['pbpaste', udid])).stdout });
     if (op === 'files') {
       const root = fs.realpathSync((await simctl(['get_app_container', udid, iosBundle(q.get('bundle')), 'data'])).stdout.trim());
@@ -1882,6 +1868,19 @@ async function handleIosRoute(u, req, res) {
         }));
       }
       case 'terminate': await simctl(['terminate', udid, iosBundle(b.bundle)], { allowFail: true }); return ok();
+      case 'logs': {
+        // Polled as a job: tunnels hold back slow-trickling streams. Stops when nobody has asked for a minute.
+        const level = iosPick(b.level || 'info', ['default', 'info', 'debug'], 'log level'), proc = String(b.process || '');
+        if (/["\\\r\n]/.test(proc)) throw iosErr(400, 'Invalid process name.');
+        return sendJson(res, 200, iosJob('logs', (say, job) => new Promise((resolve, reject) => {
+          const child = job.proc = spawn(IOS_XCRUN, ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'ndjson', '--level', level, ...(proc ? ['--predicate', `process == "${proc}"`] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
+          iosStreams.add(child);
+          const idle = setInterval(() => { if (Date.now() - (job.polledAt || job.startedAt) > 60000) child.kill('SIGTERM'); }, 5000);
+          child.stdout.setEncoding('utf8').on('data', say);
+          child.on('error', reject);
+          child.on('close', () => { clearInterval(idle); iosStreams.delete(child); resolve(); });
+        })));
+      }
       case 'openurl': {
         const url = iosOperand(b.url, 'URL').trim();
         if (!/^[a-z][a-z0-9+.-]*:/i.test(url) || /^(file|javascript|data):/i.test(url)) throw iosErr(400, 'URL needs a scheme such as https:// or myapp://');

@@ -840,31 +840,29 @@ jobs:
 
     // ----- logs -----
     const logBox = h('div', { class: 'ios-logbox', role: 'log' }), logQ = input({ placeholder: T('过滤…', 'Filter…') }), logLevel = select([['default', 'Default'], ['info', 'Info'], ['debug', 'Debug']]), crashBox = h('div', { class: 'ios-run' });
-    let logAbort = null, lines = [];
+    let logJob = '', lines = [];
     const showLine = l => { const q = logQ.value.trim().toLowerCase(); return !q || l.text.toLowerCase().includes(q); };
     const lineEl = l => h('div', { class: 'lv-' + l.level }, l.text);
     logQ.oninput = () => { logBox.replaceChildren(...lines.filter(showLine).slice(-800).map(lineEl)); logBox.scrollTop = logBox.scrollHeight; };
-    const logBtn = btn(T('开始采集', 'Start'), () => {
-      if (logAbort) { logAbort.abort(); return; }
-      const b = needApp(), ac = (logAbort = new AbortController());
-      logBtn.textContent = T('停止采集', 'Stop');
-      (async () => {
-        const r = await api.raw(`logs?udid=${S.udid}&level=${logLevel.value}&process=${encodeURIComponent(S.executables[b] || '')}`, { signal: ac.signal });
-        if (!r.ok) throw new Error((await r.json()).error);
-        const rd = r.body.pipeThrough(new TextDecoderStream()).getReader(); let buf = '';
-        for (;;) {
-          const { value, done } = await rd.read(); if (done) break;
-          buf += value; const parts = buf.split('\n'); buf = parts.pop();
-          const fresh = [];
-          for (const p of parts) { if (!p.startsWith('{')) continue; try { const j = JSON.parse(p); if (j.eventMessage) fresh.push({ level: String(j.messageType || 'Default').toLowerCase(), text: `${String(j.timestamp || '').slice(11, 23)} ${j.subsystem ? `[${j.subsystem}${j.category ? ':' + j.category : ''}] ` : ''}${j.eventMessage}` }); } catch {} }
-          if (!fresh.length) continue;
-          lines = lines.concat(fresh).slice(-8000);
-          const stick = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
-          logBox.append(...fresh.filter(showLine).map(lineEl));
-          while (logBox.childElementCount > 1200) logBox.firstChild.remove();
-          if (stick) logBox.scrollTop = logBox.scrollHeight;
-        }
-      })().catch(e => { if (e.name !== 'AbortError' && alive) toast(e.message, 'error'); }).finally(() => { if (logAbort === ac) logAbort = null; logBtn.textContent = T('开始采集', 'Start'); });
+    const stopLog = () => { if (logJob) api?.post('job/cancel', { id: logJob }).catch(() => {}); logJob = ''; };
+    let logRest = '';
+    function addLog(text) {
+      const parts = (logRest + text).split('\n'), fresh = [];
+      logRest = parts.pop();
+      for (const p of parts) { if (!p.startsWith('{')) continue; try { const j = JSON.parse(p); if (j.eventMessage) fresh.push({ level: String(j.messageType || 'Default').toLowerCase(), text: `${String(j.timestamp || '').slice(11, 23)} ${j.subsystem ? `[${j.subsystem}${j.category ? ':' + j.category : ''}] ` : ''}${j.eventMessage}` }); } catch {} }
+      if (!fresh.length) return;
+      lines = lines.concat(fresh).slice(-8000);
+      const stick = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
+      logBox.append(...fresh.filter(showLine).slice(-1200).map(lineEl));
+      while (logBox.childElementCount > 1200) logBox.firstChild.remove();
+      if (stick) logBox.scrollTop = logBox.scrollHeight;
+    }
+    const logBtn = btn(T('开始采集', 'Start'), async () => {
+      if (logJob) { stopLog(); return; }
+      const st = await act('logs', { level: logLevel.value, process: S.executables[needApp()] || '' }), id = (logJob = st.job);
+      logRest = ''; logBtn.textContent = T('停止采集', 'Stop');
+      api.job(st, addLog, () => alive && logJob === id).catch(e => { if (alive && logJob === id) toast(e.message, 'error'); })
+        .finally(() => { if (logJob === id) logJob = ''; if (!logJob) logBtn.textContent = T('开始采集', 'Start'); });
     }, '');
     const crashView = c => h('details', { class: 'tb-card ios-crash' }, h('summary', {}, `${c.app} · ${c.exception || T('崩溃', 'Crash')} · ${new Date(c.time).toLocaleString()}`), h('pre', { class: 'tb-pre' }, [c.reason, ...c.frames].filter(Boolean).join('\n')), row(btn(T('下载完整报告', 'Download full report'), async () => { const j = await api.get('crashes?file=' + encodeURIComponent(c.file)); downloadBlob(new Blob([j.text]), c.file); })));
     panels.logs.append(card(T('App 日志', 'App log'), row(logBtn, logLevel, logQ, btn(T('清空', 'Clear'), () => { lines = []; logBox.replaceChildren(); }), btn(T('下载', 'Download'), () => downloadBlob(new Blob([lines.map(l => l.text).join('\n')]), `ios-log-${Date.now()}.txt`))), logBox),
@@ -914,6 +912,6 @@ jobs:
       const cand = S.remote ? { ...S.remote, remote: true } : comp?.sysTools ? { base: comp.base, token: comp.token } : null;
       if (cand) try { await connect(cand); } catch (e) { if (alive) renderConnect(e.message); }
     })();
-    return () => { alive = false; stopScreen(); recorder?.stop(); logAbort?.abort(); cleanups.forEach(f => f()); };
+    return () => { alive = false; stopScreen(); recorder?.stop(); stopLog(); cleanups.forEach(f => f()); };
   };
 })();

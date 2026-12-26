@@ -120,15 +120,13 @@ try {
   });
   await step('deep link', async () => { await post('openurl', { udid, url: 'webidefixture://hello' }); await sleep(1500); const open = (await ax()).find(n => /^(Open|打开)$/.test(n.label || '')); if (open) await post('ax/act', { udid, ref: open.ref }); await seen('Opened hello'); });
   await step('home button + memory warning + reactivate', async () => { await post('input', { udid, events: [{ k: 'button', button: 'home' }, { k: 'wait', ms: 1500 }, { k: 'memoryWarning' }] }); await job(await post('launch', { udid, bundle: BUNDLE, keep: true })); await seen('Opened hello'); });
-  await step('log stream', async () => {
-    const ac = new AbortController(), r = await raw(`logs?udid=${udid}&process=WebIDEFixture&level=debug`, { signal: ac.signal });
-    const rd = r.body.getReader(); let text = '';
-    const t = setTimeout(() => ac.abort(), 25000);
+  await step('app log', async () => {
+    const { job: id } = await post('logs', { udid, process: 'WebIDEFixture', level: 'debug' });
     await sleep(2500);
     await post('ax/act', { udid, ref: (await seen('Tap me')).ref });
-    try { while (!text.includes('fixture-tap')) { const { value, done } = await rd.read(); if (done) break; text += Buffer.from(value).toString('utf8'); } } catch {}
-    clearTimeout(t); ac.abort();
+    let text = ''; for (let i = 0, since = 0; i < 40 && !text.includes('fixture-tap'); i++) { await sleep(500); const j = await get(`job?id=${id}&since=${since}`); since = j.next; text += j.log; }
     const line = text.split('\n').find(l => l.includes('fixture-tap')); assert.ok(line, 'log line not seen: ' + text.slice(0, 300)); assert.ok(JSON.parse(line).eventMessage);
+    await post('job/cancel', { id });
   });
   await step('video recording', async () => { await post('record/start', { udid }); await sleep(4000); const r = await raw('record/stop', { method: 'POST', body: JSON.stringify({ udid }) }); const b = Buffer.from(await r.arrayBuffer()); assert.equal(r.status, 200, b.toString().slice(0, 200)); assert.equal(b.toString('latin1', 4, 8), 'ftyp'); fs.writeFileSync(path.join(out, 'record.mp4'), b); });
   await step('crash report capture', async () => {

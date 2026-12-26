@@ -62,7 +62,12 @@ export default async function ui({ step, root, base, token, zip, out, real }) {
       // Aim at the button through its accessibility frame, exactly as a person would aim with the mouse.
       const ax = await (await fetch(`${base}/sys/ios/ax?udid=${await page.locator('.ios-top select').first().inputValue()}`, { headers: { authorization: 'Bearer ' + token } })).json();
       const n = ax.nodes.find(x => x.label === 'Tap me'), r = await page.locator('.ios-screen').boundingBox(), b = 6; // canvas border
+      const before = await page.evaluate(() => (window.__px = () => { const c = document.querySelector('.ios-screen'), d = c.getContext('2d').getImageData(0, Math.floor(c.height * 0.135), c.width, Math.floor(c.height * 0.035)).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] < 128; return Math.round(n / 40); })());
       await page.mouse.click(r.x + b + (r.width - 2 * b) * n.center.x / ax.screen.width, r.y + b + (r.height - 2 * b) * n.center.y / ax.screen.height, { delay: 80 });
+      if (real) { // the picture must follow too: the status label's pixels change from "Hello bob7"
+        const t = Date.now(); await page.waitForFunction(b => window.__px() !== b, before, { timeout: 8000 });
+        console.log(`     picture updated ${Date.now() - t} ms after the click`);
+      }
       await script('assert "Tapped 2"', true);
     });
     await step('ui: record actions into a script', async () => {
