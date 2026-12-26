@@ -1,0 +1,40 @@
+name: iOS Simulator E2E
+
+# Drives a real Apple Simulator through companion.mjs. Runs only when the iOS bridge changes.
+on:
+  push:
+    paths:
+      - companion/companion.mjs
+      - web/tools/ios.js
+      - test/ios-*
+      - test/ios-fixture/**
+      - .github/workflows/ios-e2e.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test/ios-e2e.mjs
+        env:
+          IOS_E2E_OUT: ${{ github.workspace }}/ios-e2e-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-e2e
+          path: ios-e2e-out
+          if-no-files-found: ignore

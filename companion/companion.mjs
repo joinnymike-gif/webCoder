@@ -29,12 +29,17 @@ const opt = (name, dflt) => { const i = args.indexOf('--' + name); return i >= 0
 const ROOT = fs.realpathSync(path.resolve(opt('root', process.cwd())));
 const EXPLICIT_PORT = args.includes('--port');
 const PORT = Number(opt('port', '47399'));
-const TOKEN = opt('token', crypto.randomBytes(24).toString('hex'));
+// A token from the environment is never printed: CI logs of public repositories are public.
+const ENV_TOKEN = String(process.env.WEBIDE_COMPANION_TOKEN || '').trim();
+const TOKEN = opt('token', ENV_TOKEN || crypto.randomBytes(24).toString('hex'));
+const TOKEN_HIDDEN = !!ENV_TOKEN && TOKEN === ENV_TOKEN;
 const SHELL = opt('shell', process.platform === 'win32' ? 'cmd.exe' : (process.env.SHELL || '/bin/sh'));
 const AGENT_CMD = opt('agent-cmd', '');
 const EXTRA_ORIGINS = (opt('origins', '') || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
-const ENABLE_SYS_TOOLS = args.includes('--enable-sys-tools');
-const ENABLE_SSH = ENABLE_SYS_TOOLS || args.includes('--enable-ssh');
+const ENABLE_SYS_TOOLS = args.includes('--enable-sys-tools') && !args.includes('--ios-only');
+const IOS_ONLY = args.includes('--ios-only'); // serves nothing but /health and /sys/ios/* (for cloud Macs behind a tunnel)
+const ENABLE_IOS = ENABLE_SYS_TOOLS || IOS_ONLY;
+const ENABLE_SSH = !IOS_ONLY && (ENABLE_SYS_TOOLS || args.includes('--enable-ssh'));
 const WEBIDE_URL = opt('webide', '');
 const AUTO_OPEN = args.includes('--open');
 const PAIR_TOOL = /^[a-z0-9-]+$/i.test(opt('tool', '')) ? opt('tool', '').toLowerCase() : 'ssh';
@@ -1328,6 +1333,625 @@ async function writeOsClipboard(text) {
   });
 }
 
+// ---------- iOS Simulator bridge (macOS + Xcode; --enable-sys-tools or --ios-only) ----------
+// Real iOS comes from Apple's own Simulator on the user's Mac (or a cloud Mac such as a GitHub
+// macOS runner). Lifecycle and environment go through `xcrun simctl`; live screen, touch and the
+// accessibility tree come from a version-pinned open-source helper, serve-sim (Apache-2.0,
+// https://github.com/EvanBacon/serve-sim), which stays bound to loopback behind this companion.
+const SERVE_SIM_SPEC = 'serve-sim@0.1.51';
+const IOS_XCRUN = process.env.WEBIDE_IOS_XCRUN || 'xcrun'; // override for a wrapper or tests
+const IOS_HELPER_URL = String(process.env.WEBIDE_IOS_HELPER_URL || '').replace(/\/+$/, ''); // attach to a serve-sim you already run
+const IOS_SUPPORTED = process.platform === 'darwin' || !!process.env.WEBIDE_IOS_XCRUN;
+const IOS_TMP = path.join(os.tmpdir(), `webide-ios-${process.pid}`);
+const IOS_MAX_UPLOAD = 2 * 1024 * 1024 * 1024;
+const IOS_JOB_LOG_MAX = 512 * 1024;
+const iosHelpers = new Map(); // udid -> { proc, base, log, ready, input }
+const iosJobs = new Map(); // id -> { id, kind, status, log, dropped, result, error, startedAt, endedAt, proc }
+const iosUploads = new Map(); // id -> { file, name, size, at }
+const iosRecordings = new Map(); // udid -> { proc, file, startedAt }
+const iosStreams = new Set(); // running `log stream` children
+const iosErr = (status, message) => Object.assign(new Error(message), { status });
+const iosUdid = v => { const s = String(v || ''); if (!/^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$/.test(s)) throw iosErr(400, 'Invalid simulator UDID.'); return s; };
+const iosBundle = v => { const s = String(v || ''); if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/.test(s)) throw iosErr(400, 'Invalid bundle identifier.'); return s; };
+// simctl parses its own flags, so a free-form operand must never start with "-".
+const iosOperand = (v, what) => { const s = String(v ?? ''); if (!s || s.startsWith('-') || /[\0\r\n]/.test(s) || s.length > 8192) throw iosErr(400, `Invalid ${what}.`); return s; };
+const iosPick = (v, allowed, what) => { if (!allowed.includes(v)) throw iosErr(400, `Invalid ${what}. Allowed: ${allowed.join(', ')}`); return v; };
+const iosTmp = name => { fs.mkdirSync(IOS_TMP, { recursive: true, mode: 0o700 }); return path.join(IOS_TMP, name); };
+const iosId = () => crypto.randomBytes(9).toString('hex');
+
+function iosRun(cmd, argv, { timeoutMs = 60000, input = null, env = {}, cwd = ROOT, maxOut = 32 * 1024 * 1024, onData = null, onSpawn = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, argv, { cwd, env: { ...process.env, ...env }, shell: false });
+    onSpawn?.(child);
+    const out = [], err = [];
+    let outLen = 0, errLen = 0, settled = false;
+    const done = r => { if (settled) return; settled = true; clearTimeout(timer); resolve(r); };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      done({ code: -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') + '\n[killed: timeout]' });
+    }, timeoutMs);
+    child.stdout.on('data', d => { onData?.(d); if (outLen < maxOut) { out.push(d); outLen += d.length; } });
+    child.stderr.on('data', d => { onData?.(d); if (errLen < maxOut) { err.push(d); errLen += d.length; } });
+    child.on('error', e => { if (settled) return; settled = true; clearTimeout(timer); reject(e.code === 'ENOENT' ? iosErr(501, `${cmd} not found. Install Xcode and run: sudo xcode-select -s /Applications/Xcode.app`) : e); });
+    child.on('close', code => done({ code: code ?? -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input ?? undefined);
+  });
+}
+async function simctl(argv, opts = {}) {
+  const r = await iosRun(IOS_XCRUN, ['simctl', ...argv], opts);
+  if (r.code !== 0 && !opts.allowFail) throw iosErr(502, (r.stderr || r.stdout || `simctl ${argv[0]} failed (${r.code})`).trim().slice(0, 4000));
+  return r;
+}
+async function plistToJson(input, file) {
+  const r = await iosRun(IOS_XCRUN === 'xcrun' ? 'plutil' : IOS_XCRUN, [...(IOS_XCRUN === 'xcrun' ? [] : ['plutil']), '-convert', 'json', '-o', '-', file || '-'], { input: file ? null : input, timeoutMs: 15000 });
+  if (r.code !== 0) throw iosErr(422, 'Could not parse property list: ' + (r.stderr || r.stdout).trim().slice(0, 400));
+  return JSON.parse(r.stdout);
+}
+
+// Long operations run as jobs: a proxy or tunnel in front may cut requests after ~100 s.
+function iosJob(kind, fn) {
+  for (const [id, j] of iosJobs) if (j.endedAt && Date.now() - j.endedAt > 30 * 60 * 1000) iosJobs.delete(id);
+  const job = { id: iosId(), kind, status: 'running', log: '', dropped: 0, result: null, error: '', startedAt: Date.now(), endedAt: 0, proc: null, cancelled: false };
+  iosJobs.set(job.id, job);
+  const say = d => {
+    job.log += typeof d === 'string' ? d : d.toString('utf8');
+    if (job.log.length > IOS_JOB_LOG_MAX) { const cut = job.log.length - IOS_JOB_LOG_MAX; job.log = job.log.slice(cut); job.dropped += cut; }
+  };
+  Promise.resolve().then(() => fn(say, job)).then(
+    r => { job.result = r ?? {}; job.status = 'done'; },
+    e => { job.error = job.cancelled ? 'Cancelled.' : (e.message || String(e)); job.status = 'failed'; },
+  ).finally(() => { job.endedAt = Date.now(); job.proc = null; });
+  return { job: job.id };
+}
+
+async function iosDeviceState(udid) {
+  const j = JSON.parse((await simctl(['list', 'devices', '-j'])).stdout);
+  for (const list of Object.values(j.devices || {})) for (const d of list) if (d.udid === udid) return d;
+  throw iosErr(404, 'Simulator not found.');
+}
+
+function iosFindApps(dir, depth = 5) {
+  const hits = [];
+  const walk = (d, left) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (!e.isDirectory() || e.name === '__MACOSX') continue;
+      const abs = path.join(d, e.name);
+      if (e.name.endsWith('.app')) { if (fs.existsSync(path.join(abs, 'Info.plist'))) hits.push(abs); } else if (left > 0) walk(abs, left - 1);
+    }
+  };
+  walk(dir, depth);
+  return hits;
+}
+async function iosAppInfo(app) {
+  const p = await plistToJson(null, path.join(app, 'Info.plist')).catch(() => null);
+  if (!p) throw iosErr(422, `Cannot read Info.plist in ${path.basename(app)}.`);
+  const exe = path.join(app, p.CFBundleExecutable || path.basename(app, '.app'));
+  let archs = [];
+  if (fs.existsSync(exe)) {
+    const r = await iosRun(IOS_XCRUN, ['lipo', '-archs', exe], { timeoutMs: 15000 }).catch(() => null);
+    if (r?.code === 0) archs = r.stdout.trim().split(/\s+/).filter(Boolean);
+  }
+  return {
+    bundleId: p.CFBundleIdentifier || '', name: p.CFBundleDisplayName || p.CFBundleName || path.basename(app, '.app'),
+    version: p.CFBundleShortVersionString || '', build: p.CFBundleVersion || '', minOS: p.MinimumOSVersion || '',
+    executable: p.CFBundleExecutable || '', platforms: p.CFBundleSupportedPlatforms || [], archs,
+    schemes: (p.CFBundleURLTypes || []).flatMap(t => t.CFBundleURLSchemes || []),
+  };
+}
+async function iosInstallApp(udid, app, say) {
+  const info = await iosAppInfo(app);
+  if (info.platforms.length && !info.platforms.includes('iPhoneSimulator')) {
+    throw iosErr(422, `${info.name} is a device build (${info.platforms.join(', ')}; ${info.archs.join('/') || 'arm64'}). Apple's Simulator only runs builds made for the iphonesimulator SDK. Rebuild with: xcodebuild -sdk iphonesimulator -configuration Debug build`);
+  }
+  say(`Installing ${info.bundleId} ${info.version} (${info.build}) [${info.archs.join(' ')}]\n`);
+  await simctl(['install', udid, app], { timeoutMs: 10 * 60 * 1000 });
+  say('Installed.\n');
+  return info;
+}
+const iosTakeUpload = id => {
+  const up = iosUploads.get(String(id || ''));
+  if (!up) throw iosErr(404, 'Upload not found or expired. Upload the file again.');
+  iosUploads.delete(up.id);
+  return up;
+};
+
+function iosHelperRequest(helper, method, pathname, { body = null, timeoutMs = 30000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(helper.base + pathname);
+    const data = body == null ? null : Buffer.from(JSON.stringify(body));
+    const rq = http.request(u, { method, headers: { ...(data && { 'content-type': 'application/json', 'content-length': data.length }) }, timeout: timeoutMs }, rs => {
+      const chunks = [];
+      rs.on('data', c => chunks.push(c));
+      rs.on('end', () => resolve({ status: rs.statusCode, type: rs.headers['content-type'] || '', body: Buffer.concat(chunks) }));
+      rs.on('error', reject);
+    });
+    rq.on('timeout', () => rq.destroy(iosErr(504, 'Simulator helper timed out.')));
+    rq.on('error', reject);
+    rq.end(data);
+  });
+}
+function iosFreePort() {
+  return new Promise((resolve, reject) => {
+    const s = http.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
+  });
+}
+async function iosHelper(udid) {
+  const cur = iosHelpers.get(udid);
+  if (cur) return cur.ready;
+  const h = { udid, proc: null, base: IOS_HELPER_URL, log: '', ready: null, sock: null, sockOpening: null, queue: Promise.resolve(), dead: false };
+  iosHelpers.set(udid, h);
+  h.ready = (async () => {
+    if ((await iosDeviceState(udid)).state !== 'Booted') throw iosErr(409, 'Boot the simulator first.');
+    if (!h.base) {
+      if (Number(process.versions.node.split('.')[0]) < 20) throw iosErr(501, `Live screen needs Node.js 20 or newer (found ${process.version}).`);
+      const port = await iosFreePort();
+      const env = { ...process.env };
+      delete env.SERVE_SIM_AUTH_TOKEN; delete env.WEBIDE_COMPANION_TOKEN;
+      // Own process group, so npx and the helper it starts are stopped together.
+      h.proc = spawn('npx', ['-y', SERVE_SIM_SPEC, udid, '--port', String(port), '--codec', 'mjpeg'], { cwd: os.tmpdir(), env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+      const note = d => { h.log = (h.log + d.toString('utf8')).slice(-8000); };
+      h.proc.stdout.on('data', note); h.proc.stderr.on('data', note);
+      h.proc.on('error', e => { h.dead = true; h.log += '\n' + e.message; });
+      h.proc.on('exit', () => { h.dead = true; h.sock?.destroy(); if (iosHelpers.get(udid) === h) iosHelpers.delete(udid); });
+      h.base = `http://127.0.0.1:${port}`;
+    }
+    for (const until = Date.now() + 180000; Date.now() < until;) {
+      if (h.dead) break;
+      const r = await iosHelperRequest(h, 'GET', `/helper/${udid}/config`, { timeoutMs: 5000 }).catch(() => null);
+      if (r?.status === 200) { try { if (JSON.parse(r.body).width > 0) return h; } catch {} }
+      await new Promise(r2 => setTimeout(r2, 500));
+    }
+    throw iosErr(502, `Could not start the live screen helper (${SERVE_SIM_SPEC}).\n${h.log.slice(-1500)}`);
+  })();
+  h.ready.catch(() => iosStopHelper(udid, h));
+  return h.ready;
+}
+function iosStopHelper(udid, only = null) {
+  const h = iosHelpers.get(udid) || only;
+  if (!h || (only && h !== only)) return;
+  if (iosHelpers.get(udid) === h) iosHelpers.delete(udid);
+  h.dead = true;
+  h.sock?.destroy();
+  if (h.proc?.pid) { try { process.kill(-h.proc.pid, 'SIGTERM'); } catch { try { h.proc.kill('SIGTERM'); } catch {} } }
+}
+
+// Input channel: one client WebSocket per helper; frames are [tag][JSON] (serve-sim HID protocol).
+function iosInputSocket(h) {
+  if (h.sock && !h.sock.destroyed) return Promise.resolve(h.sock);
+  return (h.sockOpening ||= new Promise((resolve, reject) => {
+    const rq = http.request(new URL(`${h.base}/helper/${h.udid}/ws`), {
+      headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': crypto.randomBytes(16).toString('base64') }, timeout: 10000,
+    });
+    rq.on('upgrade', (_rs, sock) => {
+      sock.setNoDelay(true); sock.setTimeout(0);
+      sock.on('data', () => {}); // config pushes and pings are not needed; every frame we send is short
+      const drop = () => { if (h.sock === sock) h.sock = null; sock.destroy(); };
+      sock.on('error', drop); sock.on('close', drop); sock.on('end', drop);
+      h.sock = sock;
+      resolve(sock);
+    });
+    rq.on('response', rs => { rs.resume(); reject(iosErr(502, `Simulator input channel refused (HTTP ${rs.statusCode}).`)); });
+    rq.on('timeout', () => rq.destroy(iosErr(504, 'Simulator input channel timed out.')));
+    rq.on('error', reject);
+    rq.end();
+  }).finally(() => { h.sockOpening = null; }));
+}
+function iosWsFrame(tag, obj) {
+  const payload = Buffer.concat([Buffer.from([tag]), Buffer.from(obj ? JSON.stringify(obj) : '')]);
+  const mask = crypto.randomBytes(4), len = payload.length;
+  const head = len < 126 ? Buffer.from([0x82, 0x80 | len]) : Buffer.from([0x82, 0x80 | 126, len >> 8, len & 255]);
+  for (let i = 0; i < len; i++) payload[i] ^= mask[i & 3];
+  return Buffer.concat([head, mask, payload]);
+}
+const iosUnit = v => { const n = Number(v); if (!Number.isFinite(n)) throw iosErr(400, 'Touch coordinates must be numbers.'); return Math.min(1, Math.max(0, n)); };
+const IOS_PHASES = ['begin', 'move', 'end'];
+const IOS_BUTTONS = { home: {}, app_switcher: {}, lock: {}, siri: {}, 'volume-up': { page: 12, usage: 233 }, 'volume-down': { page: 12, usage: 234 }, action: { page: 11, usage: 45 } };
+const IOS_ORIENTATIONS = ['portrait', 'portrait_upside_down', 'landscape_left', 'landscape_right'];
+const IOS_SHIFTED = { '!': '1', '@': '2', '#': '3', $: '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0', _: '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '~': '`', '<': ',', '>': '.', '?': '/' };
+const IOS_KEYS = (() => {
+  const m = { '\n': 40, '\t': 43, ' ': 44, '-': 45, '=': 46, '[': 47, ']': 48, '\\': 49, ';': 51, "'": 52, '`': 53, ',': 54, '.': 55, '/': 56, 0: 39 };
+  for (let i = 0; i < 26; i++) m[String.fromCharCode(97 + i)] = 4 + i;
+  for (let i = 1; i <= 9; i++) m[i] = 29 + i;
+  return m;
+})();
+function iosInputFrames(e) {
+  const F = (tag, obj) => ({ frame: iosWsFrame(tag, obj) });
+  switch (e?.k) {
+    case 'touch': return [F(0x03, { type: iosPick(e.type, IOS_PHASES, 'touch phase'), x: iosUnit(e.x), y: iosUnit(e.y), ...(e.edge ? { edge: iosPick(Number(e.edge), [1, 2, 3, 4], 'edge') } : {}) })];
+    case 'pinch': return [F(0x05, { type: iosPick(e.type, IOS_PHASES, 'touch phase'), x1: iosUnit(e.x1), y1: iosUnit(e.y1), x2: iosUnit(e.x2), y2: iosUnit(e.y2) })];
+    case 'button': return [F(0x04, { button: iosPick(e.button, Object.keys(IOS_BUTTONS), 'button'), ...IOS_BUTTONS[e.button] })];
+    case 'key': {
+      const usage = Number(e.usage);
+      if (!Number.isInteger(usage) || usage < 1 || usage > 0xe7) throw iosErr(400, 'Invalid key usage.');
+      return [F(0x06, { type: iosPick(e.type, ['down', 'up'], 'key phase'), usage })];
+    }
+    case 'rotate': return [F(0x07, { orientation: iosPick(e.orientation, IOS_ORIENTATIONS, 'orientation') })];
+    case 'memoryWarning': return [F(0x09)];
+    case 'keyboard': return [F(0x0c)];
+    case 'wait': return [{ wait: Math.min(3000, Math.max(0, Number(e.ms) || 0)) }];
+    case 'text': {
+      const out = [];
+      for (const ch of String(e.text ?? '').slice(0, 2000)) {
+        const base = IOS_SHIFTED[ch] ?? (/[A-Z]/.test(ch) ? ch.toLowerCase() : ch), usage = IOS_KEYS[base];
+        if (!usage) throw iosErr(400, 'Text has characters outside the US keyboard; use paste.');
+        const shift = base !== ch;
+        if (shift) out.push(F(0x06, { type: 'down', usage: 0xe1 }));
+        out.push(F(0x06, { type: 'down', usage }), F(0x06, { type: 'up', usage }));
+        if (shift) out.push(F(0x06, { type: 'up', usage: 0xe1 }));
+        out.push({ wait: 25 });
+      }
+      return out;
+    }
+    default: throw iosErr(400, 'Unknown input event.');
+  }
+}
+async function iosSendInput(udid, events) {
+  if (!Array.isArray(events) || events.length > 500) throw iosErr(400, 'events must be an array (max 500).');
+  const steps = events.flatMap(iosInputFrames); // validate everything before sending anything
+  if (steps.reduce((n, s) => n + (s.wait || 0), 0) > 60000) throw iosErr(400, 'Input sequence is too long.');
+  const h = await iosHelper(udid);
+  const work = h.queue.then(async () => {
+    for (const s of steps) {
+      if (s.wait != null) { await new Promise(r => setTimeout(r, s.wait)); continue; }
+      (await iosInputSocket(h)).write(s.frame);
+    }
+  });
+  h.queue = work.catch(() => {});
+  await work;
+  return { ok: true, sent: steps.length };
+}
+
+function iosParseCrash(file, withText) {
+  const raw = fs.readFileSync(file, 'utf8');
+  const nl = raw.indexOf('\n');
+  let head = {}, body = {};
+  try { head = JSON.parse(raw.slice(0, nl)); } catch {}
+  try { body = JSON.parse(raw.slice(nl + 1)); } catch {}
+  const thr = body.threads?.[body.faultingThread];
+  const images = body.usedImages || [];
+  return {
+    file: path.basename(file), time: fs.statSync(file).mtimeMs, app: head.app_name || body.procName || '', bundleId: head.bundleID || body.bundleInfo?.CFBundleIdentifier || '',
+    version: head.app_version || '', simulator: /CoreSimulator/.test(body.procPath || '') || /CoreSimulator/.test(raw.slice(0, 20000)),
+    exception: [body.exception?.type, body.exception?.signal].filter(Boolean).join(' / '), reason: body.termination?.indicator || (body.asi ? Object.values(body.asi).flat().join(' ') : ''),
+    frames: (thr?.frames || []).slice(0, 25).map((f, i) => `${i} ${images[f.imageIndex]?.name || '?'} ${f.symbol ? `${f.symbol} + ${f.symbolLocation ?? 0}` : `+ ${f.imageOffset ?? 0}`}${f.sourceFile ? ` (${f.sourceFile}:${f.sourceLine})` : ''}`),
+    ...(withText && { text: raw.slice(0, 1024 * 1024) }),
+  };
+}
+
+const IOS_PRIVACY = ['all', 'calendar', 'contacts-limited', 'contacts', 'location', 'location-always', 'photos-add', 'photos', 'media-library', 'microphone', 'motion', 'reminders', 'siri'];
+const IOS_TEXT_SIZES = ['extra-small', 'small', 'medium', 'large', 'extra-large', 'extra-extra-large', 'extra-extra-extra-large', 'accessibility-medium', 'accessibility-large', 'accessibility-extra-large', 'accessibility-extra-extra-large', 'accessibility-extra-extra-extra-large'];
+const iosCoord = p => {
+  const lat = Number(p?.lat), lon = Number(p?.lon);
+  if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180)) throw iosErr(400, 'Invalid latitude or longitude.');
+  return `${lat},${lon}`;
+};
+
+async function handleIosRoute(u, req, res) {
+  if (!ENABLE_IOS) return sendJson(res, 403, { error: 'iOS Simulator tools disabled. Restart companion with --enable-sys-tools.' });
+  const op = u.pathname.slice('/sys/ios/'.length), q = u.searchParams;
+  const GET = req.method === 'GET', POST = req.method === 'POST';
+  if (op === 'status' && GET) {
+    const st = { supported: IOS_SUPPORTED, platform: process.platform, arch: process.arch, node: process.version, helper: SERVE_SIM_SPEC, helpers: [...iosHelpers.keys()], recording: [...iosRecordings.keys()], xcode: '', reason: '' };
+    if (!IOS_SUPPORTED) st.reason = 'iOS Simulator needs macOS with Xcode.';
+    else {
+      const r = await iosRun(IOS_XCRUN === 'xcrun' ? 'xcodebuild' : IOS_XCRUN, [...(IOS_XCRUN === 'xcrun' ? [] : ['xcodebuild']), '-version'], { timeoutMs: 30000 }).catch(e => ({ code: 1, stdout: '', stderr: e.message }));
+      if (r.code === 0) st.xcode = r.stdout.trim().replace(/\n/g, ' · ');
+      else { st.supported = false; st.reason = (r.stderr || 'Xcode is not installed.').trim().slice(0, 600); }
+    }
+    return sendJson(res, 200, st);
+  }
+  if (!IOS_SUPPORTED) return sendJson(res, 501, { error: 'iOS Simulator needs macOS with Xcode.' });
+
+  if (op === 'job' && GET) {
+    const j = iosJobs.get(q.get('id') || '');
+    if (!j) throw iosErr(404, 'Job not found.');
+    const from = Math.max(0, (Number(q.get('since')) || 0) - j.dropped);
+    return sendJson(res, 200, { id: j.id, kind: j.kind, status: j.status, log: j.log.slice(from), next: j.dropped + j.log.length, result: j.result, error: j.error, ms: (j.endedAt || Date.now()) - j.startedAt });
+  }
+  if (op === 'job/cancel' && POST) {
+    const j = iosJobs.get(String((await readJson(req)).id || ''));
+    if (!j) throw iosErr(404, 'Job not found.');
+    j.cancelled = true;
+    try { j.proc?.kill('SIGINT'); } catch {}
+    return sendJson(res, 200, { ok: true });
+  }
+  if (op === 'devices' && GET) {
+    const j = JSON.parse((await simctl(['list', '-j'])).stdout);
+    const isIos = r => (r.platform ? r.platform === 'iOS' : /\.iOS-/.test(r.identifier));
+    const runtimes = (j.runtimes || []).filter(r => r.isAvailable && isIos(r)).map(r => ({ id: r.identifier, name: r.name, version: r.version, types: (r.supportedDeviceTypes || []).map(t => t.identifier) }));
+    const names = new Map(runtimes.map(r => [r.id, r]));
+    const devices = Object.entries(j.devices || {}).filter(([rt]) => names.has(rt)).flatMap(([rt, list]) => list.filter(d => d.isAvailable !== false)
+      .map(d => ({ udid: d.udid, name: d.name, state: d.state, runtime: names.get(rt).name, version: names.get(rt).version, type: d.deviceTypeIdentifier || '' })));
+    const types = (j.devicetypes || []).filter(t => /iPhone|iPad/.test(t.name)).map(t => ({ id: t.identifier, name: t.name }));
+    return sendJson(res, 200, { devices, runtimes, types });
+  }
+  if (op === 'create' && POST) {
+    const b = await readJson(req);
+    const r = await simctl(['create', iosOperand(b.name, 'name').slice(0, 80), iosOperand(b.type, 'device type'), iosOperand(b.runtime, 'runtime')]);
+    return sendJson(res, 200, { udid: r.stdout.trim() });
+  }
+  if (op === 'upload' && POST) {
+    // Chunked: tunnels cap request size. `id` is empty for the first chunk.
+    for (const [k, v] of iosUploads) if (Date.now() - v.at > 60 * 60 * 1000) { iosUploads.delete(k); fs.rmSync(v.file, { force: true }); }
+    let up = iosUploads.get(q.get('id') || '');
+    if (!up) {
+      if (q.get('id')) throw iosErr(404, 'Upload not found or expired.');
+      const ext = (/\.(tar\.gz|[A-Za-z0-9]{1,8})$/.exec(q.get('name') || '') || [''])[0].toLowerCase(), id = iosId();
+      up = { id, file: iosTmp(`up-${id}${ext}`), name: q.get('name') || '', ext, size: 0, at: 0 };
+      fs.writeFileSync(up.file, '', { mode: 0o600 });
+      iosUploads.set(id, up);
+    }
+    if (Number(q.get('offset') || 0) !== up.size) throw iosErr(409, `Expected offset ${up.size}.`);
+    const chunk = await readBody(req);
+    if (up.size + chunk.length > IOS_MAX_UPLOAD) throw iosErr(413, 'File too large (2 GB).');
+    fs.appendFileSync(up.file, chunk);
+    up.size += chunk.length; up.at = Date.now();
+    return sendJson(res, 200, { id: up.id, size: up.size });
+  }
+  if (op === 'crashes' && GET) {
+    const dir = path.join(os.homedir(), 'Library', 'Logs', 'DiagnosticReports'), since = Number(q.get('since')) || 0;
+    const want = q.get('bundle') || '', one = q.get('file') || '';
+    if (one) {
+      if (!/^[^/\\]+\.ips$/.test(one)) throw iosErr(400, 'Invalid report name.');
+      return sendJson(res, 200, iosParseCrash(path.join(dir, one), true));
+    }
+    let names = [];
+    try { names = fs.readdirSync(dir).filter(n => n.endsWith('.ips')); } catch {}
+    const list = names.map(n => ({ n, t: fs.statSync(path.join(dir, n)).mtimeMs })).filter(x => x.t >= since).sort((a, b) => b.t - a.t).slice(0, 60)
+      .map(x => { try { return iosParseCrash(path.join(dir, x.n), false); } catch { return null; } })
+      .filter(c => c && c.simulator && (!want || c.bundleId === want));
+    return sendJson(res, 200, { crashes: list });
+  }
+  if (op === 'xcode' && POST) {
+    const b = await readJson(req);
+    const action = iosPick(b.action, ['build', 'test', 'list'], 'action');
+    const proj = safePath(iosOperand(b.path, 'project path')), ext = path.extname(proj);
+    if (!fs.existsSync(proj)) throw iosErr(404, 'Project not found under the companion root.');
+    const src = { '.xcworkspace': ['-workspace', proj], '.xcodeproj': ['-project', proj], '.xctestrun': ['-xctestrun', proj] }[ext];
+    if (!src) throw iosErr(400, 'Path must end with .xcworkspace, .xcodeproj or .xctestrun.');
+    const xc = (argv, o) => iosRun(IOS_XCRUN, ['xcodebuild', ...argv], { cwd: path.dirname(proj), ...o });
+    if (action === 'list') {
+      const r = await xc([...src, '-list', '-json'], { timeoutMs: 90000 });
+      if (r.code !== 0) throw iosErr(502, r.stderr.trim().slice(0, 2000));
+      const j = JSON.parse(r.stdout.slice(r.stdout.indexOf('{')));
+      return sendJson(res, 200, { schemes: (j.workspace || j.project || {}).schemes || [] });
+    }
+    const udid = iosUdid(b.udid);
+    if (ext !== '.xctestrun') src.push('-scheme', iosOperand(b.scheme, 'scheme'));
+    if (ext === '.xctestrun' && action === 'build') throw iosErr(400, 'A .xctestrun file can only be tested.');
+    const only = (Array.isArray(b.only) ? b.only : []).filter(Boolean).map(t => '-only-testing:' + iosOperand(t, 'test id'));
+    return sendJson(res, 200, iosJob('xcode-' + action, async (say, job) => {
+      const work = iosTmp('xc-' + job.id), dd = path.join(work, 'dd'), bundle = path.join(work, 'r.xcresult');
+      fs.mkdirSync(work, { recursive: true });
+      try {
+        const verb = action === 'build' ? ['build'] : ext === '.xctestrun' ? ['test-without-building'] : ['test'];
+        const argv = [...verb, ...src, '-destination', `id=${udid}`, '-derivedDataPath', dd, ...(action === 'test' ? ['-resultBundlePath', bundle, ...only] : []), 'CODE_SIGNING_ALLOWED=NO'];
+        const r = await xc(argv, { timeoutMs: 60 * 60 * 1000, onData: say, maxOut: 64 * 1024, onSpawn: c => { job.proc = c; } });
+        if (action === 'build') {
+          if (r.code !== 0) throw iosErr(502, `xcodebuild failed (${r.code}).`);
+          const prod = path.join(dd, 'Build', 'Products');
+          const app = iosFindApps(prod, 2).find(a => /-iphonesimulator$/.test(path.basename(path.dirname(a))) && !/-Runner\.app$/.test(a));
+          if (!app) throw iosErr(502, 'Build succeeded but produced no .app for the simulator.');
+          return { app: await iosInstallApp(udid, app, say) };
+        }
+        let summary = null;
+        const s = await iosRun(IOS_XCRUN, ['xcresulttool', 'get', 'test-results', 'summary', '--path', bundle], { timeoutMs: 60000 }).catch(() => null);
+        if (s?.code === 0) { try { summary = JSON.parse(s.stdout); } catch {} }
+        if (r.code !== 0 && !summary) throw iosErr(502, `xcodebuild test failed (${r.code}).`);
+        return { passed: r.code === 0, summary };
+      } finally { fs.rmSync(work, { recursive: true, force: true }); }
+    }));
+  }
+
+  // ---- everything below targets one simulator ----
+  const b = POST ? await readJson(req) : {};
+  const udid = iosUdid(POST ? b.udid : q.get('udid'));
+  if (GET) {
+    if (op === 'apps') {
+      const j = await plistToJson((await simctl(['listapps', udid])).stdout);
+      const apps = Object.entries(j).map(([id, a]) => ({ bundleId: id, name: a.CFBundleDisplayName || a.CFBundleName || id, version: a.CFBundleShortVersionString || a.CFBundleVersion || '', executable: a.CFBundleExecutable || '', user: a.ApplicationType === 'User' }));
+      return sendJson(res, 200, { apps: apps.sort((x, y) => (y.user - x.user) || x.name.localeCompare(y.name)) });
+    }
+    if (op === 'running') {
+      const bundle = iosBundle(q.get('bundle'));
+      const r = await simctl(['spawn', udid, 'launchctl', 'list'], { timeoutMs: 20000 });
+      const row = r.stdout.split('\n').map(l => l.trim().split(/\s+/)).find(c => c[2]?.startsWith(`UIKitApplication:${bundle}[`) && /^\d+$/.test(c[0]));
+      return sendJson(res, 200, { running: !!row, pid: row ? Number(row[0]) : 0 });
+    }
+    if (op === 'screenshot') {
+      const file = iosTmp(`shot-${iosId()}.png`);
+      try {
+        await simctl(['io', udid, 'screenshot', '--type=png', file], { timeoutMs: 40000 });
+        const png = fs.readFileSync(file);
+        res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length, 'cache-control': 'no-store' });
+        return res.end(png);
+      } finally { fs.rmSync(file, { force: true }); }
+    }
+    if (op === 'config' || op === 'ax') {
+      const h = await iosHelper(udid);
+      const r = await iosHelperRequest(h, 'GET', `/helper/${udid}/` + (op === 'ax' ? `ax/snapshot${q.get('all') === '1' ? '?all=1' : ''}` : 'config'));
+      res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(r.body);
+    }
+    if (op === 'stream') {
+      const h = await iosHelper(udid);
+      const up = http.get(new URL(`${h.base}/helper/${udid}/stream.mjpeg`), rs => {
+        if (rs.statusCode !== 200) { rs.resume(); return sendJson(res, 502, { error: `Live screen unavailable (HTTP ${rs.statusCode}).` }); }
+        res.writeHead(200, { 'content-type': rs.headers['content-type'] || 'multipart/x-mixed-replace; boundary=frame', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+        rs.pipe(res);
+        rs.on('error', () => res.destroy());
+      });
+      up.on('error', e => { if (!res.headersSent) sendJson(res, 502, { error: e.message }); else res.destroy(); });
+      res.on('close', () => up.destroy());
+      return;
+    }
+    if (op === 'logs') {
+      const level = iosPick(q.get('level') || 'info', ['default', 'info', 'debug'], 'log level'), proc = q.get('process') || '';
+      if (proc && /["\\\r\n]/.test(proc)) throw iosErr(400, 'Invalid process name.');
+      const child = spawn(IOS_XCRUN, ['simctl', 'spawn', udid, 'log', 'stream', '--style', 'ndjson', '--level', level, ...(proc ? ['--predicate', `process == "${proc}"`] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
+      iosStreams.add(child);
+      res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+      res.write('\n');
+      const beat = setInterval(() => { if (!res.writableEnded) res.write('\n'); }, 15000);
+      child.stdout.pipe(res);
+      const stop = () => { clearInterval(beat); iosStreams.delete(child); try { child.kill('SIGTERM'); } catch {} };
+      child.on('error', () => { stop(); res.end(); });
+      child.on('close', () => { stop(); res.end(); });
+      res.on('close', stop);
+      return;
+    }
+    if (op === 'pasteboard') return sendJson(res, 200, { text: (await simctl(['pbpaste', udid])).stdout });
+    if (op === 'files') {
+      const root = fs.realpathSync((await simctl(['get_app_container', udid, iosBundle(q.get('bundle')), 'data'])).stdout.trim());
+      const abs = path.resolve(root, '.' + path.sep + (q.get('path') || ''));
+      const real = fs.existsSync(abs) ? fs.realpathSync(abs) : '';
+      if (!real) throw iosErr(404, 'Not found.');
+      if (real !== root && !real.startsWith(root + path.sep)) throw iosErr(403, 'Path escapes the app container.');
+      const st = fs.statSync(real);
+      if (st.isDirectory()) {
+        const entries = fs.readdirSync(real, { withFileTypes: true }).map(e => { let size = 0; try { size = fs.statSync(path.join(real, e.name)).size; } catch {} return { name: e.name, dir: e.isDirectory(), size }; });
+        return sendJson(res, 200, { entries: entries.sort((x, y) => (y.dir - x.dir) || x.name.localeCompare(y.name)) });
+      }
+      if (st.size > 50 * 1024 * 1024) throw iosErr(413, 'File too large (50 MB).');
+      const data = fs.readFileSync(real);
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': data.length, 'cache-control': 'no-store' });
+      return res.end(data);
+    }
+  }
+  if (POST) {
+    const ok = extra => sendJson(res, 200, { ok: true, ...extra });
+    switch (op) {
+      case 'boot': return sendJson(res, 200, iosJob('boot', async (say, job) => {
+        const t = Date.now();
+        const r = await simctl(['boot', udid], { allowFail: true, timeoutMs: 120000 });
+        if (r.code !== 0 && !/current state: Booted/i.test(r.stderr)) throw iosErr(502, r.stderr.trim());
+        await simctl(['bootstatus', udid, '-b'], { timeoutMs: 10 * 60 * 1000, onData: say, onSpawn: c => { job.proc = c; } });
+        return { ms: Date.now() - t };
+      }));
+      case 'shutdown': iosStopHelper(udid); { const r = await simctl(['shutdown', udid], { allowFail: true }); if (r.code !== 0 && !/current state: Shutdown/i.test(r.stderr)) throw iosErr(502, r.stderr.trim()); } return ok();
+      case 'erase': iosStopHelper(udid); await simctl(['shutdown', udid], { allowFail: true }); await simctl(['erase', udid], { timeoutMs: 120000 }); return ok();
+      case 'delete': iosStopHelper(udid); await simctl(['shutdown', udid], { allowFail: true }); await simctl(['delete', udid], { timeoutMs: 120000 }); return ok();
+      case 'screen': return sendJson(res, 200, iosJob('screen', async say => { say(`Starting ${SERVE_SIM_SPEC}…\n`); await iosHelper(udid); return {}; }));
+      case 'install': {
+        const up = iosTakeUpload(b.upload);
+        return sendJson(res, 200, iosJob('install', async say => {
+          const dir = iosTmp('x-' + up.id);
+          try {
+            fs.mkdirSync(dir, { recursive: true });
+            const r = /gz$/.test(up.ext) ? await iosRun('tar', ['-xzf', up.file, '-C', dir], { timeoutMs: 300000 })
+              : await iosRun(process.platform === 'darwin' ? 'ditto' : 'unzip', process.platform === 'darwin' ? ['-x', '-k', up.file, dir] : ['-q', up.file, '-d', dir], { timeoutMs: 300000 });
+            if (r.code !== 0) throw iosErr(422, 'Could not unpack the archive: ' + r.stderr.trim().slice(0, 500));
+            const app = iosFindApps(dir)[0];
+            if (!app) throw iosErr(422, 'No .app bundle found. Upload an .ipa, or a .zip / .tar.gz of the .app folder.');
+            return await iosInstallApp(udid, app, say);
+          } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(up.file, { force: true }); }
+        }));
+      }
+      case 'uninstall': await simctl(['uninstall', udid, iosBundle(b.bundle)]); return ok();
+      case 'launch': {
+        const argv = (Array.isArray(b.args) ? b.args : []).map(String).slice(0, 50);
+        const env = {};
+        for (const [k, v] of Object.entries(b.env || {})) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) env['SIMCTL_CHILD_' + k] = String(v);
+        const t = Date.now();
+        const r = await simctl(['launch', ...(b.keep ? [] : ['--terminate-running-process']), udid, iosBundle(b.bundle), ...argv], { env, timeoutMs: 90000 });
+        return ok({ pid: Number((/:\s*(\d+)\s*$/.exec(r.stdout) || [])[1]) || 0, ms: Date.now() - t });
+      }
+      case 'terminate': await simctl(['terminate', udid, iosBundle(b.bundle)], { allowFail: true }); return ok();
+      case 'openurl': {
+        const url = iosOperand(b.url, 'URL').trim();
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(url) || /^(file|javascript|data):/i.test(url)) throw iosErr(400, 'URL needs a scheme such as https:// or myapp://');
+        await simctl(['openurl', udid, url], { timeoutMs: 60000 }); return ok();
+      }
+      case 'push': {
+        const payload = b.payload && typeof b.payload === 'object' ? b.payload : null;
+        if (!payload?.aps) throw iosErr(400, 'Push payload must be JSON with an "aps" key.');
+        await simctl(['push', udid, iosBundle(b.bundle), '-'], { input: JSON.stringify(payload) }); return ok();
+      }
+      case 'location': {
+        if (b.clear) await simctl(['location', udid, 'clear']);
+        else if (Array.isArray(b.route)) {
+          if (b.route.length < 2 || b.route.length > 500) throw iosErr(400, 'A route needs 2 to 500 points.');
+          const speed = Math.min(500, Math.max(0.1, Number(b.speed) || 15));
+          await simctl(['location', udid, 'start', `--speed=${speed}`, ...b.route.map(iosCoord)]);
+        } else await simctl(['location', udid, 'set', iosCoord(b)]);
+        return ok();
+      }
+      case 'privacy': await simctl(['privacy', udid, iosPick(b.action, ['grant', 'revoke', 'reset'], 'action'), iosPick(b.service, IOS_PRIVACY, 'service'), ...(b.bundle ? [iosBundle(b.bundle)] : [])]); return ok();
+      case 'ui': {
+        if (b.appearance) await simctl(['ui', udid, 'appearance', iosPick(b.appearance, ['light', 'dark'], 'appearance')]);
+        if (b.textSize) await simctl(['ui', udid, 'content_size', iosPick(b.textSize, IOS_TEXT_SIZES, 'text size')]);
+        if (b.contrast) await simctl(['ui', udid, 'increase_contrast', iosPick(b.contrast, ['enabled', 'disabled'], 'contrast')]);
+        return ok();
+      }
+      case 'statusbar': {
+        if (b.clear) await simctl(['status_bar', udid, 'clear']);
+        else {
+          const level = Math.min(100, Math.max(0, Math.round(Number(b.battery ?? 100))));
+          const bars = Math.min(3, Math.max(0, Math.round(Number(b.wifi ?? 3))));
+          await simctl(['status_bar', udid, 'override', '--time', iosOperand(b.time || '9:41', 'time').slice(0, 40), '--batteryState', iosPick(b.batteryState || 'charged', ['charging', 'charged', 'discharging'], 'battery state'), '--batteryLevel', String(level),
+            '--dataNetwork', iosPick(b.network || 'wifi', ['wifi', '3g', '4g', 'lte', 'lte-a', 'lte+', '5g', '5g+', '5g-uwb', '5g-uc', 'hide'], 'network'), '--wifiMode', 'active', '--wifiBars', String(bars), '--cellularMode', 'active', '--cellularBars', '4']);
+        }
+        return ok();
+      }
+      case 'pasteboard': await simctl(['pbcopy', udid], { input: String(b.text ?? '').slice(0, 262144) }); return ok();
+      case 'addmedia': {
+        const up = iosTakeUpload(b.upload);
+        try { await simctl(['addmedia', udid, up.file], { timeoutMs: 120000 }); } finally { fs.rmSync(up.file, { force: true }); }
+        return ok();
+      }
+      case 'keychain-reset': await simctl(['keychain', udid, 'reset']); return ok();
+      case 'notify': {
+        const post = (name, set) => simctl(['spawn', udid, 'notifyutil', ...(set == null ? [] : ['-s', name, String(set)]), '-p', name]);
+        const what = iosPick(b.event, ['shake', 'biometric-enroll', 'biometric-unenroll', 'biometric-match', 'biometric-fail'], 'event');
+        if (what === 'shake') await post('com.apple.UIKit.SimulatorShake');
+        else if (what === 'biometric-enroll') await post('com.apple.BiometricKit.enrollmentChanged', 1);
+        else if (what === 'biometric-unenroll') await post('com.apple.BiometricKit.enrollmentChanged', 0);
+        else for (const kind of ['pearl', 'fingerTouch']) await post(`com.apple.BiometricKit_Sim.${kind}.${what === 'biometric-match' ? 'match' : 'nomatch'}`);
+        return ok();
+      }
+      case 'input': return sendJson(res, 200, await iosSendInput(udid, b.events));
+      case 'ax/act': {
+        const h = await iosHelper(udid);
+        const r = await iosHelperRequest(h, 'POST', `/helper/${udid}/ax/act`, { body: { ref: String(b.ref || ''), action: b.action === 'longpress' ? 'longpress' : 'tap' } });
+        res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8' });
+        return res.end(r.body);
+      }
+      case 'record/start': {
+        if (iosRecordings.has(udid)) throw iosErr(409, 'Already recording.');
+        const file = iosTmp(`rec-${iosId()}.mp4`);
+        const proc = spawn(IOS_XCRUN, ['simctl', 'io', udid, 'recordVideo', '--codec=h264', '--force', file], { stdio: 'ignore' });
+        const rec = { proc, file, startedAt: Date.now(), closed: new Promise(r => { proc.on('close', r); proc.on('error', r); }) };
+        iosRecordings.set(udid, rec);
+        return ok();
+      }
+      case 'record/stop': {
+        const rec = iosRecordings.get(udid);
+        if (!rec) throw iosErr(409, 'Not recording.');
+        iosRecordings.delete(udid);
+        try {
+          rec.proc.kill('SIGINT'); // simctl finalizes the MP4 on SIGINT
+          await Promise.race([rec.closed, new Promise(r => setTimeout(r, 30000))]);
+          if (!fs.existsSync(rec.file)) throw iosErr(502, 'Recording produced no file.');
+          const mp4 = fs.readFileSync(rec.file);
+          res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': mp4.length, 'cache-control': 'no-store' });
+          return res.end(mp4);
+        } finally { try { rec.proc.kill('SIGKILL'); } catch {} fs.rmSync(rec.file, { force: true }); }
+      }
+    }
+  }
+  return sendJson(res, 404, { error: 'Unknown iOS endpoint.' });
+}
+function cleanupIos() {
+  for (const udid of [...iosHelpers.keys()]) iosStopHelper(udid);
+  for (const r of iosRecordings.values()) { try { r.proc.kill('SIGINT'); } catch {} }
+  for (const c of iosStreams) { try { c.kill('SIGTERM'); } catch {} }
+  for (const j of iosJobs.values()) { try { j.proc?.kill('SIGINT'); } catch {} }
+  try { fs.rmSync(IOS_TMP, { recursive: true, force: true }); } catch {}
+}
+
 function cleanupSysLanShareOnly() {
   if (!lanShare) return;
   try { lanShare.server?.close(); } catch {}
@@ -1348,8 +1972,10 @@ const reqHandler = async (req, res) => {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
-    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, ssh: ENABLE_SSH, sysTools: ENABLE_SYS_TOOLS, platform: process.platform, root: ROOT });
+    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, ssh: ENABLE_SSH, sysTools: ENABLE_SYS_TOOLS, ios: ENABLE_IOS, platform: process.platform, root: ROOT });
     if (!tokenOk((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) return sendJson(res, 401, { error: 'Pairing token required.' });
+    if (u.pathname.startsWith('/sys/ios/')) return await handleIosRoute(u, req, res);
+    if (IOS_ONLY) return sendJson(res, 403, { error: 'This companion runs with --ios-only.' });
     if (u.pathname === '/sys/ssh/config' && req.method === 'GET') {
       if (!ENABLE_SSH) return sendJson(res, 403, { error: 'SSH disabled. Restart companion with --enable-ssh or --enable-sys-tools.' });
       return sendJson(res, 200, { hosts: parseSshConfigFile() });
@@ -1413,6 +2039,7 @@ const reqHandler = async (req, res) => {
     }
     return sendJson(res, 404, { error: 'Unknown endpoint.' });
   } catch (e) {
+    if (res.headersSent) return res.destroy();
     return sendJson(res, e.status || 500, { error: e.message || 'Companion error.' });
   }
 };
@@ -1423,7 +2050,7 @@ const server = USE_TLS
 
 server.on('upgrade', (req, socket, head) => {
   const u = new URL(req.url, 'http://127.0.0.1');
-  if (!originOk(req.headers.origin || '') || !tokenOk(u.searchParams.get('token') || '')) { socket.destroy(); return; }
+  if (IOS_ONLY || !originOk(req.headers.origin || '') || !tokenOk(u.searchParams.get('token') || '')) { socket.destroy(); return; }
   const key = req.headers['sec-websocket-key'];
   if (!key) { socket.destroy(); return; }
   socket.setTimeout(0);
@@ -1465,9 +2092,10 @@ function startListening(p) {
     const baseUrl = `${COMP_SCHEME}://127.0.0.1:${activePort}`;
     console.log('WebIDE companion listening on ' + baseUrl);
     console.log('Root folder : ' + ROOT);
-    console.log('Pairing token: ' + TOKEN);
+    console.log('Pairing token: ' + (TOKEN_HIDDEN ? '(from WEBIDE_COMPANION_TOKEN)' : TOKEN));
+    if (ENABLE_IOS && process.platform === 'darwin') console.log('iOS Simulator: ENABLED' + (IOS_ONLY ? ' (--ios-only: shell, files and git are off)' : ''));
     if (ENABLE_SSH) console.log('Web SSH      : ENABLED' + (ENABLE_SYS_TOOLS ? ' (+ --enable-sys-tools)' : ' (--enable-ssh)'));
-    if (WEBIDE_URL) {
+    if (WEBIDE_URL && !TOKEN_HIDDEN) {
       const pairUrl = `${WEBIDE_URL.replace(/\/$/, '')}/#comp=${encodeURIComponent(baseUrl)}~${TOKEN}~${PAIR_TOOL}`;
       console.log('Auto-pair URL: ' + pairUrl);
       if (AUTO_OPEN) openBrowserUrl(pairUrl);
@@ -1489,6 +2117,7 @@ startListening(PORT);
 const shutdownComp = () => {
   removePidFile();
   cleanupSysProcs();
+  cleanupIos();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();
 };
