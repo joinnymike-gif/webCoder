@@ -134,7 +134,7 @@ try {
   });
   if (process.env.IOS_E2E_UI) {
     const { default: ui } = await import('./ios-ui-e2e.mjs');
-    await ui({ step, root, base: B, token: TOKEN, udid, zip, out });
+    await ui({ real: true, step, root, base: B, token: TOKEN, udid, zip, out });
   }
   await step('terminate + uninstall', async () => { await post('terminate', { udid, bundle: BUNDLE }); await post('uninstall', { udid, bundle: BUNDLE }); assert.ok(!(await get('apps?udid=' + udid)).apps.some(x => x.bundleId === BUNDLE)); });
   await step('shutdown', async () => post('shutdown', { udid }));

@@ -500,11 +500,13 @@ jobs:
       }
     }
     let sideways = false;
+    const fit = () => { const k = Math.min((phone.clientWidth - 12) / canvas.width, (phone.clientHeight - 12) / canvas.height); if (k > 0) { canvas.style.width = canvas.width * k + 12 + 'px'; canvas.style.height = canvas.height * k + 12 + 'px'; } };
+    const sizer = new ResizeObserver(fit); sizer.observe(phone); cleanups.push(() => sizer.disconnect());
     function paint(bmp) {
       const rot = ROTATION[orientation] || 0, turn = rot === 180 || (rot && bmp.width < bmp.height) ? rot : 0;
       sideways = !!turn;
       const w = Math.abs(turn) === 90 ? bmp.height : bmp.width, hh = Math.abs(turn) === 90 ? bmp.width : bmp.height;
-      if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; phone.classList.toggle('land', w > hh); }
+      if (canvas.width !== w || canvas.height !== hh) { canvas.width = w; canvas.height = hh; fit(); }
       const g = canvas.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
       if (turn === 90) g.setTransform(0, 1, -1, 0, w, 0); else if (turn === -90) g.setTransform(0, -1, 1, 0, 0, hh); else if (turn === 180) g.setTransform(-1, 0, 0, -1, w, hh);
@@ -532,7 +534,7 @@ jobs:
     }
     const send = e => { if (api && booted()) { queue.push({ t: performance.now(), e }); pump(); } };
     let drag = null;
-    const at = ev => { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height)) }; };
+    const at = ev => { const r = canvas.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (ev.clientX - r.left - canvas.clientLeft) / canvas.clientWidth)), y: Math.min(1, Math.max(0, (ev.clientY - r.top - canvas.clientTop) / canvas.clientHeight)) }; };
     const raw = p => (sideways ? toRaw(orientation, p.x, p.y) : p);
     const touch = (type, p) => {
       if (drag.pinch) { const a = raw(p), b = raw({ x: 1 - p.x, y: 1 - p.y }); send({ k: 'pinch', type, x1: a.x, y1: a.y, x2: b.x, y2: b.y }); } else send({ k: 'touch', type, ...raw(p), ...(drag.edge && { edge: drag.edge }) });
@@ -814,7 +816,7 @@ jobs:
     panels.auto.append(
       card(T('一键全流程测试', 'One-click full test'), note(T('依次验证：冷启动、前后台、旋转、深色模式、超大字体、推送、定位、内存警告、深链、随机压力、重启与崩溃，并生成带截图的报告。', 'Checks cold launch, backgrounding, rotation, dark mode, large text, push, location, memory warning, deep link, monkey test, relaunch and crashes, then builds a report with screenshots.')), row(btn(T('开始全流程测试', 'Run full test'), async () => { needApp(); await runScript(fullPlan(S.schemes[S.bundle], zh)); }, ''), stopBtn)),
       card(T('测试脚本', 'Test script'), scriptTa, row(btn(T('运行脚本', 'Run script'), () => runScript(scriptTa.value), ''), recScript, btn(T('填入全流程模板', 'Insert full test'), () => { if (scriptTa.value.trim() && !confirm(T('替换当前脚本？', 'Replace the current script?'))) return; scriptTa.value = S.script = fullPlan(S.schemes[S.bundle], zh); })),
-        h('details', {}, h('summary', { class: 'tb-lbl' }, T('命令参考', 'Command reference')), h('pre', { class: 'tb-pre' }, ['launch [args…]   activate   terminate', 'tap "Label" | tap 0.5 0.3   longpress "Label"', 'type "text"   key enter|esc|delete|tab|space|up|down|left|right', 'swipe up|down|left|right   home   lock   rotate portrait|left|right', 'wait 2   waitFor "Label" 15', 'assert "Label"   assertNot "Label"   assertRunning   assertNoCrash', 'screenshot "name"   dark on|off   textSize accessibility-large', 'open "myapp://x"   push "message"   location 31.23 121.47', 'permission grant|revoke|reset photos', 'memoryWarning   shake   faceid enroll|match|fail   monkey 100 42'].join('\n')))),
+        h('details', {}, h('summary', {}, T('命令参考', 'Command reference')), h('pre', { class: 'tb-pre' }, ['launch [args…]   activate   terminate', 'tap "Label" | tap 0.5 0.3   longpress "Label"', 'type "text"   key enter|esc|delete|tab|space|up|down|left|right', 'swipe up|down|left|right   home   lock   rotate portrait|left|right', 'wait 2   waitFor "Label" 15', 'assert "Label"   assertNot "Label"   assertRunning   assertNoCrash', 'screenshot "name"   dark on|off   textSize accessibility-large', 'open "myapp://x"   push "message"   location 31.23 121.47', 'permission grant|revoke|reset photos', 'memoryWarning   shake   faceid enroll|match|fail   monkey 100 42'].join('\n')))),
       runBox,
       card(T('界面元素', 'Screen elements'), row(btn(T('读取当前界面', 'Read current screen'), async () => { need(); const j = await axNodes(); axBox.replaceChildren(...j.nodes.map(n => h('button', { type: 'button', class: 'ios-file', title: T('点击：在模拟器上点按该元素', 'Click to tap this element in the simulator'), onclick: () => act('ax/act', { ref: n.ref }).catch(e => toast(e.message, 'error')) }, h('span', {}, n.label || n.value || T('（无标签）', '(no label)')), h('span', {}, `${n.role || n.type}${n.enabled === false ? T(' · 禁用', ' · disabled') : ''}`)))); const bad = j.nodes.filter(n => /button|link|field|switch|slider/i.test(n.role || n.type) && !n.label).length; if (bad) axBox.prepend(h('div', { class: 'ios-note ios-bad' }, T(`${bad} 个可交互元素没有无障碍标签`, `${bad} interactive element(s) have no accessibility label`))); })), axBox));
 

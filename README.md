@@ -12,9 +12,9 @@
 
 ## 中文文档
 
-一个轻量的隐私优先本地浏览器 IDE 与 50 款开发者小工具合集：**所有用户数据、工作区文件、目录句柄、Git 快照与 VS Code 插件均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`，不再放行任何 CDN 域或 `'unsafe-inline'`。
+一个轻量的隐私优先本地浏览器 IDE 与 52 款开发者小工具合集：**所有用户数据、工作区文件、目录句柄、Git 快照与 VS Code 插件均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`，不再放行任何 CDN 域或 `'unsafe-inline'`。
 
-> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 50 款支持独立二级子域名直达的开发者小工具（41 款纯前端本地运行 + 9 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
+> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 52 款支持独立二级子域名直达的开发者小工具（42 款纯前端本地运行 + 10 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
 
 ### 目录结构
 
@@ -24,7 +24,7 @@
 | [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | WebIDE 前端单页应用（已从单文件拆分：HTML 只作薄壳，逻辑与样式为独立文件，由 bridge 以 ETag/静态缓存方式托管），内置 IndexedDB 虚拟文件系统（`webide-browser-v1`）、File System Access API 本地目录接入、纯前端 ZIP 解包/导出、极简首页、资源管理器、全文搜索、浏览器侧 Source Control、VS Code 插件市场与扩展宿主、多工程任务栏、Monaco 编辑器、Diff 视图与浏览器沙箱终端 |
 | [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | VS Code 插件代码的沙盒宿主：运行在 `<iframe sandbox="allow-scripts">`（不带 `allow-same-origin`，不透明源）中，插件代码无法触及主页面的 DOM、localStorage/sessionStorage、Cookie 与 IndexedDB，只能通过 postMessage RPC 使用父页面显式授予的能力（命令、补全/悬停/格式化/代码操作等语言服务、工作区文件读写、配置与状态同步） |
 | [web/vendor/](web/vendor/) | 自托管的第三方依赖（Monaco 0.52.2、xterm 5.5.0、markdown-it 14.1.0、Prettier 3.3.3，版本见 `vendor/VERSIONS.txt`），bridge 以一年不可变缓存托管，IDE 可完全离线加载，不再运行时请求 cdnjs/jsDelivr |
-| [web/tools/](web/tools/) | 内置开发者工具箱（51 款小工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`） |
+| [web/tools/](web/tools/) | 内置开发者工具箱（52 款小工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`ios.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`） |
 | [site/launch.html](site/launch.html) | 独立入口页，点击 **Open WebIDE** 直接跳转到本地 IDE 服务地址 `http://127.0.0.1:47321/` |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | 容器化单机部署配置（Node 22 Alpine + Caddy 自动 HTTPS 反向代理，内存限制 512MB） |
 | [.env.example](.env.example) | 公网部署与反爬虫/IP 限流环境变量模板 |
@@ -69,7 +69,7 @@ docker compose up -d --build
 ```
 
 内置零鉴权防护（无需密码即可直接打开，同时防止代理带宽被刷）：
-- **SEO / AEO / GEO 与反爬虫**：公开页面 `/`、`/en`、`/zh`（中英文落地页，含 `WebApplication`、`ItemList`（全部 50 款工具）、`HowTo` 与 10 问 `FAQPage` 结构化数据）、`/llms.txt`、`/llms-full.txt` 与 `/sitemap.xml` 允许主流搜索引擎与 AI 答案/生成式检索爬虫（Googlebot、Google-Extended、Bingbot、Baiduspider、Sogou、GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、DeepSeekBot、Applebot-Extended 等）抓取，并可读取渲染页面所需的静态脚本与样式；每个工具子域名（`<id>.mywebide.com`）自动注入独立的标题、关键词、`WebApplication + BreadcrumbList + FAQPage` JSON-LD、语义化 `<noscript>` 摘要与专属 `/sitemap.xml`；主站 `/sitemap.xml` 同时列出全部工具子域名；`www.<域名>` 的公开页面在裸域名也受服务时 301 跳转到裸域名；`/robots.txt` 屏蔽 `/proxy/`、`/session` 与 `/tls-ask`，canonical / hreflang 按请求域名自动生成绝对地址。其他爬虫/脚本 UA（`Scrapy`、`python-requests`、`curl`、SEO 抓取器等）及所有爬虫访问 `/session`、`/proxy/*` 时一律拦截；`/session` Token 绑定客户端 IP 与 UA 哈希（2 小时滑动失效）。预发布/私有部署可设 `WEBIDE_NOINDEX=1` 恢复全站 `Disallow: /` + `noindex`。
+- **SEO / AEO / GEO 与反爬虫**：公开页面 `/`、`/en`、`/zh`（中英文落地页，含 `WebApplication`、`ItemList`（全部 52 款工具）、`HowTo` 与 10 问 `FAQPage` 结构化数据）、`/llms.txt`、`/llms-full.txt` 与 `/sitemap.xml` 允许主流搜索引擎与 AI 答案/生成式检索爬虫（Googlebot、Google-Extended、Bingbot、Baiduspider、Sogou、GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、DeepSeekBot、Applebot-Extended 等）抓取，并可读取渲染页面所需的静态脚本与样式；每个工具子域名（`<id>.mywebide.com`）自动注入独立的标题、关键词、`WebApplication + BreadcrumbList + FAQPage` JSON-LD、语义化 `<noscript>` 摘要与专属 `/sitemap.xml`；主站 `/sitemap.xml` 同时列出全部工具子域名；`www.<域名>` 的公开页面在裸域名也受服务时 301 跳转到裸域名；`/robots.txt` 屏蔽 `/proxy/`、`/session` 与 `/tls-ask`，canonical / hreflang 按请求域名自动生成绝对地址。其他爬虫/脚本 UA（`Scrapy`、`python-requests`、`curl`、SEO 抓取器等）及所有爬虫访问 `/session`、`/proxy/*` 时一律拦截；`/session` Token 绑定客户端 IP 与 UA 哈希（2 小时滑动失效）。预发布/私有部署可设 `WEBIDE_NOINDEX=1` 恢复全站 `Disallow: /` + `noindex`。
 - **单 IP 频率与流量限制**：触发上限返回 `429` 与 `Retry-After`（页面 `WEBIDE_RL_PAGE=120`/分钟、会话 `WEBIDE_RL_SESSION=20`/分钟、搜索/元信息 `WEBIDE_RL_PROXY=60`/分钟、ZIP/VSIX 下载 `WEBIDE_RL_DL=15`/分钟且单 IP 每 10 分钟下载总量上限 `WEBIDE_RL_DL_MB=500` MB）。
 
 #### 环境变量与浏览器存储分布
@@ -138,12 +138,12 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 - **页面接入**：命令面板 `Companion: Connect…` 输入地址与令牌完成配对；`Terminal: New Companion Terminal` 打开真实 Shell 终端（装有可选依赖 `node-pty` 时为真 PTY，否则管道模式）；另有 `/exec`、`/git`、`/fs/*` HTTP 接口供页面调用真实命令与文件操作。启动时附加 `--enable-ssh` 可启用内置 **Web SSH 终端**，附加 `--enable-sys-tools` 可同时启用 SSH 与全部 8 款本机系统运维工具；`companion/native/` 下的独立 Go 原生二进制同样完整支持 `--enable-sys-tools`，无 Node.js 环境下可通过 `/companion/install-sys.sh`（或 `.ps1` / `/companion/install-sys/<toolId>.sh`）自动检测并免 Node 一键启动或手动下载对应平台二进制。
 - **自检覆盖**：`test/test.mjs` 会真实启动 companion 并验证令牌鉴权、根目录 confinement、exec/git 与 WebSocket 终端回显。
 
-### 内置开发者工具箱（50 款小工具）
+### 内置开发者工具箱（52 款小工具）
 
 - **快捷入口**：首页底部 **《开发者工具箱》** 默认展示最常使用的 Top 5 工具（初始为 `json`、`encoder`、`regex`、`timestamp`、`jwt`，按本地使用频次自动排序，点击 **全部** 可展开搜索与分类筛选）；也可通过左侧活动栏工具图标或命令面板 `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` 打开。
-- **独立二级子域名直达**：全部 50 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时只需配置泛域名 DNS（`*.example.com`），[Caddyfile](Caddyfile) 已默认启用 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）为全部子域名提供 HTTPS。
-- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 16 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
-- **隐私分层**：包含 **41 款纯前端本地工具**（含浏览器原生 P2P WebRTC 远程桌面控制，所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）与 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具与远程桌面可选键鼠注入需 `--enable-sys-tools`）。
+- **独立二级子域名直达**：全部 52 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时只需配置泛域名 DNS（`*.example.com`），[Caddyfile](Caddyfile) 已默认启用 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）为全部子域名提供 HTTPS。
+- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`ios.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 16 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
+- **隐私分层**：包含 **42 款纯前端本地工具**（含浏览器原生 P2P WebRTC 远程桌面控制，所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）与 **10 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 9 款系统运维工具与远程桌面可选键鼠注入需 `--enable-sys-tools`）。
 
 #### 开发工具（20 款 · 纯前端本地运行）
 
@@ -197,11 +197,12 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | PPT 在线查看 | `pptview` | [pptview.mywebide.com](https://pptview.mywebide.com/) | 纯浏览器本地只读预览 `.pptx` 幻灯片、缩略图、备注与全屏放映 |
 | PDF 在线查看 | `pdfview` | [pdfview.mywebide.com](https://pdfview.mywebide.com/) | 纯浏览器本地高清只读预览 PDF 文档、目录检索、缩放打印与页码跳转 |
 
-#### 系统运维、模拟器与 SSH（14 款 · 5 款浏览器原生 + 9 款需本机 Companion）
+#### 系统运维、模拟器与 SSH（15 款 · 5 款浏览器原生 + 10 款需本机 Companion）
 
 | 名称 | ID | 二级子域名（点击直达） | 说明 | Companion 参数 |
 | --- | --- | --- | --- | --- |
 | Web 安卓模拟器 | `android` | [android.mywebide.com](https://android.mywebide.com/) | 当前页运行 Android 17（wasmdroid Wasm 内核 + OPFS + 内置 Wisp 联网 + 本地 `.apk`/`.apks`/`.xapk`/`.apkm` arm64 预检 + 真机指纹伪装与风控检测套件） | 无需（纯浏览器本地） |
+| 在线 iOS 模拟器 | `ios` | [ios.mywebide.com](https://ios.mywebide.com/) | 在网页里操控 Apple 官方模拟器（自己的 Mac，或 GitHub Actions 云 Mac）：实时画面与触控、安装、推送/定位/权限/深链、脚本录制与一键全流程测试、XCUITest、日志、崩溃与 HTML/JUnit 报告；IPA 体检纯浏览器本地完成 | `--enable-sys-tools`（需 macOS + Xcode + Node.js 20+）；IPA 体检无需 |
 | 微信小程序模拟器 | `miniprogram` | [miniprogram.mywebide.com](https://miniprogram.mywebide.com/) | 纯前端沙箱运行 WXML/WXSS/JS/WXS、rpx 适配、自定义组件、`wx.*` API、5 Tab DevTools 与 ZIP 导入导出 | 无需（纯浏览器本地） |
 | Telegram 小程序模拟器 | `telegram` | [telegram.mywebide.com](https://telegram.mywebide.com/) | 手机版 Telegram Mini App 沙箱（WebApp 9.0 SDK、主题变量、安全区标尺、Main/SecondaryButton、HMAC-SHA256 验签与 DevTools） | 无需（纯浏览器本地） |
 | 抖音小站模拟器 | `douyin` | [douyin.mywebide.com](https://douyin.mywebide.com/) | 在线预览与量化评估抖音小站 AI 小游戏（PC 键鼠 + 手机多点触控、Feed 安全区遮罩、FPS/合规评分与 Agent 自动化 API） | 无需（纯浏览器本地） |
@@ -215,6 +216,8 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 开发缓存清理 | `cacheclean` | [cacheclean.mywebide.com](https://cacheclean.mywebide.com/) | 安全扫描并清理 npm / pnpm / brew / Xcode 等白名单缓存 | `--enable-sys-tools` |
 | Hosts 分组切换 | `hosts` | [hosts.mywebide.com](https://hosts.mywebide.com/) | 读取系统 `/etc/hosts`、本地环境分组管理与合成应用 | `--enable-sys-tools` |
 | Brew / npm 更新检查 | `updater` | [updater.mywebide.com](https://updater.mywebide.com/) | 扫描 Homebrew 与全局 npm 过时包并一键升级 | `--enable-sys-tools` |
+
+> **关于 iOS 模拟器**：浏览器与 Linux 服务器都不能运行现代 arm64 iOS App，因此画面来自 Mac 上的 Apple Simulator（`simctl` + 开源 [serve-sim](https://github.com/EvanBacon/serve-sim)，Apache-2.0，版本已锁定，首次使用时由 `npx` 下载）。只能安装 `iphonesimulator` 构建，App Store / 真机 IPA 只能做体检。没有 Mac 时，把页面里生成的工作流放进自己的仓库即可使用云 Mac：`companion.mjs --ios-only` 只开放模拟器接口，令牌取自环境变量 `WEBIDE_COMPANION_TOKEN` 且不会打印。`companion/native` 原生版不含 iOS 功能。真机模拟器端到端测试见 [test/ios-e2e.mjs](test/ios-e2e.mjs)。
 
 ### 常用快捷键
 
@@ -245,9 +248,9 @@ node test/test.mjs
 
 ## English Documentation
 
-A lightweight, privacy-first browser IDE and 50-tool Developer Toolbox where **all user data—workspaces, local directory handles, cloned repositories, snapshot history, and downloaded VS Code extensions—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` — no CDN hosts, no `'unsafe-inline'`.
+A lightweight, privacy-first browser IDE and 52-tool Developer Toolbox where **all user data—workspaces, local directory handles, cloned repositories, snapshot history, and downloaded VS Code extensions—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` — no CDN hosts, no `'unsafe-inline'`.
 
-> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 50 built-in mini-tools on dedicated subdomains (41 pure browser-local + 9 optional local Companion tools for Web SSH and system ops); one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
+> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 52 built-in mini-tools on dedicated subdomains (42 pure browser-local + 10 optional local Companion tools for Web SSH and system ops); one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
 
 ### Repository Layout
 
@@ -257,7 +260,7 @@ A lightweight, privacy-first browser IDE and 50-tool Developer Toolbox where **a
 | [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | Single-page WebIDE (split from the former single file: the HTML is a thin shell, logic and styles ship as separate assets served with ETag/static caching) featuring IndexedDB persistence (`webide-browser-v1`), File System Access API integration, pure-JS ZIP unpack/export, minimalist home screen, Explorer, Search, browser-local Source Control, VS Code Marketplace & Extension Host, multi-project taskbar, Monaco Editor & Diff view, and an isolated browser shell |
 | [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | Sandboxed host for VS Code extension code: runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origin` (opaque origin), so extension code cannot reach the main page's DOM, localStorage/sessionStorage, cookies or IndexedDB, and can only use the capabilities the parent explicitly grants over postMessage RPC (commands, completion/hover/formatting/code-action providers, workspace file access, configuration and memento sync) |
 | [web/vendor/](web/vendor/) | Self-hosted third-party dependencies (Monaco 0.52.2, xterm 5.5.0, markdown-it 14.1.0, Prettier 3.3.3; see `vendor/VERSIONS.txt`), served with one-year immutable caching — the IDE loads fully offline and no longer fetches cdnjs/jsDelivr at runtime |
-| [web/tools/](web/tools/) | Built-in Developer Toolbox (51 mini-tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`) |
+| [web/tools/](web/tools/) | Built-in Developer Toolbox (52 mini-tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `ios.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`) |
 | [site/launch.html](site/launch.html) | Standalone launch landing page that opens `http://127.0.0.1:47321/` via **Open WebIDE** |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | Single-host container deployment stack (Node 22 Alpine + Caddy automatic HTTPS reverse proxy, 512MB limit) |
 | [.env.example](.env.example) | Environment variable template for public domains and anti-crawler / rate-limit tuning |
@@ -302,7 +305,7 @@ docker compose up -d --build
 ```
 
 Built-in zero-password abuse protection:
-- **SEO / AEO / GEO & Anti-Crawler**: Public pages `/`, `/en`, `/zh` (bilingual landing pages with `WebApplication`, 50-tool `ItemList`, `HowTo`, and 10-question `FAQPage` JSON-LD), `/llms.txt`, `/llms-full.txt`, and `/sitemap.xml` are open to search, answer, and generative AI engines (Googlebot, Google-Extended, Bingbot, Baiduspider, Sogou, GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, DeepSeekBot, Applebot-Extended, …), which may also fetch the static scripts and styles needed to render them; each tool subdomain (`<id>.mywebide.com`) serves tailored `<title>`, keywords, `WebApplication + BreadcrumbList + FAQPage` JSON-LD, rich `<noscript>` content, and its own `/sitemap.xml`; the main `/sitemap.xml` also lists every tool subdomain; public pages on `www.<host>` 301-redirect to the bare host when it is served too; `/robots.txt` disallows `/proxy/`, `/session`, and `/tls-ask`, and canonical / hreflang URLs are built from the request host. Other scraper UAs (`Scrapy`, `python-requests`, `curl`, SEO crawlers, …) and every crawler on `/session` / `/proxy/*` are blocked; `/session` tokens are bound to client IP + UA hash (2h sliding TTL). Set `WEBIDE_NOINDEX=1` on staging/private deployments to restore site-wide `Disallow: /` + `noindex`.
+- **SEO / AEO / GEO & Anti-Crawler**: Public pages `/`, `/en`, `/zh` (bilingual landing pages with `WebApplication`, 52-tool `ItemList`, `HowTo`, and 10-question `FAQPage` JSON-LD), `/llms.txt`, `/llms-full.txt`, and `/sitemap.xml` are open to search, answer, and generative AI engines (Googlebot, Google-Extended, Bingbot, Baiduspider, Sogou, GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, DeepSeekBot, Applebot-Extended, …), which may also fetch the static scripts and styles needed to render them; each tool subdomain (`<id>.mywebide.com`) serves tailored `<title>`, keywords, `WebApplication + BreadcrumbList + FAQPage` JSON-LD, rich `<noscript>` content, and its own `/sitemap.xml`; the main `/sitemap.xml` also lists every tool subdomain; public pages on `www.<host>` 301-redirect to the bare host when it is served too; `/robots.txt` disallows `/proxy/`, `/session`, and `/tls-ask`, and canonical / hreflang URLs are built from the request host. Other scraper UAs (`Scrapy`, `python-requests`, `curl`, SEO crawlers, …) and every crawler on `/session` / `/proxy/*` are blocked; `/session` tokens are bound to client IP + UA hash (2h sliding TTL). Set `WEBIDE_NOINDEX=1` on staging/private deployments to restore site-wide `Disallow: /` + `noindex`.
 - **Per-IP Rate & Bandwidth Limits**: Returns `429 Too Many Requests` with `Retry-After` (defaults: `WEBIDE_RL_PAGE=120`/min, `WEBIDE_RL_SESSION=20`/min, `WEBIDE_RL_PROXY=60`/min, `WEBIDE_RL_DL=15`/min, and `WEBIDE_RL_DL_MB=500` MB / 10 min per IP).
 
 #### Environment Variables & Browser Storage Layout
@@ -372,12 +375,12 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 - **In the IDE**: `Companion: Connect…` pairs the page, `Terminal: New Companion Terminal` opens a real shell (a true PTY when the optional `node-pty` package is installed, pipe mode otherwise), and `/exec`, `/git`, `/fs/*` endpoints expose real commands and files. Passing `--enable-ssh` enables the built-in **Web SSH Terminal**, and `--enable-sys-tools` enables SSH plus all 8 local system tools. The standalone Go native binary in `companion/native/` also supports `--enable-sys-tools` for all 9 System Operations tools without Node.js, via the auto-detect `/companion/install-sys.sh` / `.ps1` (or `/companion/install-sys/<toolId>.sh`) bootstrapper or manual platform binary downloads.
 - **Coverage**: `test/test.mjs` boots a real companion and verifies token auth, root confinement, exec/git, and WebSocket terminal echo.
 
-### Built-in Developer Toolbox (50 Mini-Tools)
+### Built-in Developer Toolbox (52 Mini-Tools)
 
 - **Entry Points**: The **Developer Toolbox** row on the Home screen surfaces your Top 5 most-used tools by default (initially `json`, `encoder`, `regex`, `timestamp`, `jwt`, re-sorted by local usage; click **All** to expand search and category filters). You can also open it from the Activity Bar icon or via `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` in the Command Palette.
-- **Dedicated Subdomain per Tool**: Every one of the 50 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters only need wildcard DNS (`*.example.com`); [Caddyfile](Caddyfile) enables `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default for automatic HTTPS across all tool subdomains.
-- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`). The 16 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
-- **Privacy Tiers**: **41 pure browser-local tools** (including the browser-native P2P WebRTC Remote Desktop; all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads) and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools plus optional Remote Desktop OS input injection require `--enable-sys-tools`).
+- **Dedicated Subdomain per Tool**: Every one of the 52 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters only need wildcard DNS (`*.example.com`); [Caddyfile](Caddyfile) enables `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default for automatic HTTPS across all tool subdomains.
+- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `ios.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`). The 16 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
+- **Privacy Tiers**: **42 pure browser-local tools** (including the browser-native P2P WebRTC Remote Desktop; all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads) and **10 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 9 system tools plus optional Remote Desktop OS input injection require `--enable-sys-tools`).
 
 #### Dev Tools (20 · Browser-Local)
 
@@ -431,11 +434,12 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | PPT Viewer | `pptview` | [pptview.mywebide.com](https://pptview.mywebide.com/) | Read-only browser-local `.pptx` slide viewer with thumbnails, notes & fullscreen |
 | PDF Viewer | `pdfview` | [pdfview.mywebide.com](https://pdfview.mywebide.com/) | Read-only browser-local native PDF viewer with outline search, zoom, print & page jump |
 
-#### System, Emulators & SSH (14 · 5 Browser-Native + 9 Companion-Backed)
+#### System, Emulators & SSH (15 · 5 Browser-Native + 10 Companion-Backed)
 
 | Name | ID | Subdomain (Click to Open) | Description | Companion Flag |
 | --- | --- | --- | --- | --- |
 | Android Emulator | `android` | [android.mywebide.com](https://android.mywebide.com/) | Run Android 17 directly in-tab via wasmdroid Wasm + OPFS + Wisp relay, local `.apk`/`.apks`/`.xapk`/`.apkm` arm64 inspector, real-device spoofing & risk-control audit | None (browser-local) |
+| iOS Simulator | `ios` | [ios.mywebide.com](https://ios.mywebide.com/) | Drive Apple's Simulator from the browser (your Mac or a GitHub Actions cloud Mac): live screen & touch, install, push/location/permissions/deep links, recorded scripts & one-click full test, XCUITest, logs, crashes, HTML/JUnit reports; the IPA checker is browser-local | `--enable-sys-tools` (macOS + Xcode + Node.js 20+); none for the IPA checker |
 | WeChat Mini Program Simulator | `miniprogram` | [miniprogram.mywebide.com](https://miniprogram.mywebide.com/) | Browser-native WXML/WXSS/JS/WXS sandbox with rpx scaling, custom components, `wx.*` APIs, 5-tab DevTools & ZIP import/export | None (browser-local) |
 | Telegram Mini App Simulator | `telegram` | [telegram.mywebide.com](https://telegram.mywebide.com/) | Mobile Telegram Mini App sandbox (WebApp 9.0 SDK, themeParams, safe-area ruler, Main/SecondaryButton, HMAC-SHA256 `initData` signer & DevTools) | None (browser-local) |
 | Douyin Xiaozhan Simulator | `douyin` | [douyin.mywebide.com](https://douyin.mywebide.com/) | Douyin Xiaozhan AI mini-game simulator with PC + multi-touch controls, Feed safe-area overlay, quantified FPS/compliance QA & Agent API | None (browser-local) |
@@ -449,6 +453,8 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Cache Cleaner | `cacheclean` | [cacheclean.mywebide.com](https://cacheclean.mywebide.com/) | Scan & clean allowlisted dev caches (npm, pnpm, brew, Xcode, etc.) | `--enable-sys-tools` |
 | Hosts Manager | `hosts` | [hosts.mywebide.com](https://hosts.mywebide.com/) | Read `/etc/hosts` & manage/apply local environment profiles | `--enable-sys-tools` |
 | Package Updater | `updater` | [updater.mywebide.com](https://updater.mywebide.com/) | Check & upgrade outdated Homebrew & global npm packages | `--enable-sys-tools` |
+
+> **About the iOS Simulator**: neither a browser nor a Linux server can run modern arm64 iOS apps, so the screen comes from Apple's Simulator on a Mac (`simctl` plus the open-source [serve-sim](https://github.com/EvanBacon/serve-sim), Apache-2.0, pinned version, fetched by `npx` on first use). Only `iphonesimulator` builds install; App Store and device IPAs can only be inspected. Without a Mac, put the workflow generated on the page in your own repository to use a cloud Mac: `companion.mjs --ios-only` exposes simulator endpoints only, and takes its token from `WEBIDE_COMPANION_TOKEN` without printing it. The native binary in `companion/native` has no iOS support. The end-to-end test against a real Simulator is [test/ios-e2e.mjs](test/ios-e2e.mjs).
 
 ### Keyboard Shortcuts
 

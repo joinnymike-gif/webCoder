@@ -23,7 +23,7 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'devices.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'telegram.js', 'douyin.js', 'remote.js', 'sys.js', 'ssh.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'devices.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'ios.js', 'miniprogram.js', 'telegram.js', 'douyin.js', 'remote.js', 'sys.js', 'ssh.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
@@ -200,8 +200,9 @@ assert.ok(devicesSrc.includes('WebIDEDeviceCatalog') && devicesSrc.includes('pop
 const androidPresetsSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'android.js'), 'utf8');
 assert.ok(androidPresetsSrc.includes("brand: 'OPPO'") && androidPresetsSrc.includes("brand: 'vivo'") && androidPresetsSrc.includes("brand: 'OnePlus'"), 'android.js DEVICE_PRESETS covers OPPO, vivo & OnePlus');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 51, 'toolbox manifest registers all 51 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 52, 'toolbox manifest registers all 52 Tier A + B tools');
 assert.ok(/id:\s*'android',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers android tool under sys');
+assert.ok(/id:\s*'ios',\s*cat:\s*'sys',\s*tier:\s*'B'/.test(manifestSrc), 'toolbox manifest registers ios tool under sys');
 assert.ok(/id:\s*'miniprogram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under sys');
 assert.ok(/id:\s*'telegram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers telegram tool under sys');
 assert.ok(/id:\s*'douyin',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers douyin tool under sys');
@@ -412,8 +413,8 @@ try {
   assert.ok(jsonSitemap.body.includes(`<loc>http://json.localhost:${PORT}/</loc>`), 'tool subdomain sitemap lists its own root');
   const mainSitemap = await rawHttp(PORT, '/sitemap.xml', 'GET', { host: `localhost:${PORT}`, 'user-agent': BROWSER_UA });
   const mainLocs = [...mainSitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
-  assert.equal(mainLocs.length, 54, 'main sitemap lists 3 pages + 51 tools');
-  assert.equal(new Set(mainLocs).size, 54, 'main sitemap has no duplicate URLs');
+  assert.equal(mainLocs.length, 55, 'main sitemap lists 3 pages + 52 tools');
+  assert.equal(new Set(mainLocs).size, 55, 'main sitemap has no duplicate URLs');
   assert.ok(mainLocs.includes(`http://json.localhost:${PORT}/`), 'main sitemap lists tool subdomains');
   const jsonRobots = await rawHttp(PORT, '/robots.txt', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.ok(jsonRobots.body.includes(`Sitemap: http://localhost:${PORT}/sitemap.xml`), 'tool robots.txt references the main sitemap');
@@ -431,6 +432,9 @@ try {
   assert.equal(androidSubRes.status, 200, 'serves android.localhost tool subdomain');
   assert.ok(androidSubRes.body.includes('<meta name="webide-tool" content="android">'), 'injects webide-tool=android');
   assert.ok(androidSubRes.body.includes('<title>Android Emulator'), 'sets tool-specific title on android subdomain');
+  const iosSubRes = await rawHttp(PORT, '/', 'GET', { host: `ios.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(iosSubRes.status, 200, 'serves ios.localhost tool subdomain');
+  assert.ok(iosSubRes.body.includes('<meta name="webide-tool" content="ios">') && iosSubRes.body.includes('<title>iOS Simulator'), 'ios subdomain opens the iOS Simulator');
   const mpHtmlRes = await f('/mp-sandbox.html');
   assert.equal(mpHtmlRes.status, 200, 'serves /mp-sandbox.html');
   assert.equal(mpHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.html sets COEP credentialless');
@@ -518,7 +522,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (51 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (52 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -530,7 +534,7 @@ try {
   const llmsTxtBody = await (await f('/llms.txt')).text();
   assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
   const llmsFullBody = await (await f('/llms-full.txt')).text();
-  for (const sub of ['json', 'android', 'miniprogram', 'telegram', 'douyin', 'remote', 'wordview', 'ssh', 'updater']) {
+  for (const sub of ['json', 'android', 'ios', 'miniprogram', 'telegram', 'douyin', 'remote', 'wordview', 'ssh', 'updater']) {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
@@ -544,7 +548,7 @@ try {
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 51, `${pth} has 51-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 52, `${pth} has 52-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy
@@ -709,6 +713,9 @@ try {
   } finally {
     toolDomBridge.kill();
   }
+
+  // iOS Simulator tool: IPA inspector, test scripts and companion routes against a mock Mac.
+  await (await import('./ios-bridge.mjs')).run({ freePort: getFreePort });
 
   // Step 3 integration: the companion is a separate user-run process (the bridge above
   // still executes nothing). Verify pairing-token auth, root-confined fs, exec, git and

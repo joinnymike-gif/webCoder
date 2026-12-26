@@ -29,8 +29,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node test/ios-e2e.mjs
+      - name: Install Playwright outside the checkout
+        run: |
+          mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.56.1
+          npx playwright install --only-shell chromium
+      - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node test/ios-e2e.mjs
         env:
+          IOS_E2E_UI: '1'
           IOS_E2E_OUT: ${{ github.workspace }}/ios-e2e-out
       - uses: actions/upload-artifact@v4
         if: always()
