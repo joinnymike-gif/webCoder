@@ -34,7 +34,7 @@ jobs:
           brew install --quiet cloudflared xcodegen
           mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.66.1
           npx playwright install --only-shell chromium
-      - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node test/ios-e2e.mjs
+      - run: node test/ios-ax-probe.mjs
         env:
           IOS_E2E_UI: '1'
           IOS_E2E_OUT: ${{ github.workspace }}/ios-e2e-out
