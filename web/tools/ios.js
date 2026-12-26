@@ -339,7 +339,7 @@
     return `name: WebIDE iOS Simulator
 # ${origin} — a real iOS Simulator on a GitHub macOS runner, controlled from your browser.
 # 1. Add a repository secret IOS_SIM_TOKEN (32+ random characters). It is the only key to this session.
-# 2. Actions → WebIDE iOS Simulator → Run workflow, then open the run summary for the address.
+# 2. Actions → WebIDE iOS Simulator → Run workflow, then open the job's "Simulator address" step.
 on:
   workflow_dispatch:
     inputs:
@@ -360,20 +360,25 @@ jobs:
         with:
           node-version: 22
       - run: brew install cloudflared
-      - name: Simulator
+      - name: Start simulator bridge
         env:
           WEBIDE_COMPANION_TOKEN: \${{ secrets.IOS_SIM_TOKEN }}
-          MINUTES: \${{ inputs.minutes }}
         run: |
           if [ "\${#WEBIDE_COMPANION_TOKEN}" -lt 32 ]; then echo "::error::Set the IOS_SIM_TOKEN secret (32+ characters)."; exit 1; fi
           curl -fsSL ${origin}/companion/companion.mjs -o "$RUNNER_TEMP/companion.mjs"
-          node "$RUNNER_TEMP/companion.mjs" --ios-only --root "$GITHUB_WORKSPACE" --port 47399 --origins ${allow} &
+          nohup node "$RUNNER_TEMP/companion.mjs" --ios-only --root "$GITHUB_WORKSPACE" --port 47399 --origins ${allow} > "$RUNNER_TEMP/companion.log" 2>&1 &
           unset WEBIDE_COMPANION_TOKEN
-          cloudflared tunnel --no-autoupdate --url http://127.0.0.1:47399 > "$RUNNER_TEMP/tunnel.log" 2>&1 &
-          for i in $(seq 60); do URL=$(grep -oE 'https://[a-z0-9-]+\\.trycloudflare\\.com' "$RUNNER_TEMP/tunnel.log" | head -1 || true); [ -n "$URL" ] && break; sleep 1; done
+          nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:47399 > "$RUNNER_TEMP/tunnel.log" 2>&1 &
+      - name: Simulator address (open this step)
+        run: |
+          for i in $(seq 60); do URL=$(grep -oE 'https://[a-z0-9]+(-[a-z0-9]+)+\\.trycloudflare\\.com' "$RUNNER_TEMP/tunnel.log" | head -1 || true); [ -n "$URL" ] && break; sleep 1; done
           [ -n "$URL" ] || { cat "$RUNNER_TEMP/tunnel.log"; exit 1; }
-          echo "Simulator address: \\\`$URL\\\` (token: your IOS_SIM_TOKEN secret)" >> "$GITHUB_STEP_SUMMARY"
-          sleep $(( MINUTES * 60 ))
+          curl -fsS --retry 5 http://127.0.0.1:47399/health > /dev/null
+          echo "$URL"
+      - name: Keep online
+        env:
+          MINUTES: \${{ inputs.minutes }}
+        run: sleep $(( MINUTES * 60 ))
 `;
   }
 
@@ -583,7 +588,7 @@ jobs:
         h('ol', { class: 'ios-steps' },
           h('li', {}, T('把下面的工作流保存到你的 App 仓库：', 'Save this workflow in your app\'s repository: '), h('code', {}, '.github/workflows/webide-ios.yml')),
           h('li', {}, T('在仓库 Settings → Secrets and variables → Actions 新增 IOS_SIM_TOKEN，填 32 位以上随机字符：', 'In Settings → Secrets and variables → Actions add IOS_SIM_TOKEN with 32+ random characters: '), btn(T('生成并复制', 'Generate & copy'), () => { const t = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join(''); tok.value = t; copyText(t, T('已复制 Token，并填入下方', 'Token copied and filled in below')); })),
-          h('li', {}, T('在 Actions 页运行该工作流，把运行摘要里的地址填到这里。', 'Run the workflow, then paste the address from the run summary here.'))),
+          h('li', {}, T('在 Actions 页运行该工作流，打开任务日志里的「Simulator address」步骤，把地址填到这里。', 'Run the workflow, open the job log\'s “Simulator address” step, and paste the address here.'))),
         row(btn(T('复制工作流', 'Copy workflow'), () => copyText(yml), ''), btn(T('下载', 'Download'), () => downloadBlob(new Blob([yml], { type: 'text/yaml' }), 'webide-ios.yml'))),
         h('pre', { class: 'tb-pre ios-yml' }, yml), url, tok,
         row(btn(T('连接', 'Connect'), async () => {
@@ -705,14 +710,22 @@ jobs:
     const match = (nodes, text) => { const l = n => [n.label, n.value, n.id].filter(Boolean); return nodes.find(n => l(n).some(s => s === text)) || nodes.find(n => l(n).some(s => s.includes(text))); };
     async function waitNode(text, ms, stop) { let err; for (const end = Date.now() + ms; ;) { try { const n = match((await axNodes()).nodes, text); if (n) return n; err = null; } catch (e) { err = e; } if (stop() || Date.now() > end) throw new Error(err ? err.message : T(`屏幕上没有找到「${text}」`, `"${text}" was not found on screen`)); await sleep(400); } }
     const crashesSince = async t => (await api.get(`crashes?since=${t}&bundle=${encodeURIComponent(S.bundle)}`)).crashes;
+    // iOS writes the report 5–20 s after the crash, so keep looking while the app is unexpectedly gone.
+    async function newCrashes(run) {
+      for (const end = Date.now() + 30000; ;) {
+        const list = await crashesSince(run.hostSince);
+        if (list.length || run.closed || !alive || Date.now() > end || await running()) return list;
+        await sleep(1500);
+      }
+    }
     const running = async () => (await api.get(`running?udid=${S.udid}&bundle=${encodeURIComponent(S.bundle)}`)).running;
     async function execStep(s, run, stop) {
       const [a, b] = s.args, ev1 = events => act('input', { events }), tapAt = (x, y, ms = 60) => { const p = sideways ? toRaw(orientation, x, y) : { x, y }; return [{ k: 'touch', type: 'begin', ...p }, { k: 'wait', ms }, { k: 'touch', type: 'end', ...p }]; };
       const swipe = (x1, y1, x2, y2) => { const N = 12, f = (i) => (sideways ? toRaw(orientation, x1 + (x2 - x1) * i / N, y1 + (y2 - y1) * i / N) : { x: x1 + (x2 - x1) * i / N, y: y1 + (y2 - y1) * i / N }); return [{ k: 'touch', type: 'begin', ...f(0) }, ...Array.from({ length: N }, (_, i) => [{ k: 'wait', ms: 16 }, { k: 'touch', type: 'move', ...f(i + 1) }]).flat(), { k: 'touch', type: 'end', ...f(N) }]; };
       switch (s.cmd) {
-        case 'launch': { const r = await launch({ bundle: S.bundle, args: s.args }); return `${r.ms} ms`; }
-        case 'activate': await launch({ bundle: S.bundle, keep: true }); return '';
-        case 'terminate': await act('terminate', { bundle: S.bundle }); return '';
+        case 'launch': { run.closed = false; const r = await launch({ bundle: S.bundle, args: s.args }); return `${r.ms} ms`; }
+        case 'activate': run.closed = false; await launch({ bundle: S.bundle, keep: true }); return '';
+        case 'terminate': run.closed = true; await act('terminate', { bundle: S.bundle }); return '';
         case 'tap': if (b != null) { await ev1(tapAt(Number(a), Number(b))); return ''; } await act('ax/act', { ref: (await waitNode(a, 10000, stop)).ref }); return '';
         case 'longpress': await act('ax/act', { ref: (await waitNode(a, 10000, stop)).ref, action: 'longpress' }); return '';
         case 'type': await typeText(a); return '';
@@ -725,7 +738,7 @@ jobs:
         case 'assert': await waitNode(a, 5000, stop); return '';
         case 'assertNot': if (match((await axNodes()).nodes, a)) throw new Error(T(`屏幕上出现了「${a}」`, `"${a}" is on screen`)); return '';
         case 'assertRunning': if (!(await running())) throw new Error(T('App 没有在运行', 'The app is not running')); return '';
-        case 'assertNoCrash': { await sleep(1500); run.crashes = await crashesSince(run.hostSince); if (run.crashes.length) throw new Error(T(`发现 ${run.crashes.length} 份崩溃报告：`, `${run.crashes.length} crash report(s): `) + run.crashes[0].exception); return ''; }
+        case 'assertNoCrash': { await sleep(1500); run.crashes = await newCrashes(run); if (run.crashes.length) throw new Error(T(`发现 ${run.crashes.length} 份崩溃报告：`, `${run.crashes.length} crash report(s): `) + run.crashes[0].exception); return ''; }
         case 'screenshot': s.shot = await blobUrl(await shot()); return '';
         case 'dark': await act('ui', { appearance: a === 'on' ? 'dark' : 'light' }); return '';
         case 'textSize': await act('ui', { textSize: a }); return '';
@@ -774,7 +787,7 @@ jobs:
         }
         s.ms = Date.now() - t; renderRun();
       }
-      if (failed && !run.crashes.length) { await sleep(2000); run.crashes = await crashesSince(run.hostSince).catch(() => []); }
+      if (failed && !run.crashes.length) run.crashes = await newCrashes(run).catch(() => []);
       run.ms = Date.now() - run.startedAt; runningScript = false; stopBtn.hidden = true; renderRun();
       if (alive) toast(failed ? T('测试未通过', 'Test failed') : stopped ? T('已停止', 'Stopped') : T('测试通过', 'Test passed'), failed ? 'error' : undefined);
     }

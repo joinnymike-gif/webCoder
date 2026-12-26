@@ -1785,7 +1785,14 @@ async function handleIosRoute(u, req, res) {
     }
     if (op === 'config' || op === 'ax') {
       const h = await iosHelper(udid);
-      const r = await iosHelperRequest(h, 'GET', `/helper/${udid}/` + (op === 'ax' ? `ax/snapshot${q.get('all') === '1' ? '?all=1' : ''}` : 'config'));
+      const target = `/helper/${udid}/` + (op === 'ax' ? `ax/snapshot${q.get('all') === '1' ? '?all=1' : ''}` : 'config');
+      let r = await iosHelperRequest(h, 'GET', target);
+      // iOS accessibility answers 503 for up to a minute after the first connection, and briefly while an app starts.
+      for (const until = Date.now() + (h.axReady ? 5000 : 60000); op === 'ax' && r.status === 503 && Date.now() < until && !res.destroyed;) {
+        await new Promise(r2 => setTimeout(r2, 700));
+        r = await iosHelperRequest(h, 'GET', target);
+      }
+      if (op === 'ax' && r.status === 200) h.axReady = true;
       res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(r.body);
     }

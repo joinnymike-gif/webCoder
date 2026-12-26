@@ -29,8 +29,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install Playwright outside the checkout
+      - name: Install Playwright (outside the checkout) and cloudflared
         run: |
+          brew install --quiet cloudflared
           mkdir "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --no-audit --no-fund playwright@1.66.1
           npx playwright install --only-shell chromium
       - run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" node test/ios-e2e.mjs

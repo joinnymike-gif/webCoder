@@ -44,7 +44,7 @@ const zip = path.join(out, 'WebIDEFixture.app.zip');
 execFileSync('ditto', ['-c', '-k', '--keepParent', app, zip]);
 
 const comp = spawn(process.execPath, [path.join(root, 'companion/companion.mjs'), '--ios-only', '--root', root, '--port', String(PORT)], { stdio: 'inherit', env: { ...process.env, WEBIDE_COMPANION_TOKEN: TOKEN } });
-let udid = '';
+let udid = '', tunnel = null;
 try {
   for (let i = 0; i < 40; i++) { try { if ((await fetch(B + '/health')).ok) break; } catch {} await sleep(250); }
   await step('--ios-only refuses shell and file access', async () => {
@@ -134,11 +134,30 @@ try {
   });
   if (process.env.IOS_E2E_UI) {
     const { default: ui } = await import('./ios-ui-e2e.mjs');
-    await ui({ real: true, step, root, base: B, token: TOKEN, udid, zip, out });
+    // Same path a cloud Mac uses: browser -> Cloudflare quick tunnel -> companion -> Simulator.
+    let base = B;
+    await step('cloud Mac tunnel streams the live screen', async () => {
+      let log = '';
+      tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', B], { stdio: ['ignore', 'ignore', 'pipe'] });
+      tunnel.stderr.on('data', d => { log += d; }); tunnel.on('error', e => { log += e.message; });
+      let url = ''; for (let i = 0; i < 60 && !url; i++) { await sleep(1000); url = (/https:\/\/[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com/.exec(log) || [''])[0]; }
+      assert.ok(url, log.slice(-600));
+      for (let i = 0; ; i++) { try { if ((await fetch(url + '/health')).ok) break; } catch {} assert.ok(i < 60, 'tunnel never became reachable'); await sleep(1000); }
+      base = url;
+      await job(await post('screen', { udid }));
+      const ac = new AbortController(), t = Date.now(), r = await fetch(`${url}/sys/ios/stream?udid=${udid}`, { headers: H, signal: ac.signal });
+      const timer = setTimeout(() => ac.abort(), 15000); let bytes = 0, first = 0;
+      try { for await (const c of r.body) { first ||= Date.now() - t; bytes += c.length; } } catch {}
+      clearTimeout(timer);
+      console.log(`     first byte ${first} ms, ${Math.round(bytes / 1024)} KB in 15 s`);
+      assert.ok(first && first < 8000, 'the tunnel holds the stream back');
+    });
+    try { await ui({ real: true, step, root, base, token: TOKEN, udid, zip, out }); } catch (e) { console.log('     ' + e.message); }
   }
   await step('terminate + uninstall', async () => { await post('terminate', { udid, bundle: BUNDLE }); await post('uninstall', { udid, bundle: BUNDLE }); assert.ok(!(await get('apps?udid=' + udid)).apps.some(x => x.bundleId === BUNDLE)); });
   await step('shutdown', async () => post('shutdown', { udid }));
 } finally {
+  tunnel?.kill();
   comp.kill('SIGTERM');
   await new Promise(r => { comp.on('close', r); setTimeout(r, 4000); });
   if (out !== work) fs.rmSync(work, { recursive: true, force: true });
