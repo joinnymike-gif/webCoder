@@ -1338,7 +1338,7 @@ async function writeOsClipboard(text) {
 // macOS runner). Lifecycle and environment go through `xcrun simctl`; live screen, touch and the
 // accessibility tree come from a version-pinned open-source helper, serve-sim (Apache-2.0,
 // https://github.com/EvanBacon/serve-sim), which stays bound to loopback behind this companion.
-const SERVE_SIM_SPEC = 'serve-sim@0.1.51';
+const SERVE_SIM_SPEC = 'serve-sim@0.1.50';
 const IOS_XCRUN = process.env.WEBIDE_IOS_XCRUN || 'xcrun'; // override for a wrapper or tests
 const IOS_HELPER_URL = String(process.env.WEBIDE_IOS_HELPER_URL || '').replace(/\/+$/, ''); // attach to a serve-sim you already run
 const IOS_SUPPORTED = process.platform === 'darwin' || !!process.env.WEBIDE_IOS_XCRUN;
@@ -1359,7 +1359,7 @@ const iosPick = (v, allowed, what) => { if (!allowed.includes(v)) throw iosErr(4
 const iosTmp = name => { fs.mkdirSync(IOS_TMP, { recursive: true, mode: 0o700 }); return path.join(IOS_TMP, name); };
 const iosId = () => crypto.randomBytes(9).toString('hex');
 
-function iosRun(cmd, argv, { timeoutMs = 60000, input = null, env = {}, cwd = ROOT, maxOut = 32 * 1024 * 1024, onData = null, onSpawn = null } = {}) {
+function iosRun(cmd, argv, { timeoutMs = 90000, input = null, env = {}, cwd = ROOT, maxOut = 32 * 1024 * 1024, onData = null, onSpawn = null } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, argv, { cwd, env: { ...process.env, ...env }, shell: false });
     onSpawn?.(child);
@@ -1642,11 +1642,15 @@ async function handleIosRoute(u, req, res) {
   const op = u.pathname.slice('/sys/ios/'.length), q = u.searchParams;
   const GET = req.method === 'GET', POST = req.method === 'POST';
   if (op === 'status' && GET) {
-    const st = { supported: IOS_SUPPORTED, platform: process.platform, arch: process.arch, node: process.version, helper: SERVE_SIM_SPEC, helpers: [...iosHelpers.keys()], recording: [...iosRecordings.keys()], xcode: '', reason: '' };
+    const st = { supported: IOS_SUPPORTED, platform: process.platform, arch: process.arch, node: process.version, helper: SERVE_SIM_SPEC, helpers: [...iosHelpers.keys()], recording: [...iosRecordings.keys()], xcode: '', sdk: '', reason: '' };
     if (!IOS_SUPPORTED) st.reason = 'iOS Simulator needs macOS with Xcode.';
     else {
       const r = await iosRun(IOS_XCRUN === 'xcrun' ? 'xcodebuild' : IOS_XCRUN, [...(IOS_XCRUN === 'xcrun' ? [] : ['xcodebuild']), '-version'], { timeoutMs: 30000 }).catch(e => ({ code: 1, stdout: '', stderr: e.message }));
-      if (r.code === 0) st.xcode = r.stdout.trim().replace(/\n/g, ' · ');
+      if (r.code === 0) {
+        st.xcode = r.stdout.trim().replace(/\n/g, ' · ');
+        const sdk = await iosRun(IOS_XCRUN, ['--sdk', 'iphonesimulator', '--show-sdk-version'], { timeoutMs: 30000 }).catch(() => null);
+        st.sdk = sdk?.code === 0 ? sdk.stdout.trim() : '';
+      }
       else { st.supported = false; st.reason = (r.stderr || 'Xcode is not installed.').trim().slice(0, 600); }
     }
     return sendJson(res, 200, st);
@@ -1766,7 +1770,7 @@ async function handleIosRoute(u, req, res) {
     }
     if (op === 'running') {
       const bundle = iosBundle(q.get('bundle'));
-      const r = await simctl(['spawn', udid, 'launchctl', 'list'], { timeoutMs: 20000 });
+      const r = await simctl(['spawn', udid, 'launchctl', 'list'], { timeoutMs: 60000 });
       const row = r.stdout.split('\n').map(l => l.trim().split(/\s+/)).find(c => c[2]?.startsWith(`UIKitApplication:${bundle}[`) && /^\d+$/.test(c[0]));
       return sendJson(res, 200, { running: !!row, pid: row ? Number(row[0]) : 0 });
     }
@@ -1864,9 +1868,11 @@ async function handleIosRoute(u, req, res) {
         const argv = (Array.isArray(b.args) ? b.args : []).map(String).slice(0, 50);
         const env = {};
         for (const [k, v] of Object.entries(b.env || {})) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) env['SIMCTL_CHILD_' + k] = String(v);
-        const t = Date.now();
-        const r = await simctl(['launch', ...(b.keep ? [] : ['--terminate-running-process']), udid, iosBundle(b.bundle), ...argv], { env, timeoutMs: 90000 });
-        return ok({ pid: Number((/:\s*(\d+)\s*$/.exec(r.stdout) || [])[1]) || 0, ms: Date.now() - t });
+        const cmd = ['launch', ...(b.keep ? [] : ['--terminate-running-process']), udid, iosBundle(b.bundle), ...argv];
+        return sendJson(res, 200, iosJob('launch', async () => { // the first launch after a fresh boot can take minutes
+          const t = Date.now(), r = await simctl(cmd, { env, timeoutMs: 5 * 60 * 1000 });
+          return { pid: Number((/:\s*(\d+)\s*$/.exec(r.stdout) || [])[1]) || 0, ms: Date.now() - t };
+        }));
       }
       case 'terminate': await simctl(['terminate', udid, iosBundle(b.bundle)], { allowFail: true }); return ok();
       case 'openurl': {

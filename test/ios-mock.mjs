@@ -35,6 +35,7 @@ function fakeXcrun([tool, ...a]) {
   const dir = process.env.IOS_MOCK_DIR, s = readState(dir), out = t => process.stdout.write(t);
   const save = () => writeState(dir, s);
   if (tool === 'xcodebuild') return out('Xcode 99.0\nBuild version MOCK\n');
+  if (tool === '--sdk') return out('99.0\n');
   if (tool === 'lipo') return out('arm64\n');
   if (tool === 'plutil') { const f = a.at(-1), src = fs.readFileSync(f === '-' ? 0 : f, 'utf8'); return out(src.startsWith('{') ? src : JSON.stringify(xmlPlist(src.slice(src.indexOf('<plist'))))); }
   const [cmd, ...r] = a;

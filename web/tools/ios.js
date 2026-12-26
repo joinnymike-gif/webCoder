@@ -309,7 +309,7 @@
           if (j.log) onLog?.(j.log);
           if (j.status === 'done') return j.result;
           if (j.status === 'failed') throw new Error(j.error);
-          await sleep(600);
+          await sleep(400);
         }
         throw new Error('Cancelled.');
       },
@@ -417,6 +417,8 @@ jobs:
     const dev = () => devices.devices.find(d => d.udid === S.udid);
     const booted = () => dev()?.state === 'Booted';
     const act = (p, extra = {}) => api.post(p, { udid: need(), ...extra });
+
+    const launch = async extra => api.job(await act('launch', extra), null, () => alive);
 
     // ===== top bar =====
     const connDot = h('span', { class: 'ios-dot' }), connText = h('span', { class: 'ios-conn-text' });
@@ -618,9 +620,11 @@ jobs:
         if (!d.pending) { devices = d; break; }
         setVeil(T('Mac 正在首次启动模拟器服务，请稍候…', 'The Mac is starting its simulator service for the first time…'));
       }
-      if (!devices.devices.some(d => d.udid === S.udid)) S.udid = (devices.devices.find(d => d.state === 'Booted') || devices.devices.filter(d => /^iPhone/.test(d.name)).pop() || devices.devices[0])?.udid || '';
+      if (!devices.devices.some(d => d.udid === S.udid)) S.udid = (devices.devices.find(d => d.state === 'Booted') || bestPhone() || devices.devices[0])?.udid || '';
       fillDevices(); renderConnect(); syncDevice();
     }
+    // Prefer the iOS version this Xcode was made for; other runtimes boot noticeably slower.
+    const bestPhone = () => { const all = devices.devices.filter(d => /^iPhone/.test(d.name)); return all.filter(d => d.version.startsWith(conn.status.sdk || '?')).pop() || all.pop(); };
     function fillDevices() { devSel.replaceChildren(...devices.devices.map(d => h('option', { value: d.udid }, `${d.state === 'Booted' ? '● ' : ''}${d.name} · ${d.runtime}`))); devSel.value = S.udid; }
     function syncDevice() {
       connDot.classList.toggle('on', !!api); connText.textContent = api ? conn.label : T('未连接', 'Not connected');
@@ -674,7 +678,7 @@ jobs:
       fileBox.replaceChildren(h('div', { class: 'tb-lbl' }, '/' + path), path ? line('..', () => browse(path.split('/').slice(0, -1).join('/'))) : '', ...j.entries.map(e => { const p = path ? `${path}/${e.name}` : e.name; return e.dir ? line(e.name + '/', () => browse(p)) : line(e.name, async () => { const r = await api.raw(q + encodeURIComponent(p)); if (!r.ok) throw new Error((await r.json()).error); downloadBlob(await r.blob(), e.name); }, formatBytes(e.size)); }));
     }
     panels.app.append(
-      card(T('安装与运行', 'Install & run'), note(T('拖入 .ipa、.app.zip 或 .tar.gz（模拟器构建）到本页任意位置即可安装。', 'Drop an .ipa, .app.zip or .tar.gz (simulator build) anywhere on this page to install.')), row(btn(T('选择安装包…', 'Choose app file…'), () => { need(); pickApp(); }, ''), btn(T('启动', 'Launch'), async () => { const r = await act('launch', { bundle: needApp(), args: argv() }); toast(T(`已启动，${r.ms} ms`, `Launched in ${r.ms} ms`)); }), btn(T('结束', 'Terminate'), () => act('terminate', { bundle: needApp() })), btn(T('卸载', 'Uninstall'), async () => { const b = needApp(); if (!confirm(T(`卸载 ${b} 并删除其数据？`, `Uninstall ${b} and delete its data?`))) return; await act('uninstall', { bundle: b }); S.bundle = ''; await loadApps(); }, 'danger')), langSel, launchArgs),
+      card(T('安装与运行', 'Install & run'), note(T('拖入 .ipa、.app.zip 或 .tar.gz（模拟器构建）到本页任意位置即可安装。', 'Drop an .ipa, .app.zip or .tar.gz (simulator build) anywhere on this page to install.')), row(btn(T('选择安装包…', 'Choose app file…'), () => { need(); pickApp(); }, ''), btn(T('启动', 'Launch'), async () => { const r = await launch({ bundle: needApp(), args: argv() }); toast(T(`已启动，${r.ms} ms`, `Launched in ${r.ms} ms`)); }), btn(T('结束', 'Terminate'), () => act('terminate', { bundle: needApp() })), btn(T('卸载', 'Uninstall'), async () => { const b = needApp(); if (!confirm(T(`卸载 ${b} 并删除其数据？`, `Uninstall ${b} and delete its data?`))) return; await act('uninstall', { bundle: b }); S.bundle = ''; await loadApps(); }, 'danger')), langSel, launchArgs),
       card(T('从 Xcode 工程构建 / 跑 XCUITest', 'Build from Xcode project / run XCUITest'), note(T('路径相对于 Companion 启动时的 --root 目录。', 'Paths are relative to the folder the companion was started with (--root).')), projPath, scheme, schemes, only, row(btn(T('读取 Scheme', 'List schemes'), async () => { const r = await api.post('xcode', { action: 'list', path: projPath.value.trim() }); schemes.replaceChildren(...r.schemes.map(s => h('option', { value: s }))); if (r.schemes.length) scheme.value = r.schemes[0]; }), btn(T('构建并安装', 'Build & install'), () => xcode('build'), ''), btn(T('运行测试', 'Run tests'), () => xcode('test'), ''), h('button', { type: 'button', class: 'tb-btn sm sec', onclick: () => xcJob && api.post('job/cancel', { id: xcJob }).catch(() => {}) }, T('停止', 'Stop')))),
       appLog,
       card(T('App 沙盒文件', 'App container files'), row(btn(T('浏览', 'Browse'), () => browse()), btn(T('导入照片/视频', 'Add photo/video'), () => { need(); pickMedia(); }), btn(T('清空钥匙串', 'Reset keychain'), async () => { need(); if (confirm(T('清空模拟器钥匙串？', 'Reset the simulator keychain?'))) await act('keychain-reset'); })), fileBox));
@@ -706,8 +710,8 @@ jobs:
       const [a, b] = s.args, ev1 = events => act('input', { events }), tapAt = (x, y, ms = 60) => { const p = sideways ? toRaw(orientation, x, y) : { x, y }; return [{ k: 'touch', type: 'begin', ...p }, { k: 'wait', ms }, { k: 'touch', type: 'end', ...p }]; };
       const swipe = (x1, y1, x2, y2) => { const N = 12, f = (i) => (sideways ? toRaw(orientation, x1 + (x2 - x1) * i / N, y1 + (y2 - y1) * i / N) : { x: x1 + (x2 - x1) * i / N, y: y1 + (y2 - y1) * i / N }); return [{ k: 'touch', type: 'begin', ...f(0) }, ...Array.from({ length: N }, (_, i) => [{ k: 'wait', ms: 16 }, { k: 'touch', type: 'move', ...f(i + 1) }]).flat(), { k: 'touch', type: 'end', ...f(N) }]; };
       switch (s.cmd) {
-        case 'launch': { const r = await act('launch', { bundle: S.bundle, args: s.args }); return `${r.ms} ms`; }
-        case 'activate': await act('launch', { bundle: S.bundle, keep: true }); return '';
+        case 'launch': { const r = await launch({ bundle: S.bundle, args: s.args }); return `${r.ms} ms`; }
+        case 'activate': await launch({ bundle: S.bundle, keep: true }); return '';
         case 'terminate': await act('terminate', { bundle: S.bundle }); return '';
         case 'tap': if (b != null) { await ev1(tapAt(Number(a), Number(b))); return ''; } await act('ax/act', { ref: (await waitNode(a, 10000, stop)).ref }); return '';
         case 'longpress': await act('ax/act', { ref: (await waitNode(a, 10000, stop)).ref, action: 'longpress' }); return '';

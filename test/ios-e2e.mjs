@@ -16,7 +16,7 @@ const PORT = 47411, B = `http://127.0.0.1:${PORT}`, TOKEN = 'e2e-' + Math.random
 const BUNDLE = 'com.mywebide.fixture';
 const H = { authorization: 'Bearer ' + TOKEN };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-let failures = 0;
+let failures = 0, sdk = '';
 const step = async (name, fn) => {
   const t = Date.now();
   try { const r = await fn(); console.log(`ok   ${name} (${Date.now() - t} ms)`); return r; }
@@ -52,10 +52,10 @@ try {
     assert.equal((await fetch(B + '/fs/list', { headers: H })).status, 403);
     assert.equal((await fetch(B + '/sys/ios/devices')).status, 401);
   });
-  await step('status', async () => { const s = await get('status'); console.log('     ' + s.xcode); assert.ok(s.supported, s.reason); });
+  await step('status', async () => { const s = await get('status'); sdk = s.sdk; console.log(`     ${s.xcode} · SDK ${s.sdk}`); assert.ok(s.supported, s.reason); });
   const dev = await step('devices', async () => {
     let d; do d = await get('devices'); while (d.pending);
-    const ph = d.devices.filter(x => /^iPhone \d+( Pro)?$/.test(x.name)).pop() || d.devices.find(x => /iPhone/.test(x.name));
+    const ph = d.devices.filter(x => /^iPhone \d+( Pro)?$/.test(x.name) && x.version.startsWith(sdk)).pop() || d.devices.find(x => /iPhone/.test(x.name));
     console.log(`     ${d.devices.length} devices, ${d.runtimes.map(r => r.name).join(', ')}; using ${ph?.name} ${ph?.runtime}`);
     assert.ok(ph); return ph;
   });
@@ -64,7 +64,7 @@ try {
   assert.ok(await step('boot', async () => job(await post('boot', { udid }))), 'cannot continue without a booted simulator');
   assert.ok(await step('chunked upload + install', async () => { const r = await job(await post('install', { udid, upload: await upload(zip) })); assert.equal(r.bundleId, BUNDLE); assert.deepEqual(r.schemes, ['webidefixture']); return r; }), 'cannot continue without the app');
   await step('apps lists the installed app', async () => { const a = (await get('apps?udid=' + udid)).apps.find(x => x.bundleId === BUNDLE); assert.ok(a?.user); });
-  await step('launch + running', async () => { const l = await post('launch', { udid, bundle: BUNDLE }); assert.ok(l.pid > 0); await sleep(1500); assert.ok((await get(`running?udid=${udid}&bundle=${BUNDLE}`)).running); });
+  await step('launch + running', async () => { const l = await job(await post('launch', { udid, bundle: BUNDLE })); assert.ok(l.pid > 0); await sleep(1500); assert.ok((await get(`running?udid=${udid}&bundle=${BUNDLE}`)).running); });
   await step('screenshot', async () => { const r = await raw('screenshot?udid=' + udid); assert.equal(r.status, 200); const b = Buffer.from(await r.arrayBuffer()); assert.equal(b.toString('latin1', 1, 4), 'PNG'); fs.writeFileSync(path.join(out, 'launch.png'), b); });
   await step('live screen helper', async () => job(await post('screen', { udid })));
   await step('config + MJPEG stream', async () => {
@@ -101,13 +101,13 @@ try {
   });
   await step('dark mode, text size, contrast', async () => { await post('ui', { udid, appearance: 'dark', textSize: 'accessibility-large', contrast: 'enabled' }); await post('ui', { udid, appearance: 'light', textSize: 'large', contrast: 'disabled' }); });
   await step('rotate', async () => {
-    await post('launch', { udid, bundle: BUNDLE }); await seen('Ready');
+    await job(await post('launch', { udid, bundle: BUNDLE })); await seen('Ready');
     await post('input', { udid, events: [{ k: 'rotate', orientation: 'landscape_left' }] }); await sleep(2500);
     const c = await get('config?udid=' + udid); console.log('     ' + JSON.stringify(c)); assert.equal(c.orientation, 'landscape_left');
     await post('input', { udid, events: [{ k: 'rotate', orientation: 'portrait' }] }); await sleep(1500);
   });
   await step('deep link', async () => { await post('openurl', { udid, url: 'webidefixture://hello' }); await sleep(1500); const open = (await ax()).find(n => /^(Open|打开)$/.test(n.label || '')); if (open) await post('ax/act', { udid, ref: open.ref }); await seen('Opened hello'); });
-  await step('home button + memory warning + reactivate', async () => { await post('input', { udid, events: [{ k: 'button', button: 'home' }, { k: 'wait', ms: 1500 }, { k: 'memoryWarning' }] }); await post('launch', { udid, bundle: BUNDLE, keep: true }); await seen('Opened hello'); });
+  await step('home button + memory warning + reactivate', async () => { await post('input', { udid, events: [{ k: 'button', button: 'home' }, { k: 'wait', ms: 1500 }, { k: 'memoryWarning' }] }); await job(await post('launch', { udid, bundle: BUNDLE, keep: true })); await seen('Opened hello'); });
   await step('log stream', async () => {
     const ac = new AbortController(), r = await raw(`logs?udid=${udid}&process=WebIDEFixture&level=debug`, { signal: ac.signal });
     const rd = r.body.getReader(); let text = '';

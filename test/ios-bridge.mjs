@@ -69,7 +69,7 @@ export async function run({ freePort, ui = false }) {
     if (!ui) {
       assert.equal((await install(makeIpa(root))).result.bundleId, BUNDLE);
       assert.equal((await call(`apps?udid=${UDID}`)).j.apps[0].bundleId, BUNDLE);
-      assert.equal((await call('launch', { udid: UDID, bundle: BUNDLE })).j.pid, 4242);
+      assert.equal((await job(await call('launch', { udid: UDID, bundle: BUNDLE }))).result.pid, 4242);
       assert.equal((await call(`running?udid=${UDID}&bundle=${BUNDLE}`)).j.running, true);
       assert.equal((await call('input', { udid: UDID, events: [{ k: 'touch', type: 'begin', x: 0.5, y: 0.335 }, { k: 'touch', type: 'end', x: 0.5, y: 0.335 }, { k: 'rotate', orientation: 'landscape_left' }] })).status, 200);
       for (let i = 0; i < 40 && helper.frames.length < 3; i++) await sleep(50);
