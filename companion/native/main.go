@@ -329,7 +329,7 @@ func (ws *wsConn) sendFrame(opcode byte, payload []byte) error {
 	if l > 0 {
 		copy(frame[hLen:], payload)
 	}
-	_ = ws.c.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	_ = ws.c.SetWriteDeadline(time.Now().Add(60 * time.Second))
 	_, err := ws.c.Write(frame)
 	_ = ws.c.SetWriteDeadline(time.Time{})
 	return err
@@ -528,7 +528,7 @@ func handleSSHSocket(ws *wsConn) {
 			sshArgs := []string{
 				"-tt",
 				"-o", "ServerAliveInterval=15",
-				"-o", "ServerAliveCountMax=6",
+				"-o", "ServerAliveCountMax=20",
 				"-o", "TCPKeepAlive=yes",
 				"-o", "ConnectTimeout=15",
 				"-p", strconv.Itoa(port),

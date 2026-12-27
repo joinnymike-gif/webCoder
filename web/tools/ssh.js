@@ -719,6 +719,7 @@
       if (s.pingTimer) { clearInterval(s.pingTimer); s.pingTimer = null; }
       if (s.reconnTimer) { clearTimeout(s.reconnTimer); s.reconnTimer = null; }
       if (s.resizeTimer) { clearTimeout(s.resizeTimer); s.resizeTimer = null; }
+      if (s.stableTimer) { clearTimeout(s.stableTimer); s.stableTimer = null; }
       try { s.ro?.disconnect(); } catch {}
       try { s.ws?.close(); } catch {}
       try { s.term?.dispose(); } catch {}
@@ -812,13 +813,16 @@
         pingTimer: null,
         reconnTimer: null,
         resizeTimer: null,
+        stableTimer: null,
         reconnAttempts: 0,
         manualClose: false,
+        cleanExit: false,
         gotExitFrame: false,
         exitCode: null,
         connectedOk: false,
         openedAt: 0,
         lastRx: 0,
+        pingSentAt: 0,
         pongSupported: false,
         lastCols: 0,
         lastRows: 0,
@@ -854,15 +858,18 @@
     function connectSocket(sess, { isAuto = false } = {}) {
       if (sess.pingTimer) { clearInterval(sess.pingTimer); sess.pingTimer = null; }
       if (sess.reconnTimer) { clearTimeout(sess.reconnTimer); sess.reconnTimer = null; }
+      if (sess.stableTimer) { clearTimeout(sess.stableTimer); sess.stableTimer = null; }
       const oldWs = sess.ws;
       sess.ws = null;
       try { oldWs?.close(); } catch {}
 
       sess.manualClose = false;
+      sess.cleanExit = false;
       sess.gotExitFrame = false;
       sess.exitCode = null;
       sess.connectedOk = false;
       sess.pongSupported = false;
+      sess.pingSentAt = 0;
       sess.lastRx = Date.now();
       sess.lastCols = 0;
       sess.lastRows = 0;
@@ -904,20 +911,34 @@
           cols: initCols,
           rows: initRows,
         }));
+        // A session that stays up 10s counts as recovered: reset the
+        // auto-reconnect backoff (a timer, not the throttled ping tick).
+        sess.stableTimer = setTimeout(() => {
+          sess.stableTimer = null;
+          if (sess.ws === ws && ws.readyState === 1) sess.reconnAttempts = 0;
+        }, 10000);
         sess.pingTimer = setInterval(() => {
           if (sess.ws !== ws || ws.readyState !== 1) return;
           const now = Date.now();
-          if (sess.connectedOk && now - sess.openedAt > 10000) sess.reconnAttempts = 0;
-          if (sess.pongSupported && now - sess.lastRx > 65000) {
+          // Dead-peer detection must not fire just because this timer was
+          // throttled: hidden tabs get timers clamped to ~1/min (intensive
+          // throttling), so "no rx for 65s" routinely happens on a healthy
+          // socket and used to kill idle/background SSH sessions. Only
+          // declare the peer dead when a ping we actually sent went
+          // unanswered for 45s while the page is visible; any rx clears it.
+          if (sess.pongSupported && sess.pingSentAt && now - sess.pingSentAt > 45000) {
+            if (document.hidden) { sess.pingSentAt = 0; return; }
             try { ws.close(4000, 'heartbeat timeout'); } catch {}
             return;
           }
+          if (!sess.pingSentAt) sess.pingSentAt = now;
           try { ws.send(JSON.stringify({ t: 'ping', ts: now })); } catch {}
-        }, 20000);
+        }, 15000);
       };
       ws.onmessage = ev => {
         if (sess.ws !== ws) return;
         sess.lastRx = Date.now();
+        sess.pingSentAt = 0;
         let m; try { m = JSON.parse(ev.data); } catch { return; }
         if (m.t === 'pong') { sess.pongSupported = true; return; }
         if (m.t === 'o' && m.d) term.write(m.d);
@@ -932,6 +953,7 @@
       ws.onclose = ev => {
         if (sess.ws !== ws) return;
         if (sess.pingTimer) { clearInterval(sess.pingTimer); sess.pingTimer = null; }
+        if (sess.stableTimer) { clearTimeout(sess.stableTimer); sess.stableTimer = null; }
         if (sess.manualClose) return;
         if (sess.status !== 'err') {
           sess.status = 'err';
@@ -942,20 +964,24 @@
           term.writeln(`\r\n\x1b[33m[WebSocket closed: code ${ev?.code ?? 1006}${reason}]\x1b[0m`);
         }
         const cleanUserExit = sess.gotExitFrame && sess.exitCode === 0;
+        sess.cleanExit = cleanUserExit;
         if (!cleanUserExit) {
           term.writeln(zh
             ? '\x1b[38;5;245m[连接已断开 — 按 Enter 或点击 ↻ 重连]\x1b[0m'
             : '\x1b[38;5;245m[Disconnected — press Enter or click ↻ Reconnect]\x1b[0m');
         }
+        // No attempt cap: with backoff capped at 30s, retrying until the
+        // companion/network is back beats stranding the user on a manual
+        // reconnect after 3 tries (the old cap was routinely exhausted by
+        // background-tab heartbeat kills). Backoff resets after 10s stable.
         const allowAuto = autoReconnect && !cleanUserExit
-          && (!sess.gotExitFrame || (sess.connectedOk && (Date.now() - sess.openedAt >= 8000)))
-          && sess.reconnAttempts < 3;
+          && (!sess.gotExitFrame || (sess.connectedOk && (Date.now() - sess.openedAt >= 8000)));
         if (allowAuto) {
-          const waitMs = 2000 * Math.pow(2, sess.reconnAttempts);
+          const waitMs = Math.min(30000, 2000 * Math.pow(2, sess.reconnAttempts));
           sess.reconnAttempts++;
           term.writeln(zh
-            ? `\x1b[33m[将于 ${waitMs / 1000}s 后自动重连 (${sess.reconnAttempts}/3)…]\x1b[0m`
-            : `\x1b[33m[Auto-reconnecting in ${waitMs / 1000}s (${sess.reconnAttempts}/3)...]\x1b[0m`);
+            ? `\x1b[33m[将于 ${waitMs / 1000}s 后自动重连 (第 ${sess.reconnAttempts} 次)…]\x1b[0m`
+            : `\x1b[33m[Auto-reconnecting in ${waitMs / 1000}s (attempt ${sess.reconnAttempts})...]\x1b[0m`);
           sess.reconnTimer = setTimeout(async () => {
             sess.reconnTimer = null;
             if (sess.manualClose || sess.status !== 'err') return;
@@ -1069,23 +1095,36 @@
       const now = Date.now();
       for (const s of sessions) {
         if (s.ws && s.ws.readyState === 1) {
+          // Restart the heartbeat deadline from the moment the page is
+          // visible again, so time spent hidden/throttled never counts.
+          s.pingSentAt = now;
           try { s.ws.send(JSON.stringify({ t: 'ping', ts: now })); } catch {}
+        } else if (autoReconnect && !s.manualClose && !s.cleanExit && s.status === 'err' && !s.reconnTimer) {
+          // Back in the foreground / back online with a dropped session:
+          // reconnect now instead of waiting out the backoff timer (which
+          // was throttled while hidden anyway).
+          s.reconnAttempts = 0;
+          connectSocket(s, { isAuto: true });
         }
       }
     };
     const onToolActive = e => { if (e?.detail?.toolId === 'ssh') pingOpenSessions(); };
     const onVisChange = () => { if (!document.hidden) pingOpenSessions(); };
+    const onOnline = () => pingOpenSessions();
     window.addEventListener('webide:tool-active', onToolActive);
     document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('online', onOnline);
 
     ctx.onUnmount(() => {
       window.removeEventListener('webide:tool-active', onToolActive);
       document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('online', onOnline);
       for (const s of [...sessions]) {
         s.manualClose = true;
         if (s.pingTimer) clearInterval(s.pingTimer);
         if (s.reconnTimer) clearTimeout(s.reconnTimer);
         if (s.resizeTimer) clearTimeout(s.resizeTimer);
+        if (s.stableTimer) clearTimeout(s.stableTimer);
         try { s.ro?.disconnect(); } catch {}
         try { s.ws?.close(); } catch {}
         try { s.term?.dispose(); } catch {}

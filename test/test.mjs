@@ -853,7 +853,18 @@ try {
     assert.equal((await fetch(CSHB + '/sys/metrics', { headers: ch })).status, 403, '--enable-ssh keeps /sys/metrics disabled');
     assert.equal((await fetch(CSHB + '/sys/remote/caps', { headers: ch })).status, 403, '--enable-ssh keeps /sys/remote/caps disabled');
     const compSrc = fs.readFileSync(companionFile, 'utf8');
-    assert.ok(compSrc.includes("'ServerAliveInterval=15'") && compSrc.includes("'ServerAliveCountMax=6'") && compSrc.includes("'TCPKeepAlive=yes'"), 'companion.mjs sets hardened SSH keepalive options');
+    assert.ok(compSrc.includes("'ServerAliveInterval=15'") && compSrc.includes("'ServerAliveCountMax=20'") && compSrc.includes("'TCPKeepAlive=yes'"), 'companion.mjs sets hardened SSH keepalive options (15s x 20 = 5min stall tolerance)');
+    const nativeMainSrc = fs.readFileSync(path.join(rootDir, 'companion', 'native', 'main.go'), 'utf8');
+    assert.ok(nativeMainSrc.includes('"ServerAliveCountMax=20"'), 'native companion matches SSH keepalive tolerance');
+    assert.ok(nativeMainSrc.includes('SetWriteDeadline(time.Now().Add(60 * time.Second))'), 'native WS write deadline tolerates slow/backgrounded browsers');
+    // SSH frontend heartbeat must not kill healthy sessions when browser
+    // timers are throttled in hidden tabs, and auto-reconnect must not give
+    // up after 3 attempts.
+    const sshToolSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'ssh.js'), 'utf8');
+    assert.ok(!sshToolSrc.includes('now - sess.lastRx > 65000'), 'ssh heartbeat does not kill on throttled-timer rx gap');
+    assert.ok(sshToolSrc.includes('sess.pingSentAt') && sshToolSrc.includes('document.hidden'), 'ssh heartbeat only declares dead peer on unanswered ping while visible');
+    assert.ok(!sshToolSrc.includes('reconnAttempts < 3'), 'ssh auto-reconnect has no 3-attempt cap');
+    assert.ok(sshToolSrc.includes('Math.min(30000,'), 'ssh auto-reconnect backoff capped at 30s');
     // Verify WS /sys/ssh responds to JSON ping even when piggybacked in Upgrade head buffer
     const pongRes = await new Promise((resolve, reject) => {
       const sock = net.connect(COMP_SSH_PORT, '127.0.0.1');

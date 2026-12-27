@@ -441,7 +441,7 @@ async function handleSshWs(socket, head = null) {
       const sshArgs = [
         '-tt',
         '-o', 'ServerAliveInterval=15',
-        '-o', 'ServerAliveCountMax=6',
+        '-o', 'ServerAliveCountMax=20',
         '-o', 'TCPKeepAlive=yes',
         '-o', 'ConnectTimeout=15',
         '-p', String(port),
