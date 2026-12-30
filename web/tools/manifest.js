@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — Manifest & Home Landing Row (51 OmniKit Tier A + B tools) */
+/* WebIDE Developer Toolbox — Manifest & Home Landing Row (50 OmniKit Tier A + B tools) */
 (function () {
   'use strict';
 
@@ -96,7 +96,7 @@
       descZh: '本地解析 PEM 公钥、SAN 域名、有效期与指纹', descEn: 'Inspect PEM subject, SAN, expiry & SHA-256',
       kw: 'ssl tls x509 pem certificate san expiry' },
 
-    // --- Tier A: 7 Productivity & AI Tools ---
+    // --- Tier A: 6 Productivity & AI Tools ---
     { id: 'snippets', cat: 'extra', tier: 'A', icon: '✂', color: '#facc15',
       zh: '常用代码片段', en: 'Snippets',
       descZh: 'Git / Docker / Shell 速查模板与自定义片段', descEn: 'Git, Docker, Shell templates & custom snippets',
@@ -117,10 +117,6 @@
       zh: 'AI 智能助手', en: 'AI Workbench',
       descZh: '本机 Ollama / LM Studio 或 BYOK SSE 流式对话', descEn: 'Local Ollama / LM Studio or BYOK SSE chat',
       kw: 'ai llm ollama deepseek openai chat code' },
-    { id: 'translator', cat: 'extra', tier: 'A', icon: '文', color: '#6366f1', textIO: true,
-      zh: '多语种翻译', en: 'Translator',
-      descZh: '12 语种互译（优先全局 AI，自动回退免费引擎）', descEn: '12 languages with AI & free fallback',
-      kw: 'translate language zh en ja ko' },
     { id: 'keepawake', cat: 'extra', tier: 'A', icon: '☕', color: '#fb923c',
       zh: '防休眠开关', en: 'Keep Awake',
       descZh: '基于 Screen Wake Lock 防止当前屏幕休眠', descEn: 'Screen Wake Lock with countdown timer',
@@ -535,13 +531,15 @@
     const comp = window.webideHost?.getComp?.();
     if (comp && comp.base && comp.sysTools === undefined) {
       try {
-        const h = await (await fetch(comp.base + '/health')).json();
+        let h = null;
+        try { h = await window.webideHost?.compApi?.('/info'); } catch {}
+        if (!h?.ok) h = await (await fetch(comp.base + '/health')).json();
         if (h?.ok) {
           comp.sysTools = !!h.sysTools;
           comp.ssh = !!(h.ssh || h.sysTools);
           comp.native = !!h.native;
-          comp.platform = h.platform || '';
-          comp.root = h.root || '';
+          if (h.platform) comp.platform = h.platform;
+          if (h.root) comp.root = h.root;
           renderHomeToolbox();
         }
       } catch {}

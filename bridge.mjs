@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // WebIDE stateless static host + allowlisted public CORS pass-through proxy.
-// ZERO user code, directories, state files, or extensions are persisted on the server;
-// all user workspaces, files, snapshots, and extensions live strictly in browser storage.
+// ZERO user code, directories, or state files are persisted on the server;
+// all user workspaces, files, and snapshots live strictly in browser storage.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -72,10 +72,10 @@ const PAGES = {
 // Cloudflare Web Analytics: the edge injects this beacon into HTML; it reports to same-origin /cdn-cgi/rum.
 const CF_BEACON = 'https://static.cloudflareinsights.com';
 const LANDING_CSP = `default-src 'none'; script-src ${CF_BEACON}; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'`;
-// App CSP: all executable code is same-origin (app.js, ext-host.js, self-hosted vendor/)
-// or blob: workers/extension shims, plus the analytics beacon — no other CDN script sources, no 'unsafe-inline', no 'unsafe-eval'.
+// App CSP: all executable code is same-origin (app.js, self-hosted vendor/)
+// or blob: workers, plus the analytics beacon — no other CDN script sources, no 'unsafe-inline', no 'unsafe-eval'.
 // style-src keeps 'unsafe-inline' (the UI sets many inline style properties); frame-src 'self'
-// covers the sandboxed extension host (/ext-host.html) and the srcdoc Markdown preview.
+// covers the srcdoc Markdown preview and local simulator sandboxes.
 // connect-src additionally allows loopback only (127.0.0.1 / localhost, any port) so the page
 // can talk to the OPTIONAL user-run local companion (companion/companion.mjs): real shell/git/fs
 // stay on the user's own machine; this server still executes nothing.
@@ -201,11 +201,11 @@ function renderToolsLlms(origin, toolBase, full = false) {
     `- Landing pages: ${origin}/en (English) | ${origin}/zh (简体中文)`,
     `- Concise index: ${origin}/llms.txt`,
     '- Pricing & accounts: 100% free, open source, no account or sign-up required.',
-    '- Storage & privacy model: All workspaces, directory handles, snapshots, and VS Code extensions live strictly in browser storage (`IndexedDB` + `OPFS` + `File System Access API`). The stateless Node.js server (`bridge.mjs`) stores zero user files and spawns zero server-side shells.',
+    '- Storage & privacy model: All workspaces, directory handles, and snapshots live strictly in browser storage (`IndexedDB` + `OPFS` + `File System Access API`). The stateless Node.js server (`bridge.mjs`) stores zero user files and spawns zero server-side shells.',
     `- Built-in Developer Toolbox: ${TOOL_LIST.length} tools total (${browserCount} pure browser-local tools + ${sysCount} optional local Companion-backed system/SSH tools).`,
     '- Self-hosted core dependencies: Monaco Editor 0.52.2, xterm.js 5.5.0, Prettier 3.3.3, markdown-it 14.1.0.',
     '- Git & repository support: Local folders (File System Access API or drag-and-drop), public GitHub ZIP clone, private GitHub via browser-direct PAT (`sessionStorage` only), self-hosted GitLab via browser-direct `/api/v4` (`read_api` token in `sessionStorage` only).',
-    '- Extensions: VS Code Marketplace & Open VSX `.vsix` unpacked in-browser and executed in an opaque-origin `<iframe sandbox="allow-scripts">` host.',
+    '- Extensions: VS Code Marketplace / Open VSX extensions are temporarily disabled for privacy hardening (zero third-party extension code execution).',
     '- Quick CLI launch: `npx webcoder` (or `node bridge.mjs`); containerized deployment via Docker + Caddy with automatic HTTPS (`on_demand_tls` via `/tls-ask`).',
     '',
     '## Comparison: WebIDE vs. Desktop IDE',
@@ -498,9 +498,9 @@ function sitemapXml(origin, toolHit = null, toolBase = '') {
 }
 
 // ---------- static app assets (split frontend + self-hosted vendor tree) ----------
-// web/index.html is now a thin shell; the app ships as /app.css + /app.js, the extension
-// sandbox host as /ext-host.html + /ext-host.js, and every third-party dependency is
-// vendored under /vendor/ (pinned, see web/vendor/VERSIONS.txt) instead of CDN-loaded.
+// web/index.html is now a thin shell; the app ships as /app.css + /app.js, and every
+// third-party dependency is vendored under /vendor/ (pinned, see web/vendor/VERSIONS.txt)
+// instead of CDN-loaded. The extension host (/ext-host.*) is temporarily disabled.
 const STATIC_MIME = {
   '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8', '.json': 'application/json; charset=utf-8',
@@ -529,7 +529,7 @@ function assetVersion(name) {
   catch { return '0'; }
 }
 function isStaticPath(p) {
-  return p === '/app.js' || p === '/app.css' || p === '/ext-host.js' || p === '/ext-host.html'
+  return p === '/app.js' || p === '/app.css'
     || p === '/mp-sandbox.html' || p === '/mp-sandbox.js' || p === '/mp-sandbox.css'
     || p === '/tg-sandbox.html' || p === '/tg-sandbox.js' || p === '/tg-sandbox.css'
     || p === '/dy-sandbox.html' || p === '/dy-sandbox.js' || p === '/dy-sandbox.css'
@@ -667,10 +667,6 @@ function allowedOrigins(reqHost) {
 function httpsHost(raw) {
   try { const u = new URL(raw); return u.protocol === 'https:' && !u.username && !u.password ? u.hostname.toLowerCase() : ''; } catch { return ''; }
 }
-function allowedVsixUrl(raw) {
-  const h = httpsHost(raw);
-  return !!h && (h.endsWith('.vsassets.io') || h.endsWith('.visualstudio.com') || h === 'open-vsx.org' || h === 'github.com' || h.endsWith('.githubusercontent.com'));
-}
 const allowedArchiveUrl = raw => httpsHost(raw) === 'codeload.github.com';
 
 function parseRepoParam(raw) {
@@ -688,76 +684,6 @@ function parseBranchParam(raw) {
     throw new HttpErr(400, 'Invalid GitHub branch name');
   }
   return s;
-}
-
-// Stateless Marketplace search (forwards query only; nothing cached or written to disk)
-async function searchMarketplace(query = '') {
-  const q = String(query || '').trim().slice(0, 200);
-  try {
-    const criteria = [
-      { filterType: 8, value: 'Microsoft.VisualStudio.Code' },
-      { filterType: 12, value: '4096' },
-    ];
-    if (q) criteria.push({ filterType: 10, value: q });
-    const body = {
-      filters: [{ criteria, pageNumber: 1, pageSize: 24, sortBy: q ? 0 : 4, sortOrder: 0 }],
-      assetTypes: ['Microsoft.VisualStudio.Services.Icons.Default', 'Microsoft.VisualStudio.Services.VSIXPackage'],
-      flags: 0x1 | 0x2 | 0x10 | 0x80 | 0x100 | 0x200,
-    };
-    const r = await fetch('https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json;api-version=7.1-preview.1',
-        'user-agent': 'WebIDE-Stateless-Proxy/1.0',
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (r.ok) {
-      const data = await r.json();
-      const exts = data?.results?.[0]?.extensions || [];
-      if (exts.length) {
-        return exts.map(x => {
-          const pub = x.publisher?.publisherName || '';
-          const name = x.extensionName || '';
-          const v = x.versions?.[0] || {};
-          const files = v.files || [];
-          const findAsset = t => files.find(f => f.assetType === t)?.source || '';
-          const stats = Object.fromEntries((x.statistics || []).map(s => [s.statisticName, s.value]));
-          return {
-            id: `${pub}.${name}`,
-            displayName: x.displayName || name,
-            publisher: x.publisher?.displayName || pub,
-            description: x.shortDescription || '',
-            version: v.version || '',
-            installs: Math.round(stats.install || 0),
-            rating: +(stats.averagerating || 0).toFixed(1),
-            iconUrl: findAsset('Microsoft.VisualStudio.Services.Icons.Default'),
-            vsixUrl: findAsset('Microsoft.VisualStudio.Services.VSIXPackage') || (pub && name && v.version ? `https://marketplace.visualstudio.com/_apis/public/gallery/publishers/${encodeURIComponent(pub)}/vsextensions/${encodeURIComponent(name)}/${encodeURIComponent(v.version)}/vspackage` : ''),
-            categories: x.categories || [],
-          };
-        });
-      }
-    }
-  } catch { /* fallback to Open VSX */ }
-
-  const url = `https://open-vsx.org/api/-/search?query=${encodeURIComponent(q)}&size=24&sortBy=downloadCount`;
-  const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (!r.ok) throw new HttpErr(502, `Marketplace search failed (${r.status})`);
-  const data = await r.json();
-  return (data.extensions || []).map(x => ({
-    id: `${x.namespace}.${x.name}`,
-    displayName: x.displayName || x.name,
-    publisher: x.namespace,
-    description: x.description || '',
-    version: x.version || '',
-    installs: x.downloadCount || 0,
-    rating: +(x.averageRating || 0).toFixed(1),
-    iconUrl: x.files?.icon || '',
-    vsixUrl: x.files?.download || '',
-    categories: [],
-  }));
 }
 
 // ponytail: global cap so a handful of IPs can't OOM the 512 MB container with 80 MB buffers; raise with mem_limit
@@ -896,6 +822,8 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (p === '/ext-host.html' || p === '/ext-host.js') return reply(res, 404, 'not found');
+
     if ((req.method === 'GET' || req.method === 'HEAD') && isStaticPath(p)) {
       // Generous separate bucket: Monaco alone loads dozens of same-origin modules.
       if (!enforceRate(res, `static:${ip}`, envPosInt('WEBIDE_RL_STATIC', 3000), 60_000)) return;
@@ -937,11 +865,9 @@ const server = http.createServer(async (req, res) => {
       return reply(res, 200, outBody, STATIC_MIME[path.extname(abs).toLowerCase()], {
         'cache-control': cacheCtl, etag,
         'cross-origin-resource-policy': corp,
-        ...((p === '/ext-host.html' || isSandbox) && { 'cross-origin-embedder-policy': 'credentialless' }),
-        ...((p === '/ext-host.html' || isSandboxHtml) && { 'x-frame-options': 'SAMEORIGIN' }),
-        'content-security-policy': p === '/ext-host.html'
-          ? "default-src 'none'; script-src 'self' blob:; connect-src https:; frame-ancestors 'self'"
-          : isSandboxHtml ? sandboxCsp : appCsp,
+        ...(isSandbox && { 'cross-origin-embedder-policy': 'credentialless' }),
+        ...(isSandboxHtml && { 'x-frame-options': 'SAMEORIGIN' }),
+        'content-security-policy': isSandboxHtml ? sandboxCsp : appCsp,
         ...(useGz && { 'content-encoding': 'gzip', vary: 'Accept-Encoding' }),
       });
     }
@@ -1054,20 +980,6 @@ const server = http.createServer(async (req, res) => {
     const auth = req.headers.authorization || '';
     const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
     if (!tok || !validToken(tok, ip, ua)) return reply(res, 401, 'unauthorized');
-
-    if (p === '/proxy/ext/search' && req.method === 'GET') {
-      if (!enforceRate(res, `proxy:${ip}`, RL.proxyMax, 60_000)) return;
-      return json(res, 200, await searchMarketplace(u.searchParams.get('q') || ''));
-    }
-
-    if (p === '/proxy/ext/vsix' && req.method === 'GET') {
-      if (!enforceRate(res, `dl:${ip}`, RL.dlMax, 60_000)) return;
-      const vsixUrl = String(u.searchParams.get('url') || '');
-      if (!allowedVsixUrl(vsixUrl)) throw new HttpErr(400, 'Disallowed VSIX download URL');
-      const { buf } = await fetchBoundedBytes(vsixUrl, 60 * 1024 * 1024, allowedVsixUrl, { 'user-agent': 'WebIDE-Stateless-Proxy/1.0' });
-      if (!enforceRate(res, `dlb:${ip}`, RL.dlBytesMax, 10 * 60_000, buf.length)) return;
-      return reply(res, 200, buf, 'application/octet-stream');
-    }
 
     if (p === '/proxy/github/meta' && req.method === 'GET') {
       if (!enforceRate(res, `proxy:${ip}`, RL.proxyMax, 60_000)) return;

@@ -647,9 +647,6 @@ func newHandlerWithOpts(token string, extraOrigins []string, enableSysTools bool
 				"ssh":      true,
 				"sysTools": enableSysTools,
 				"native":   true,
-				"platform": runtime.GOOS,
-				"arch":     runtime.GOARCH,
-				"root":     sys.rootDir,
 			})
 			return
 		}
@@ -675,6 +672,18 @@ func newHandlerWithOpts(token string, extraOrigins []string, enableSysTools bool
 		}
 
 		switch r.URL.Path {
+		case "/info":
+			sendJSON(w, http.StatusOK, map[string]any{
+				"ok":       true,
+				"name":     "webide-companion",
+				"version":  1,
+				"ssh":      true,
+				"sysTools": enableSysTools,
+				"native":   true,
+				"platform": runtime.GOOS,
+				"arch":     runtime.GOARCH,
+				"root":     sys.rootDir,
+			})
 		case "/sys/ssh/config":
 			sendJSON(w, http.StatusOK, map[string]any{"hosts": parseSSHConfig()})
 		case "/sys/ssh/keys":

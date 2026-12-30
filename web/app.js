@@ -208,6 +208,7 @@ let LANG = 'en';
 try { LANG = localStorage.webideLang || ((navigator.languages || [navigator.language]).some(l => /^zh\b/i.test(l || '')) ? 'zh' : 'en'); } catch { /* storage unavailable */ }
 if (LANG !== 'zh') LANG = 'en';
 const t = s => (LANG === 'zh' && zhOf(s)) || s;
+const EXTENSIONS_ENABLED = false; // temporarily disabled for privacy hardening
 const I18N_SKIP = '[class*="monaco"], .xterm, #tree, #tabs, .cr-path, #outline li:not(.ol-empty), #sr-res, #probbody .pmsg, .edlg-readme, iframe, script, style, code, pre, .gh-user, [data-i18n-skip]';
 const I18N_ATTRS = ['title', 'placeholder', 'aria-label'];
 const i18nOrig = new WeakMap(); // text node -> English original
@@ -365,7 +366,7 @@ const projects = new Map(); // projRoot -> hibernated/active project state
 function layout() {
   const mob = isMobileUI();
   Object.assign(shown, prefs);
-  const activeView = (mob && prefs.view === 'ext') ? 'explorer' : prefs.view;
+  const activeView = ((!EXTENSIONS_ENABLED || mob) && prefs.view === 'ext') ? 'explorer' : prefs.view;
   const barOn = projects.size > 0 && !(homeOn && !root);
   if (mob) {
     shown.side = mobDrawer;
@@ -408,12 +409,13 @@ function layout() {
     $('#view-explorer').hidden = activeView !== 'explorer';
     $('#view-search').hidden = activeView !== 'search';
     $('#view-git').hidden = activeView !== 'git';
-    $('#view-ext').hidden = activeView !== 'ext';
+    $('#view-ext').hidden = !EXTENSIONS_ENABLED || activeView !== 'ext';
     $('#view-tools').hidden = activeView !== 'tools';
     $('#act-files').classList.toggle('on', sideOn && activeView === 'explorer');
     $('#act-search').classList.toggle('on', sideOn && activeView === 'search');
     $('#act-git').classList.toggle('on', sideOn && activeView === 'git');
-    $('#act-ext').classList.toggle('on', sideOn && activeView === 'ext');
+    $('#act-ext').hidden = !EXTENSIONS_ENABLED;
+    $('#act-ext').classList.toggle('on', EXTENSIONS_ENABLED && sideOn && activeView === 'ext');
     $('#act-tools').classList.toggle('on', sideOn && activeView === 'tools');
     $('#act-chat').classList.toggle('on', chatOn);
     $('#panel').style.height = Math.max(100, Math.min(prefs.termH, innerHeight - 22 - 35 - 120)) + 'px'; // the editor keeps ~120px
@@ -421,7 +423,7 @@ function layout() {
   if (editor && lastMob !== mob) {
     lastMob = mob;
     // Booted in the narrow/mobile layout skips extensions; activate them once the window becomes desktop-sized
-    if (!mob && !extsLoaded) loadExtensions().then(() => installedExts.forEach(e => notifyExtOpenDocs(e.dir))).catch(e => console.warn('Extensions init:', e));
+    if (EXTENSIONS_ENABLED && !mob && !extsLoaded) loadExtensions().then(() => installedExts.forEach(e => notifyExtOpenDocs(e.dir))).catch(e => console.warn('Extensions init:', e));
     if (!mob) mobEdit = false;
     editor.updateOptions(edLayoutOpts(mob));
     diff?.de.updateOptions(diffLayoutOpts(mob));
@@ -2034,7 +2036,7 @@ addEventListener('keydown', e => {
     : (mod && e.shiftKey && k === 'p') || e.key === 'F1' ? () => quickOpen('>')
     : mod && e.shiftKey && k === 'f' ? () => openSearch()
     : mod && e.shiftKey && k === 'e' ? () => { showView('explorer'); $('#tree').focus(); }
-    : mod && e.shiftKey && k === 'x' ? () => openExtView()
+    : EXTENSIONS_ENABLED && mod && e.shiftKey && k === 'x' ? () => openExtView()
     : mod && e.shiftKey && k === 'v' && !inTerm && mdActive() ? () => toggleMdPreview()
     : mod && e.shiftKey && k === 'm' ? () => toggleProblems()
     : e.ctrlKey && e.shiftKey && !e.metaKey && k === 'g' ? () => openGitView()
@@ -2096,13 +2098,20 @@ async function compConnectWith(urlIn, tokenIn) {
     }
     const health = await healthRes.json();
     if (!health?.ok) throw new Error('Unexpected companion health response.');
-    if (health.ssh || health.sysTools) await compApi('/sys/ssh/keys');
-    else await compApi('/fs/list?path=');
-    comp.pty = !!health.pty; comp.agent = !!health.agent;
-    comp.sysTools = !!health.sysTools;
-    comp.ssh = !!(health.ssh || health.sysTools);
-    comp.native = !!health.native;
-    comp.platform = health.platform || ''; comp.root = health.root || '';
+    let info = null;
+    try {
+      info = await compApi('/info');
+    } catch (infoErr) {
+      if (/401|Pairing token/i.test(infoErr?.message || '')) throw infoErr;
+      if (health.ssh || health.sysTools) await compApi('/sys/ssh/keys');
+      else await compApi('/fs/list?path=');
+    }
+    const meta = info || health;
+    comp.pty = !!meta.pty; comp.agent = !!meta.agent;
+    comp.sysTools = !!(meta.sysTools ?? health.sysTools);
+    comp.ssh = !!(meta.ssh || meta.sysTools || health.ssh || health.sysTools);
+    comp.native = !!(meta.native ?? health.native);
+    comp.platform = meta.platform || ''; comp.root = meta.root || '';
     try { sessionStorage.setItem('webideCompUrl', base); sessionStorage.setItem('webideCompToken', comp.token); } catch {}
     toast(`Companion connected at ${base}${comp.native ? ' (native)' : comp.pty ? ' (PTY)' : ''}${comp.ssh ? ' · SSH' : ''}${comp.sysTools ? ' · SysTools' : ''}.`);
     window.dispatchEvent(new CustomEvent('webide:comp', { detail: comp }));
@@ -2200,7 +2209,7 @@ async function runBrowserTermCmd(x, rawLine) {
   try {
     if (cmd === 'clear') { x.term?.clear(); return; }
     if (cmd === 'help') {
-      out('Browser-Local Shell (zero server execution)\nCommands: help, pwd, ls [dir], cd [dir], cat <file>, head <file>, touch <file>, mkdir <dir>, rm <path>, find [substr], git status|log, ext list, clear\n');
+      out('Browser-Local Shell (zero server execution)\nCommands: help, pwd, ls [dir], cd [dir], cat <file>, head <file>, touch <file>, mkdir <dir>, rm <path>, find [substr], git status|log, clear\n');
     } else if (cmd === 'pwd') {
       out('/' + (proj ? (x.cwd ? proj.name + '/' + x.cwd : proj.name) : '') + '\n');
     } else if (cmd === 'whoami') {
@@ -2237,7 +2246,8 @@ async function runBrowserTermCmd(x, rawLine) {
       const filtered = arg ? files.filter(f => f.toLowerCase().includes(arg.toLowerCase())) : files;
       out(filtered.slice(0, 200).join('\n') + (filtered.length ? '\n' : ''));
     } else if (cmd === 'ext' && arg === 'list') {
-      out(installedExts.map(e => `${e.id} v${e.version} [${e.enabled ? 'enabled' : 'disabled'}]`).join('\n') + (installedExts.length ? '\n' : 'No extensions installed.\n'));
+      if (!EXTENSIONS_ENABLED) out('Extensions are currently disabled.\n');
+      else out(installedExts.map(e => `${e.id} v${e.version} [${e.enabled ? 'enabled' : 'disabled'}]`).join('\n') + (installedExts.length ? '\n' : 'No extensions installed.\n'));
     } else if (cmd === 'git') {
       await refreshGit();
       if (arg === 'log') out((gitCommits || []).map(c => `${c.shortHash} ${c.subject} (${c.date})`).join('\n') + '\n');
@@ -2824,7 +2834,7 @@ const COMMANDS = () => [
   { label: 'Search: Find in Files', key: K.find, run: () => openSearch() },
   { label: 'View: Show Explorer', key: K.explorer, run: () => showView('explorer') },
   { label: 'View: Show Source Control', key: K.git, run: openGitView },
-  ...(isMobileUI() ? [] : [
+  ...(!EXTENSIONS_ENABLED || isMobileUI() ? [] : [
     { label: 'View: Show Extensions', key: K.ext, run: openExtView },
     { label: 'Preferences: Color Theme', run: () => quickOpen('', 'theme') },
     ...getExtCommands(),
@@ -4771,6 +4781,7 @@ function registerSandboxProviders(ext, providers, cmdMap) {
 }
 
 async function activateExtension(ext) {
+  if (!EXTENSIONS_ENABLED) return;
   deactivateExtension(ext.dir);
   if (!ext.enabled || !editor) return;
   const disposables = [], cmdMap = new Map();
@@ -4837,6 +4848,7 @@ function getExtCommands() {
 }
 
 async function loadExtensions(prefetched = null) {
+  if (!EXTENSIONS_ENABLED) return;
   installedExts = prefetched || await dbAll('extensions').catch(() => []);
   renderExtensions();
   if (!editor) return;
@@ -4936,6 +4948,7 @@ function renderExtensions() {
 }
 
 async function searchMarketplace(q = '') {
+  if (!EXTENSIONS_ENABLED) return;
   const seq = ++extSearchSeq;
   $('#ext-msg').hidden = false;
   $('#ext-msg').textContent = q ? `Searching Marketplace for "${q}"…` : 'Loading VS Code Marketplace…';
@@ -4961,6 +4974,7 @@ function notifyExtOpenDocs(extDir) {
 }
 
 async function installExtFromUI(item, btn) {
+  if (!EXTENSIONS_ENABLED) return;
   if (btn) { btn.disabled = true; btn.replaceChildren(icon('loading', 'spin'), el('span', '', 'Installing…')); }
   try {
     const vsixUrl = item.vsixUrl;
@@ -5066,7 +5080,7 @@ $('#extdlg').addEventListener('cancel', e => { e.preventDefault(); closeExtDialo
 lightDismiss($('#extdlg'), closeExtDialog);
 
 function openExtView() {
-  if (isMobileUI()) return;
+  if (!EXTENSIONS_ENABLED || isMobileUI()) return;
   showView('ext');
   dbAll('extensions').then(list => { installedExts = list; renderExtensions(); }).catch(() => {});
   if (!marketLoaded) searchMarketplace($('#ext-q').value.trim());
@@ -5395,10 +5409,10 @@ const earlyBoot = (async () => {
       dbAll('projects').catch(() => []),
       dbGet('meta', 'projects').catch(() => null),
       dbGet('meta', 'activeProject').catch(() => null),
-      mob ? Promise.resolve([]) : dbAll('extensions').catch(() => []),
+      !EXTENSIONS_ENABLED || mob ? Promise.resolve([]) : dbAll('extensions').catch(() => []),
     ]);
     installedExts = exts || [];
-    if (!mob) renderExtensions();
+    if (EXTENSIONS_ENABLED && !mob) renderExtensions();
     await loadRoot([savedProjs, orderMeta, activeMeta]);
   } catch (e) { fail(e); }
 })();
@@ -5443,7 +5457,7 @@ function startMonaco() {
     monaco.editor.onDidChangeMarkers(refreshProblemsStatus);
     $('#loading')?.remove();
     await earlyBoot;
-    if (!isMobileUI()) await loadExtensions(installedExts).catch(e => console.warn('Extensions init:', e));
+    if (EXTENSIONS_ENABLED && !isMobileUI()) await loadExtensions(installedExts).catch(e => console.warn('Extensions init:', e));
     if (active && tabs.has(active)) await activate(active, { noReveal: true });
   }, err => { $('#loading').textContent = 'Could not load the editor (Monaco): ' + err.message; });
 }

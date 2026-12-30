@@ -140,6 +140,37 @@ func TestHTTPEndpointsAndAuth(t *testing.T) {
 	if h["ok"] != true || h["ssh"] != true || h["native"] != true {
 		t.Fatalf("unexpected /health payload: %+v", h)
 	}
+	for _, k := range []string{"root", "platform", "arch"} {
+		if _, leaked := h[k]; leaked {
+			t.Fatalf("/health must not expose %q, got %+v", k, h)
+		}
+	}
+
+	// /info requires token
+	ri0, err := http.Get(srv.URL + "/info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ri0.Body.Close()
+	if ri0.StatusCode != 401 {
+		t.Fatalf("expected 401 without token on /info, got %d", ri0.StatusCode)
+	}
+
+	// /info returns metadata when authenticated
+	reqInfo, _ := http.NewRequest("GET", srv.URL+"/info", nil)
+	reqInfo.Header.Set("Authorization", "Bearer test-tok")
+	ri, err := http.DefaultClient.Do(reqInfo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var info map[string]any
+	if err := json.NewDecoder(ri.Body).Decode(&info); err != nil {
+		t.Fatal(err)
+	}
+	ri.Body.Close()
+	if ri.StatusCode != 200 || info["platform"] == "" || info["arch"] == "" || info["root"] == "" {
+		t.Fatalf("unexpected /info payload (%d): %+v", ri.StatusCode, info)
+	}
 
 	// Unauthorized without token
 	r2, err := http.Get(srv.URL + "/sys/ssh/keys")
@@ -426,6 +457,18 @@ func TestSysToolsEndpoints(t *testing.T) {
 	hr.Body.Close()
 	if health["sysTools"] != true || health["ssh"] != true || health["native"] != true {
 		t.Fatalf("unexpected health with sysTools enabled: %+v", health)
+	}
+	for _, k := range []string{"root", "platform", "arch"} {
+		if _, leaked := health[k]; leaked {
+			t.Fatalf("/health must not expose %q, got %+v", k, health)
+		}
+	}
+	ir := doReq("GET", "/info", "")
+	var info map[string]any
+	_ = json.NewDecoder(ir.Body).Decode(&info)
+	ir.Body.Close()
+	if ir.StatusCode != 200 || info["sysTools"] != true || info["root"] == "" || info["platform"] == "" || info["arch"] == "" {
+		t.Fatalf("unexpected /info with sysTools enabled (%d): %+v", ir.StatusCode, info)
 	}
 
 	// 2. /sys/metrics

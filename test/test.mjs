@@ -200,7 +200,9 @@ assert.ok(devicesSrc.includes('WebIDEDeviceCatalog') && devicesSrc.includes('pop
 const androidPresetsSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'android.js'), 'utf8');
 assert.ok(androidPresetsSrc.includes("brand: 'OPPO'") && androidPresetsSrc.includes("brand: 'vivo'") && androidPresetsSrc.includes("brand: 'OnePlus'"), 'android.js DEVICE_PRESETS covers OPPO, vivo & OnePlus');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 51, 'toolbox manifest registers all 51 Tier A + B tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z]+',\s*cat:\s*'/g) || []).length, 50, 'toolbox manifest registers all 50 Tier A + B tools');
+assert.ok(!/id:\s*'translator'/.test(manifestSrc), 'toolbox manifest removes translator tool');
+assert.ok(!fs.readFileSync(path.join(rootDir, 'web', 'tools', 'extra.js'), 'utf8').includes('mymemory.translated.net'), 'extra.js removes MyMemory translator endpoint');
 assert.ok(/id:\s*'android',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers android tool under sys');
 assert.ok(/id:\s*'miniprogram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers miniprogram tool under sys');
 assert.ok(/id:\s*'telegram',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers telegram tool under sys');
@@ -219,7 +221,8 @@ assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(html + appJs), 'no C
 assert.ok(appJs.includes('sessionStorage.webideGhToken'), 'gh token stored in sessionStorage');
 assert.ok(appJs.includes("localStorage.removeItem('webideGhToken')"), 'legacy localStorage gh token is deleted');
 assert.ok(!/localStorage\.webideGhToken\s*=/.test(appJs) && !appJs.includes('localStorage.webideGhToken ||'), 'gh token is never written to/read from localStorage');
-// Extension sandbox: code runs in the opaque-origin host, not in the page.
+// Extension feature is temporarily disabled; sandbox code stays isolated if re-enabled.
+assert.ok(appJs.includes('const EXTENSIONS_ENABLED = false;'), 'extensions feature flag is disabled');
 assert.ok(appJs.includes("setAttribute('sandbox', 'allow-scripts')"), 'extension host iframe is sandboxed without allow-same-origin');
 assert.ok(!appJs.includes('__webideExtDefine'), 'page no longer defines the in-page extension factory hook');
 assert.ok(extHostJs.includes('__webideExtDefine'), 'extension factory hook lives in the sandbox host');
@@ -330,9 +333,8 @@ try {
   assert.equal((await f('/app.js', { headers: { 'if-none-match': appEtag } })).status, 304, '/app.js honours If-None-Match');
   assert.equal((await f('/app.css')).status, 200, 'serves /app.css');
   const extHostRes = await f('/ext-host.html');
-  assert.equal(extHostRes.status, 200, 'serves /ext-host.html');
-  assert.ok((extHostRes.headers.get('content-security-policy') || '').includes("frame-ancestors 'self'"), 'ext-host page is frameable only by the app');
-  assert.equal((await f('/ext-host.js')).status, 200, 'serves /ext-host.js');
+  assert.equal(extHostRes.status, 404, '/ext-host.html is disabled');
+  assert.equal((await f('/ext-host.js')).status, 404, '/ext-host.js is disabled');
   const loaderRes = await f('/vendor/monaco/min/vs/loader.js');
   assert.equal(loaderRes.status, 200, 'serves self-hosted Monaco loader');
   assert.ok((loaderRes.headers.get('cache-control') || '').includes('immutable'), 'vendor assets are immutable-cached');
@@ -412,9 +414,10 @@ try {
   assert.ok(jsonSitemap.body.includes(`<loc>http://json.localhost:${PORT}/</loc>`), 'tool subdomain sitemap lists its own root');
   const mainSitemap = await rawHttp(PORT, '/sitemap.xml', 'GET', { host: `localhost:${PORT}`, 'user-agent': BROWSER_UA });
   const mainLocs = [...mainSitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
-  assert.equal(mainLocs.length, 54, 'main sitemap lists 3 pages + 51 tools');
-  assert.equal(new Set(mainLocs).size, 54, 'main sitemap has no duplicate URLs');
+  assert.equal(mainLocs.length, 53, 'main sitemap lists 3 pages + 50 tools');
+  assert.equal(new Set(mainLocs).size, 53, 'main sitemap has no duplicate URLs');
   assert.ok(mainLocs.includes(`http://json.localhost:${PORT}/`), 'main sitemap lists tool subdomains');
+  assert.equal((await rawHttp(PORT, '/', 'GET', { host: `translator.localhost:${PORT}`, 'user-agent': BROWSER_UA })).status, 403, 'rejects removed translator subdomain');
   const jsonRobots = await rawHttp(PORT, '/robots.txt', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.ok(jsonRobots.body.includes(`Sitemap: http://localhost:${PORT}/sitemap.xml`), 'tool robots.txt references the main sitemap');
   const jsonSess = await rawHttp(PORT, '/session', 'POST', { host: `json.localhost:${PORT}`, origin: `http://json.localhost:${PORT}`, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA });
@@ -518,7 +521,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (51 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (50 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -544,7 +547,7 @@ try {
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 51, `${pth} has 51-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 50, `${pth} has 50-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy
@@ -577,12 +580,10 @@ try {
   const rootRes = await f('/');
   assert.equal(rootRes.headers.get('cross-origin-opener-policy'), 'same-origin', '/ sends COOP same-origin');
   assert.equal(rootRes.headers.get('cross-origin-embedder-policy'), 'credentialless', '/ sends COEP credentialless');
-  const extCoepRes = await f('/ext-host.html');
-  assert.equal(extCoepRes.headers.get('cross-origin-embedder-policy'), 'credentialless', '/ext-host.html sends COEP credentialless');
-  assert.equal(extCoepRes.headers.get('cross-origin-resource-policy'), 'same-origin', '/ext-host.html sends CORP same-origin');
-  assert.equal((await f('/proxy/ext/search?q=dracula')).status, 401, 'proxy requires bearer token');
+  assert.equal((await f('/ext-host.html')).status, 404, '/ext-host.html stays disabled');
+  assert.equal((await f('/proxy/github/meta?repo=octocat/Hello-World')).status, 401, 'proxy requires bearer token');
   assert.equal((await f('/session', { method: 'POST', headers: { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' } })).status, 403, 'rejects cross-origin session');
-  assert.equal((await f('/proxy/ext/search', { headers: { origin: 'http://evil.test' } })).status, 403, 'rejects bad origin');
+  assert.equal((await f('/proxy/github/meta?repo=octocat/Hello-World', { headers: { origin: 'http://evil.test' } })).status, 403, 'rejects bad origin');
   const sRes = await f('/session', { method: 'POST', headers: { origin: B, 'sec-fetch-site': 'same-origin', 'user-agent': BROWSER_UA } });
   assert.equal(sRes.status, 200, 'issues same-origin session');
   assert.equal(sRes.headers.get('x-wasmdroid'), '1', '/session returns x-wasmdroid header');
@@ -594,10 +595,10 @@ try {
   const H = { authorization: 'Bearer ' + token, 'user-agent': BROWSER_UA };
 
   // Replaying token with mismatched UA is rejected
-  assert.equal((await f('/proxy/ext/search?q=test', { headers: { authorization: 'Bearer ' + token, 'user-agent': 'Mozilla/5.0 DifferentBrowser/2.0' } })).status, 401, 'rejects token with mismatched UA');
+  assert.equal((await f('/proxy/github/meta?repo=octocat/Hello-World', { headers: { authorization: 'Bearer ' + token, 'user-agent': 'Mozilla/5.0 DifferentBrowser/2.0' } })).status, 401, 'rejects token with mismatched UA');
 
   // Ensure server-side storage / FS / shell / agent / git / ext endpoints are completely gone
-  for (const gone of ['/root', '/projects', '/fs/browse', '/fs/tree', '/fs/file?path=x', '/fs/search?q=a', '/git/status', '/ext/installed', '/agents', '/companion/install-sys/unknown.sh']) {
+  for (const gone of ['/root', '/projects', '/fs/browse', '/fs/tree', '/fs/file?path=x', '/fs/search?q=a', '/git/status', '/ext/installed', '/agents', '/companion/install-sys/unknown.sh', '/proxy/ext/search?q=dracula', '/proxy/ext/vsix?url=' + encodeURIComponent('https://open-vsx.org/x.vsix')]) {
     assert.equal((await f(gone, { headers: H })).status, 404, `removed server endpoint ${gone}`);
   }
   for (const gonePost of ['/term', '/agent/start', '/ext/install', '/git/clone', '/root']) {
@@ -605,11 +606,8 @@ try {
   }
 
   // Proxy input validation (SSRF / traversal / scheme checks)
-  assert.equal((await f('/proxy/ext/vsix?url=' + encodeURIComponent('https://evil.example.com/x.vsix'), { headers: H })).status, 400, 'rejects untrusted vsix host');
-  assert.equal((await f('/proxy/ext/vsix?url=' + encodeURIComponent('http://open-vsx.org/x.vsix'), { headers: H })).status, 400, 'rejects non-HTTPS vsix');
   assert.equal((await f('/proxy/github/meta?repo=' + encodeURIComponent('../../etc/passwd'), { headers: H })).status, 400, 'rejects invalid repo slug');
   assert.equal((await f('/proxy/github/archive?repo=octocat/Hello-World&branch=..', { headers: H })).status, 400, 'rejects traversal branch');
-  assert.equal((await f('/proxy/ext/vsix?url=' + encodeURIComponent('https://user:pw@open-vsx.org/x.vsix'), { headers: H })).status, 400, 'rejects credentials in vsix URL');
   const errRes = await f('/proxy/github/meta?repo=a/b', { headers: H }); // no network in CI => 500 must stay generic
   if (errRes.status === 500) assert.equal(await errRes.text(), 'internal error', 'hides internal error details');
 
@@ -762,9 +760,14 @@ try {
       rq.end();
     });
     assert.ok(wsOut.includes('comp-ws-ok'), 'companion WebSocket terminal echoes a real shell');
-    // Default companion without --enable-sys-tools rejects /sys/* endpoints
+    // Default companion without --enable-sys-tools rejects /sys/* endpoints and minimizes /health
     const defHealth = await (await fetch(CB + '/health')).json();
     assert.equal(defHealth.sysTools, false, 'companion disables sysTools by default');
+    for (const k of ['root', 'platform', 'pty', 'agent']) assert.equal(k in defHealth, false, `/health must not expose ${k}`);
+    assert.equal((await fetch(CB + '/info')).status, 401, 'companion /info requires pairing token');
+    const defInfo = await (await fetch(CB + '/info', { headers: ch })).json();
+    assert.equal(defInfo.root, compRoot, 'companion /info returns root when authenticated');
+    assert.equal(defInfo.platform, process.platform, 'companion /info returns platform when authenticated');
     assert.equal((await fetch(CB + '/sys/metrics', { headers: ch })).status, 403, 'companion rejects /sys/* when --enable-sys-tools is omitted');
   } finally {
     companionProc.kill(); companionProc = null;
@@ -778,6 +781,11 @@ try {
     const ch = { authorization: 'Bearer ' + CT, 'content-type': 'application/json' };
     const sysH = await (await fetch(CSB + '/health')).json();
     assert.equal(sysH.sysTools, true, 'companion reports sysTools: true when --enable-sys-tools passed');
+    for (const k of ['root', 'platform', 'pty', 'agent']) assert.equal(k in sysH, false, `sysTools /health must not expose ${k}`);
+    const sysInfo = await (await fetch(CSB + '/info', { headers: ch })).json();
+    assert.equal(sysInfo.sysTools, true, 'companion /info reports sysTools: true');
+    assert.equal(sysInfo.root, compRoot, 'companion /info returns root');
+    assert.equal(sysInfo.platform, process.platform, 'companion /info returns platform');
     const met = await (await fetch(CSB + '/sys/metrics', { headers: ch })).json();
     assert.ok(met.cpuCores > 0 && met.memTotal > 0 && met.hostname, '/sys/metrics returns host telemetry');
     const pts = await (await fetch(CSB + '/sys/ports', { headers: ch })).json();

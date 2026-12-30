@@ -1348,8 +1348,11 @@ const reqHandler = async (req, res) => {
   }
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
-    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, ssh: ENABLE_SSH, sysTools: ENABLE_SYS_TOOLS, platform: process.platform, root: ROOT });
+    if (u.pathname === '/health') return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, ssh: ENABLE_SSH, sysTools: ENABLE_SYS_TOOLS });
     if (!tokenOk((req.headers.authorization || '').replace(/^Bearer\s+/i, ''))) return sendJson(res, 401, { error: 'Pairing token required.' });
+    if (u.pathname === '/info' && req.method === 'GET') {
+      return sendJson(res, 200, { ok: true, name: 'webide-companion', version: 1, pty: !!(await getPty().catch(() => null)) || undefined, agent: !!AGENT_CMD, ssh: ENABLE_SSH, sysTools: ENABLE_SYS_TOOLS, platform: process.platform, root: ROOT });
+    }
     if (u.pathname === '/sys/ssh/config' && req.method === 'GET') {
       if (!ENABLE_SSH) return sendJson(res, 403, { error: 'SSH disabled. Restart companion with --enable-ssh or --enable-sys-tools.' });
       return sendJson(res, 200, { hosts: parseSshConfigFile() });

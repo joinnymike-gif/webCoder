@@ -1,4 +1,4 @@
-/* WebIDE Developer Toolbox — 7 Productivity, Calendar & AI Tools (Tier A) */
+/* WebIDE Developer Toolbox — 6 Productivity, Calendar & AI Tools (Tier A) */
 (function () {
   'use strict';
 
@@ -631,58 +631,7 @@
     renderMsgs();
   };
 
-  // ---------- 6. Multi-Language Translator ----------
-  M.translator = function (root, ctx) {
-    const zh = ctx.isZh();
-    const { el, copyText } = ctx;
-    const LANGS = [['auto', zh ? '自动检测' : 'Auto'], ['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['es', 'Español'], ['fr', 'Français'], ['de', 'Deutsch'], ['ru', 'Русский'], ['pt', 'Português'], ['ar', 'العربية']];
-
-    const bar = el('div', 'tb-row');
-    const srcSel = el('select', 'tb-sel'); srcSel.style.width = '130px';
-    const dstSel = el('select', 'tb-sel'); dstSel.style.width = '130px';
-    for (const [v, l] of LANGS) {
-      const o1 = el('option', '', l); o1.value = v; srcSel.append(o1);
-      if (v !== 'auto') { const o2 = el('option', '', l); o2.value = v; dstSel.append(o2); }
-    }
-    dstSel.value = zh ? 'en' : 'zh-CN';
-    const trBtn = el('button', 'tb-btn sm', zh ? '翻译' : 'Translate');
-    const cpBtn = el('button', 'tb-btn sec sm', zh ? '复制结果' : 'Copy');
-    const engBadge = el('span', 'tb-badge');
-    bar.append(srcSel, el('span', '', '→'), dstSel, trBtn, cpBtn, engBadge);
-
-    const grid = el('div', 'tb-grid2');
-    const taIn = el('textarea', 'tb-ta tall'); taIn.dataset.io = 'in'; taIn.value = 'Open. Private. Light.';
-    const taOut = el('textarea', 'tb-ta tall'); taOut.dataset.io = 'out'; taOut.readOnly = true;
-    grid.append(taIn, taOut);
-    root.append(bar, grid);
-
-    async function translate() {
-      const text = taIn.value.trim();
-      if (!text) return;
-      taOut.value = zh ? '正在翻译…' : 'Translating…';
-      const src = srcSel.value === 'auto' ? (/[\u4e00-\u9fff]/.test(text) ? 'zh-CN' : 'en') : srcSel.value;
-      const dst = dstSel.value;
-      const ai = getAIConfig();
-      if (ai.apiKey || /^https?:\/\/(127\.0\.0\.1|localhost)/.test(ai.baseUrl)) {
-        try {
-          engBadge.textContent = 'AI';
-          const out = await streamAIChat(ai, [{ role: 'user', content: `Translate the following text to ${dst}. Output only the translation:\n\n${text}` }], f => { taOut.value = f; });
-          if (out) return;
-        } catch {}
-      }
-      try {
-        engBadge.textContent = 'MyMemory';
-        const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.slice(0, 500))}&langpair=${encodeURIComponent(src + '|' + dst)}`);
-        const d = await r.json();
-        taOut.value = d?.responseData?.translatedText || 'Translation unavailable';
-      } catch (e) { taOut.value = 'Error: ' + e.message; }
-    }
-
-    trBtn.onclick = translate;
-    cpBtn.onclick = () => copyText(taOut.value);
-  };
-
-  // ---------- 7. Keep Awake (Screen Wake Lock API) ----------
+  // ---------- 6. Keep Awake (Screen Wake Lock API) ----------
   let wakeSentinel = null, wakeTimer = null;
 
   M.keepawake = function (root, ctx) {

@@ -12,19 +12,19 @@
 
 ## 中文文档
 
-一个轻量的隐私优先本地浏览器 IDE 与 50 款开发者小工具合集：**所有用户数据、工作区文件、目录句柄、Git 快照与 VS Code 插件均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`，不再放行任何 CDN 域或 `'unsafe-inline'`。
+一个轻量的隐私优先本地浏览器 IDE 与 50 款开发者小工具合集：**所有用户数据、工作区文件、目录句柄与 Git 快照均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`（以及 Cloudflare 无 Cookie 页面统计脚本），不再放行任何其他 CDN 域或 `'unsafe-inline'`。
 
-> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 50 款支持独立二级子域名直达的开发者小工具（41 款纯前端本地运行 + 9 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
+> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 50 款支持独立二级子域名直达的开发者小工具（41 款纯前端本地运行 + 9 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；VS Code 插件功能与翻译小工具已暂时下线以收紧隐私边界；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
 
 ### 目录结构
 
 | 文件 | 说明 |
 | --- | --- |
-| [bridge.mjs](bridge.mjs) | 无状态本地 HTTP 服务与公共 CORS 透传代理（默认监听 `127.0.0.1:47321`），仅负责托管前端页面及转发对 VS Code Marketplace / Open VSX / GitHub 公开只读资源的请求；**不读写服务器本地目录、不保存状态、不生成服务端 Shell/进程** |
-| [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | WebIDE 前端单页应用（已从单文件拆分：HTML 只作薄壳，逻辑与样式为独立文件，由 bridge 以 ETag/静态缓存方式托管），内置 IndexedDB 虚拟文件系统（`webide-browser-v1`）、File System Access API 本地目录接入、纯前端 ZIP 解包/导出、极简首页、资源管理器、全文搜索、浏览器侧 Source Control、VS Code 插件市场与扩展宿主、多工程任务栏、Monaco 编辑器、Diff 视图与浏览器沙箱终端 |
-| [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | VS Code 插件代码的沙盒宿主：运行在 `<iframe sandbox="allow-scripts">`（不带 `allow-same-origin`，不透明源）中，插件代码无法触及主页面的 DOM、localStorage/sessionStorage、Cookie 与 IndexedDB，只能通过 postMessage RPC 使用父页面显式授予的能力（命令、补全/悬停/格式化/代码操作等语言服务、工作区文件读写、配置与状态同步） |
+| [bridge.mjs](bridge.mjs) | 无状态本地 HTTP 服务与公共 CORS 透传代理（默认监听 `127.0.0.1:47321`），仅负责托管前端页面及转发对 GitHub 公开只读资源的请求；**不读写服务器本地目录、不保存状态、不生成服务端 Shell/进程**（VS Code 插件代理 `/proxy/ext/*` 已暂时下线） |
+| [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | WebIDE 前端单页应用（已从单文件拆分：HTML 只作薄壳，逻辑与样式为独立文件，由 bridge 以 ETag/静态缓存方式托管），内置 IndexedDB 虚拟文件系统（`webide-browser-v1`）、File System Access API 本地目录接入、纯前端 ZIP 解包/导出、极简首页、资源管理器、全文搜索、浏览器侧 Source Control、多工程任务栏、Monaco 编辑器、Diff 视图与浏览器沙箱终端（VS Code 插件市场 UI 已暂时隐藏禁用） |
+| [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | 原 VS Code 插件沙盒宿主（**当前已暂时下线**，服务端返回 `404`，客户端不再加载或执行任何第三方扩展代码） |
 | [web/vendor/](web/vendor/) | 自托管的第三方依赖（Monaco 0.52.2、xterm 5.5.0、markdown-it 14.1.0、Prettier 3.3.3，版本见 `vendor/VERSIONS.txt`），bridge 以一年不可变缓存托管，IDE 可完全离线加载，不再运行时请求 cdnjs/jsDelivr |
-| [web/tools/](web/tools/) | 内置开发者工具箱（51 款小工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`） |
+| [web/tools/](web/tools/) | 内置开发者工具箱（50 款小工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`） |
 | [site/launch.html](site/launch.html) | 独立入口页，点击 **Open WebIDE** 直接跳转到本地 IDE 服务地址 `http://127.0.0.1:47321/` |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | 容器化单机部署配置（Node 22 Alpine + Caddy 自动 HTTPS 反向代理，内存限制 512MB） |
 | [.env.example](.env.example) | 公网部署与反爬虫/IP 限流环境变量模板 |
@@ -110,15 +110,11 @@ docker compose up -d --build
   - 清空资源管理器、搜索结果与 Source Control DOM 节点；
   - 销毁非活跃工程的 `xterm.js` 实例（保留虚拟终端会话历史与当前路径），唤醒时按需懒加载恢复；关闭工程时同步清理对应 IndexedDB 工程文件与快照。
 
-#### 4. VS Code 插件市场无缝衔接（浏览器端下载解包运行）
-- **无状态市场透传（[bridge.mjs](bridge.mjs)）**：`GET /proxy/ext/search?q=` 与 `GET /proxy/ext/vsix?url=` 仅在校验受信任市场域名（VS Code Marketplace / Open VSX）与包体大小上限（60 MB）后直接转发响应字节，服务端**零解包、零落盘、零持久化**。
-- **浏览器端 `.vsix` 解包与 IndexedDB 存储（[web/index.html](web/index.html)）**：
-  - 前端下载 `.vsix` 后通过 `unzipVsixToManifest()` 在浏览器内完成 ZIP 解压、JSONC / `package.nls.json` 本地化解析、颜色主题 `include` 继承合并、图标转 Base64 `data:` URI，并将完整清单与 `browser` Web 入口代码存入本地 IndexedDB（`extensions`）。
-  - **沙盒化扩展宿主**：`browser` Web 扩展代码不再在 IDE 主页面中执行，而是加载进不透明源的沙盒 iframe（[web/ext-host.js](web/ext-host.js)），在其中包装进 `window.__webideExtDefine(dir, (require, module, exports, define) => ...)` 并通过 `Blob` URL 加载；它与主页面的存储、令牌、工作区数据完全隔离，只能通过 postMessage RPC 调用父页面授予的能力。主题/语法/片段等纯数据贡献仍在主页面直接注册，不执行任何插件代码。沙盒 v1 支持命令、消息、配置、状态（memento）、工作区文件访问、`applyEdit`、文档快照事件与补全/悬停/格式化/代码操作提供者；任务（Task）提供者暂不支持。
-- **扩展运行能力**：
-  - **颜色主题（`contributes.themes`）**：使用规范化 `ext-...` 主题名注册至 Monaco 并同步映射到 `:root` CSS 变量与终端配色，支持 **Preferences: Color Theme**（`#ext-themes` / `#qo`）快捷切换；
-  - **语言、TextMate 语法与代码片段**：自动注册新语言与括号/注释配置，将 `.tmLanguage.json` 编译为 Monarch Tokenizer，并将 `contributes.snippets` 接入自动补全；
-  - **轻量 `vscode` 兼容层**：支持扩展命令注入命令面板（`>`）以及常用格式化、补全、悬停与工作区读取能力。
+#### 4. VS Code 插件市场（当前暂时下线）
+为进一步收紧隐私与安全边界（防止第三方插件同时拥有工作区文件读取与 HTTPS 出网能力），**VS Code 插件市场与扩展宿主当前已暂时下线**：
+- 服务端 [bridge.mjs](bridge.mjs) 已下线 `/proxy/ext/search`、`/proxy/ext/vsix` 与 `/ext-host.html` / `/ext-host.js`（均返回 `404`）；
+- 客户端 [web/app.js](web/app.js) 通过 `EXTENSIONS_ENABLED = false` 隐藏入口、快捷键与命令面板条目，并跳过加载与激活任何本地已缓存的扩展代码；
+- 待后续完成沙盒出网隔离策略评审后再按需恢复。
 
 #### 5. 浏览器侧 Source Control、大纲/诊断、Markdown 预览与交互加固
 - **Problems 诊断、Outline 大纲与跨文件跳转**：底部面板新增 **Problems** 选项卡实时汇总工作区诊断，资源管理器下方新增 **Outline** 折叠大纲快速跳转符号；内置 TypeScript/JS 工作区类型索引、`registerEditorOpener` 跨文件 **Go to Definition** 与 **Prettier** 代码格式化。
@@ -126,7 +122,7 @@ docker compose up -d --build
 - **Auto Save 与 Local File History**：支持切换 **Auto Save** 自动保存，以及在浏览器内保存与回溯单文件编辑历史快照并查看 Diff。
 - **浏览器侧 Diff 与本地快照提交**：通过比对当前工作区文件与 IndexedDB `snapshots` 基线自动识别新增/修改/删除文件，点击即可在 Monaco DiffEditor 查看对比，支持暂存、取消暂存、丢弃更改、本地提交记录、从 GitHub 拉取更新，以及点击 **Export ZIP** 纯前端打包导出整个工程。
 - **GitHub / GitLab 分支与提交历史**：关联 GitHub 或自建 GitLab 远程的工程，在源代码管理中会显示 **分支** 列表（标注默认 / 当前 / 受保护分支）和所选分支的 **提交** 历史（每页 30 条，可加载更多）。点击分支只查看它的历史，点击 ⇄ 才会切换工作区到该分支（有未提交更改时先确认；本地文件夹工程不提供切换，以免覆盖磁盘文件）。点击提交会在编辑区打开详情：完整提交信息、作者与时间、SHA（可复制）、父提交（可跳转）、增删统计和每个文件的彩色 Diff（手机端自动换行）。数据由浏览器直接请求 GitHub / GitLab API：GitHub 公开仓库无需令牌（每小时 60 次），私有仓库使用已保存的访问令牌。
-- **浏览器内置沙箱终端**：基于 `xterm.js` 提供纯前端命令环境（`help`、`pwd`、`ls`、`cd`、`cat`、`head`、`touch`、`mkdir`、`rm`、`find`、`git status|log`、`ext list`、`clear`），仅操作当前浏览器工作区。
+- **浏览器内置沙箱终端**：基于 `xterm.js` 提供纯前端命令环境（`help`、`pwd`、`ls`、`cd`、`cat`、`head`、`touch`、`mkdir`、`rm`、`find`、`git status|log`、`clear`），仅操作当前浏览器工作区。
 - **输入法与弹窗交互安全**：全输入框支持 `composing(e)` 防 IME 误触；`quickOpen()` 打开前自动清除触发按钮焦点并延迟关闭执行，避免 `Enter` 关闭弹窗时误二次触发开启按钮。
 
 #### 6. 可选本地 Companion 执行层（真实 Shell / Git，服务端仍零执行）
@@ -134,7 +130,7 @@ docker compose up -d --build
 ```sh
 node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --agent-cmd "pi --acp"
 ```
-- **安全模型**：仅绑定 `127.0.0.1`、只服务启动时 `--root` 选定的一个目录（路径逃逸与符号链接逃逸均拒绝）、所有请求都要带启动时打印的配对令牌（页面端只存 `sessionStorage`）、仅接受回环来源的浏览器跨域请求；应用 CSP 的 `connect-src` 也只额外放行回环地址。`--agent-cmd` 可选，用于把本地 ACP Agent 的 stdio 以 WebSocket 透传给页面。
+- **安全模型**：仅绑定 `127.0.0.1`、只服务启动时 `--root` 选定的一个目录（路径逃逸与符号链接逃逸均拒绝）、所有请求都要带启动时打印的配对令牌（页面端只存 `sessionStorage`）、仅接受回环来源的浏览器跨域请求；未鉴权的 `GET /health` 仅返回最小存活与能力标记（不暴露本机 `root` 路径、`platform` / `arch` 等敏感信息），完整元信息仅通过鉴权后的 `GET /info` 返回；应用 CSP 的 `connect-src` 也只额外放行回环地址。`--agent-cmd` 可选，用于把本地 ACP Agent 的 stdio 以 WebSocket 透传给页面。
 - **页面接入**：命令面板 `Companion: Connect…` 输入地址与令牌完成配对；`Terminal: New Companion Terminal` 打开真实 Shell 终端（装有可选依赖 `node-pty` 时为真 PTY，否则管道模式）；另有 `/exec`、`/git`、`/fs/*` HTTP 接口供页面调用真实命令与文件操作。启动时附加 `--enable-ssh` 可启用内置 **Web SSH 终端**，附加 `--enable-sys-tools` 可同时启用 SSH 与全部 8 款本机系统运维工具；`companion/native/` 下的独立 Go 原生二进制同样完整支持 `--enable-sys-tools`，无 Node.js 环境下可通过 `/companion/install-sys.sh`（或 `.ps1` / `/companion/install-sys/<toolId>.sh`）自动检测并免 Node 一键启动或手动下载对应平台二进制。
 - **自检覆盖**：`test/test.mjs` 会真实启动 companion 并验证令牌鉴权、根目录 confinement、exec/git 与 WebSocket 终端回显。
 
@@ -142,7 +138,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 
 - **快捷入口**：首页底部 **《开发者工具箱》** 默认展示最常使用的 Top 5 工具（初始为 `json`、`encoder`、`regex`、`timestamp`、`jwt`，按本地使用频次自动排序，点击 **全部** 可展开搜索与分类筛选）；也可通过左侧活动栏工具图标或命令面板 `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` 打开。
 - **独立二级子域名直达**：全部 50 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时只需配置泛域名 DNS（`*.example.com`），[Caddyfile](Caddyfile) 已默认启用 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）为全部子域名提供 HTTPS。
-- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 16 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
+- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 15 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
 - **隐私分层**：包含 **41 款纯前端本地工具**（含浏览器原生 P2P WebRTC 远程桌面控制，所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）与 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具与远程桌面可选键鼠注入需 `--enable-sys-tools`）。
 
 #### 开发工具（20 款 · 纯前端本地运行）
@@ -170,7 +166,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | JSONPath 查询 | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | 交互式 `$.store..price` 路径提取与过滤 | 双向读写 |
 | SSL / PEM 证书解析 | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | 本地解析 PEM 公钥、SAN 域名、有效期与 SHA-256 指纹 | 双向读写 |
 
-#### 效率与 AI（7 款 · 纯前端本地运行）
+#### 效率与 AI（6 款 · 纯前端本地运行）
 
 | 名称 | ID | 二级子域名（点击直达） | 说明 | 编辑器互通 |
 | --- | --- | --- | --- | --- |
@@ -179,7 +175,6 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 番茄专注 & 计时 | `focus` | [focus.mywebide.com](https://focus.mywebide.com/) | 番茄钟 / 深度工作 / 正计时计圈与状态栏倒计时 | — |
 | 极简农历日历 | `calendar` | [calendar.mywebide.com](https://calendar.mywebide.com/) | 6×7 周数月历、农历节日与本地日程会议直连 | — |
 | AI 智能助手 | `ai` | [ai.mywebide.com](https://ai.mywebide.com/) | 本机 Ollama / LM Studio 或 BYOK SSE 流式对话 | 双向读写 |
-| 多语种翻译 | `translator` | [translator.mywebide.com](https://translator.mywebide.com/) | 12 语种互译（优先全局 AI，自动回退免费引擎） | 双向读写 |
 | 防休眠开关 | `keepawake` | [keepawake.mywebide.com](https://keepawake.mywebide.com/) | 基于 Screen Wake Lock 防止当前屏幕休眠（支持倒计时） | — |
 
 #### 文件与媒体（10 款 · 纯前端本地运行）
@@ -225,7 +220,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 打开本地文件夹 | `⌘O` | `Ctrl+O` |
 | 保存 / 全部保存 | `⌘S` / `⌥⌘S` | `Ctrl+S` / `Ctrl+Alt+S` |
 | 切换侧边栏 | `⌘B` | `Ctrl+B` |
-| 资源管理器 / 全文搜索 / 插件市场 | `⇧⌘E` / `⇧⌘F` / `⇧⌘X` | `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+X` |
+| 资源管理器 / 全文搜索 | `⇧⌘E` / `⇧⌘F` | `Ctrl+Shift+E` / `Ctrl+Shift+F` |
 | Source Control (浏览器快照) | `⌃⇧G` | `Ctrl+Shift+G` |
 | 跳转到行列 / 自动换行 | `⌃G` / `⌥Z` | `Ctrl+G` / `Alt+Z` |
 | 终端开关 / 新建终端 | `` ⌃` `` / `` ⌃⇧` `` | `` Ctrl+` `` / `` Ctrl+Shift+` `` |
@@ -237,7 +232,7 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 node test/test.mjs
 ```
 
-自检脚本校验前端内联脚本语法、CSP `blob:` 与禁止 `unsafe-eval` 策略、`/robots.txt` 与爬虫 UA 拦截、Token UA/IP 绑定、公网 `WEBIDE_PUBLIC_HOSTS` 隔离、`429` 单 IP 限流与 `Retry-After`、`/proxy/*` 输入与 SSRF 校验、旧版服务端写/文件/终端接口返回 `404`，以及测试全程服务端 `HOME` 目录下零文件写入。
+自检脚本校验前端内联脚本语法、CSP `blob:` 与禁止 `unsafe-eval` 策略、`/robots.txt` 与爬虫 UA 拦截、Token UA/IP 绑定、公网 `WEBIDE_PUBLIC_HOSTS` 隔离、`429` 单 IP 限流与 `Retry-After`、`/proxy/*` 输入与 SSRF 校验、旧版服务端写/文件/终端及已下线插件接口返回 `404`、Companion `/health` 最小暴露与 `/info` 鉴权，以及测试全程服务端 `HOME` 目录下零文件写入。
 
 ---
 
@@ -245,19 +240,19 @@ node test/test.mjs
 
 ## English Documentation
 
-A lightweight, privacy-first browser IDE and 50-tool Developer Toolbox where **all user data—workspaces, local directory handles, cloned repositories, snapshot history, and downloaded VS Code extensions—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` — no CDN hosts, no `'unsafe-inline'`.
+A lightweight, privacy-first browser IDE and 50-tool Developer Toolbox where **all user data—workspaces, local directory handles, cloned repositories, and snapshot history—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` (and Cloudflare's cookieless analytics beacon) — no other CDN hosts, no `'unsafe-inline'`.
 
-> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 50 built-in mini-tools on dedicated subdomains (41 pure browser-local + 9 optional local Companion tools for Web SSH and system ops); one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
+> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 50 built-in mini-tools on dedicated subdomains (41 pure browser-local + 9 optional local Companion tools for Web SSH and system ops); VS Code extensions and the translator tool are temporarily disabled for privacy hardening; one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
 
 ### Repository Layout
 
 | File | Description |
 | --- | --- |
-| [bridge.mjs](bridge.mjs) | Stateless local HTTP host and allowlisted public CORS pass-through proxy (default `127.0.0.1:47321`). Serves `web/index.html` and forwards read-only requests to VS Code Marketplace, Open VSX, and public GitHub archives without storing state, files, or extensions, and without spawning OS shells |
-| [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | Single-page WebIDE (split from the former single file: the HTML is a thin shell, logic and styles ship as separate assets served with ETag/static caching) featuring IndexedDB persistence (`webide-browser-v1`), File System Access API integration, pure-JS ZIP unpack/export, minimalist home screen, Explorer, Search, browser-local Source Control, VS Code Marketplace & Extension Host, multi-project taskbar, Monaco Editor & Diff view, and an isolated browser shell |
-| [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | Sandboxed host for VS Code extension code: runs in an `<iframe sandbox="allow-scripts">` without `allow-same-origin` (opaque origin), so extension code cannot reach the main page's DOM, localStorage/sessionStorage, cookies or IndexedDB, and can only use the capabilities the parent explicitly grants over postMessage RPC (commands, completion/hover/formatting/code-action providers, workspace file access, configuration and memento sync) |
+| [bridge.mjs](bridge.mjs) | Stateless local HTTP host and allowlisted public CORS pass-through proxy (default `127.0.0.1:47321`). Serves `web/index.html` and forwards read-only requests to public GitHub archives without storing state or files, and without spawning OS shells (extension proxy routes `/proxy/ext/*` are temporarily disabled) |
+| [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | Single-page WebIDE (split from the former single file: the HTML is a thin shell, logic and styles ship as separate assets served with ETag/static caching) featuring IndexedDB persistence (`webide-browser-v1`), File System Access API integration, pure-JS ZIP unpack/export, minimalist home screen, Explorer, Search, browser-local Source Control, multi-project taskbar, Monaco Editor & Diff view, and an isolated browser shell (VS Code Extensions UI is temporarily hidden/disabled) |
+| [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | Former sandboxed host for VS Code extension code (**temporarily disabled**: returns `404` on the server and is never loaded by the client) |
 | [web/vendor/](web/vendor/) | Self-hosted third-party dependencies (Monaco 0.52.2, xterm 5.5.0, markdown-it 14.1.0, Prettier 3.3.3; see `vendor/VERSIONS.txt`), served with one-year immutable caching — the IDE loads fully offline and no longer fetches cdnjs/jsDelivr at runtime |
-| [web/tools/](web/tools/) | Built-in Developer Toolbox (51 mini-tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`) |
+| [web/tools/](web/tools/) | Built-in Developer Toolbox (50 mini-tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`) |
 | [site/launch.html](site/launch.html) | Standalone launch landing page that opens `http://127.0.0.1:47321/` via **Open WebIDE** |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | Single-host container deployment stack (Node 22 Alpine + Caddy automatic HTTPS reverse proxy, 512MB limit) |
 | [.env.example](.env.example) | Environment variable template for public domains and anti-crawler / rate-limit tuning |
@@ -344,15 +339,10 @@ Built-in zero-password abuse protection:
   - Clears Explorer, Search, and Source Control DOM trees;
   - Disposes inactive `xterm.js` instances while retaining virtual terminal history and cwd, lazily restoring active editors upon wake and purging IndexedDB stores on project close.
 
-#### 4. Seamless VS Code Extension Marketplace (In-Browser Unpack & Execution)
-- **Stateless Marketplace Pass-Through ([bridge.mjs](bridge.mjs))**: `GET /proxy/ext/search?q=` and `GET /proxy/ext/vsix?url=` validate allowlisted Marketplace CDNs (VS Code Marketplace / Open VSX) and enforce a 60 MB cap while streaming raw payloads to the browser with **zero disk writes and zero server caching**.
-- **In-Browser `.vsix` Unpacking & IndexedDB Persistence ([web/index.html](web/index.html))**:
-  - `unzipVsixToManifest()` unpacks `.vsix` archives inside the browser, resolves JSONC & `package.nls.json`, merges theme `include` inheritance, encodes extension icons as `data:` URIs, and persists manifests plus `browser` JS code in IndexedDB (`extensions`).
-  - **Sandboxed Extension Host**: `browser` extension code no longer executes in the IDE page. It is loaded into an opaque-origin sandboxed iframe ([web/ext-host.js](web/ext-host.js)), wrapped in `window.__webideExtDefine(dir, (require, module, exports, define) => ...)` and loaded via `Blob` URLs there; it is fully isolated from the page's storage, tokens and workspace data and can only call the capabilities the parent grants over postMessage RPC. Data contributions (themes, grammars, snippets) are still registered in-page without executing any extension code. Sandbox v1 supports commands, messages, configuration, memento state, workspace file access, `applyEdit`, document snapshot events, and completion/hover/formatting/code-action providers; task providers are not supported yet.
-- **Supported Contributions**:
-  - **Color Themes (`contributes.themes`)**: Applies sanitized `ext-...` Monaco themes, synchronizes `:root` CSS variables and `xterm.js` `TERM_THEME`, and integrates with **Preferences: Color Theme** (`#ext-themes` / `#qo`);
-  - **Languages, TextMate Grammars & Snippets**: Registers language configs, compiles `.tmLanguage.json` patterns into Monarch tokenizers, and wires `contributes.snippets` to Monaco completions;
-  - **Browser `vscode` API Shim**: Exposes lightweight `commands`, `window`, `workspace` (reading from browser VFS), and `languages` APIs and surfaces extension commands in the Command Palette (`>`).
+#### 4. VS Code Extension Marketplace (Temporarily Disabled)
+To tighten the privacy and security boundary (avoiding third-party extension code having both workspace file read access and HTTPS egress), **the VS Code Extension Marketplace and extension host are temporarily disabled**:
+- [bridge.mjs](bridge.mjs) disables `/proxy/ext/search`, `/proxy/ext/vsix`, `/ext-host.html`, and `/ext-host.js` (returning `404`);
+- [web/app.js](web/app.js) sets `EXTENSIONS_ENABLED = false`, hiding the activity bar icon, shortcut, and command palette entries while skipping activation of any previously cached extensions in IndexedDB.
 
 #### 5. Browser-Local Source Control, Outline, Problems, Markdown Preview & Sandbox Shell
 - **Problems Panel, Document Outline & Navigation**: Includes a bottom **Problems** tab listing workspace diagnostics, an expandable **Outline** symbol view under Explorer, TypeScript/JS workspace indexing, cross-file **Go to Definition** (`registerEditorOpener`), and **Prettier** code formatting.
@@ -360,7 +350,7 @@ Built-in zero-password abuse protection:
 - **Auto Save & Local File History**: Supports toggleable **Auto Save** plus browser-local revision snapshots with one-click diff inspection.
 - **In-Browser Diff & Snapshot History**: Computes added/modified/deleted files against IndexedDB `snapshots`, displays diffs in Monaco DiffEditor, supports staging, unstaging, discarding changes, local commits, pulling GitHub updates, and downloading the workspace directly as a `.zip` archive via **Export ZIP**.
 - **GitHub / GitLab Branches & Commit History**: Projects with a GitHub or self-hosted GitLab remote show a **Branches** list (default / current / protected marked) and the **Commits** of the selected branch (30 per page, load more) in Source Control. Tapping a branch only browses its history; the ⇄ button switches the workspace to it (with a confirmation when there are uncommitted changes; not offered for local-folder projects so disk files are never overwritten). Tapping a commit opens a full-screen detail view: full message, author and time, copyable SHA, clickable parents, +/− stats and a colored per-file diff that wraps on phones. Data comes straight from the GitHub / GitLab API in the browser: public GitHub repos need no token (60 requests/hour), private repos use the saved access token.
-- **In-Browser Sandbox Terminal**: Powers `xterm.js` with client-side workspace commands (`help`, `pwd`, `ls`, `cd`, `cat`, `head`, `touch`, `mkdir`, `rm`, `find`, `git status|log`, `ext list`, `clear`) without any server shell access.
+- **In-Browser Sandbox Terminal**: Powers `xterm.js` with client-side workspace commands (`help`, `pwd`, `ls`, `cd`, `cat`, `head`, `touch`, `mkdir`, `rm`, `find`, `git status|log`, `clear`) without any server shell access.
 - **IME & Modal Reliability**: All inputs use `composing(e)` to prevent CJK IME confirmation misfires, and `quickOpen()` blurs trigger buttons prior to `showModal()` so `Enter` dismissal never re-activates the opener button.
 
 #### 6. Optional Local Companion (real shell / git — the server still executes nothing)
@@ -368,7 +358,7 @@ The browser sandbox terminal only sees the browser workspace. For a real shell, 
 ```sh
 node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --agent-cmd "pi --acp"
 ```
-- **Security model**: binds `127.0.0.1` only, serves only the `--root` folder chosen at launch (path and symlink escapes rejected), every request needs the pairing token printed at startup (the page keeps it in `sessionStorage` only), browser origins must be loopback, and the app CSP's `connect-src` extra allowance is loopback-only. `--agent-cmd` optionally relays a local ACP agent's stdio to the page over WebSocket.
+- **Security model**: binds `127.0.0.1` only, serves only the `--root` folder chosen at launch (path and symlink escapes rejected), every request needs the pairing token printed at startup (the page keeps it in `sessionStorage` only), browser origins must be loopback, unauthenticated `GET /health` exposes only minimal liveness and capability flags (never local `root` path, `platform`, or `arch`; full metadata requires authenticated `GET /info`), and the app CSP's `connect-src` extra allowance is loopback-only. `--agent-cmd` optionally relays a local ACP agent's stdio to the page over WebSocket.
 - **In the IDE**: `Companion: Connect…` pairs the page, `Terminal: New Companion Terminal` opens a real shell (a true PTY when the optional `node-pty` package is installed, pipe mode otherwise), and `/exec`, `/git`, `/fs/*` endpoints expose real commands and files. Passing `--enable-ssh` enables the built-in **Web SSH Terminal**, and `--enable-sys-tools` enables SSH plus all 8 local system tools. The standalone Go native binary in `companion/native/` also supports `--enable-sys-tools` for all 9 System Operations tools without Node.js, via the auto-detect `/companion/install-sys.sh` / `.ps1` (or `/companion/install-sys/<toolId>.sh`) bootstrapper or manual platform binary downloads.
 - **Coverage**: `test/test.mjs` boots a real companion and verifies token auth, root confinement, exec/git, and WebSocket terminal echo.
 
@@ -376,7 +366,7 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 
 - **Entry Points**: The **Developer Toolbox** row on the Home screen surfaces your Top 5 most-used tools by default (initially `json`, `encoder`, `regex`, `timestamp`, `jwt`, re-sorted by local usage; click **All** to expand search and category filters). You can also open it from the Activity Bar icon or via `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` in the Command Palette.
 - **Dedicated Subdomain per Tool**: Every one of the 50 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters only need wildcard DNS (`*.example.com`); [Caddyfile](Caddyfile) enables `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default for automatic HTTPS across all tool subdomains.
-- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`). The 16 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
+- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`). The 15 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
 - **Privacy Tiers**: **41 pure browser-local tools** (including the browser-native P2P WebRTC Remote Desktop; all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads) and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools plus optional Remote Desktop OS input injection require `--enable-sys-tools`).
 
 #### Dev Tools (20 · Browser-Local)
@@ -404,7 +394,7 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | JSONPath Query | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | Interactive `$.store..price` path extraction & filtering | Read / Write |
 | X.509 Cert Inspector | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | Local PEM inspection for subject, SAN, expiry & SHA-256 fingerprint | Read / Write |
 
-#### Productivity & AI (7 · Browser-Local)
+#### Productivity & AI (6 · Browser-Local)
 
 | Name | ID | Subdomain (Click to Open) | Description | Editor I/O |
 | --- | --- | --- | --- | --- |
@@ -413,7 +403,6 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Focus Timer | `focus` | [focus.mywebide.com](https://focus.mywebide.com/) | Pomodoro, deep work, stopwatch & status bar timer | — |
 | Mini Calendar | `calendar` | [calendar.mywebide.com](https://calendar.mywebide.com/) | 6×7 week-number calendar, Chinese lunar dates & meeting links | — |
 | AI Workbench | `ai` | [ai.mywebide.com](https://ai.mywebide.com/) | Local Ollama / LM Studio or BYOK SSE streaming chat | Read / Write |
-| Translator | `translator` | [translator.mywebide.com](https://translator.mywebide.com/) | 12-language translation (prefers configured AI, free fallback) | Read / Write |
 | Keep Awake | `keepawake` | [keepawake.mywebide.com](https://keepawake.mywebide.com/) | Screen Wake Lock toggle with optional countdown timer | — |
 
 #### Files & Media (10 · Browser-Local)
@@ -459,7 +448,7 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Open Local Folder | `⌘O` | `Ctrl+O` |
 | Save / Save All | `⌘S` / `⌥⌘S` | `Ctrl+S` / `Ctrl+Alt+S` |
 | Toggle Primary Sidebar | `⌘B` | `Ctrl+B` |
-| Explorer / Search / Extensions | `⇧⌘E` / `⇧⌘F` / `⇧⌘X` | `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+X` |
+| Explorer / Search | `⇧⌘E` / `⇧⌘F` | `Ctrl+Shift+E` / `Ctrl+Shift+F` |
 | Source Control (Browser Snapshots) | `⌃⇧G` | `Ctrl+Shift+G` |
 | Go to Line / Toggle Word Wrap | `⌃G` / `⌥Z` | `Ctrl+G` / `Alt+Z` |
 | Toggle Terminal / New Terminal | `` ⌃` `` / `` ⌃⇧` `` | `` Ctrl+` `` / `` Ctrl+Shift+` `` |
@@ -471,4 +460,4 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 node test/test.mjs
 ```
 
-Validates frontend script syntax, `blob:` CSP without `unsafe-eval`, `/robots.txt` and bot User-Agent blocking, session token IP/UA binding, public `WEBIDE_PUBLIC_HOSTS` allowlisting, `429` per-IP rate limiting with `Retry-After`, SSRF and traversal guards on `/proxy/*`, `404` removal of all server-side workspace/shell/extension endpoints, and zero writes inside server `HOME`.
+Validates frontend script syntax, `blob:` CSP without `unsafe-eval`, `/robots.txt` and bot User-Agent blocking, session token IP/UA binding, public `WEBIDE_PUBLIC_HOSTS` allowlisting, `429` per-IP rate limiting with `Retry-After`, SSRF and traversal guards on `/proxy/*`, `404` removal of all server-side workspace/shell/extension endpoints, Companion `/health` minimization and `/info` auth, and zero writes inside server `HOME`.
