@@ -1706,7 +1706,11 @@ async function activate(rel, { noReveal = false } = {}) {
   $('#edwrap')?.classList.toggle('tool-on', !!isTool);
   if (isTool) {
     if (t?.tool && (!root || initialToolPending)) {
-      document.title = `${LANG === 'zh' ? t.tool.zh : t.tool.en} — WebIDE`;
+      // On a tool subdomain the server-rendered <title> is the SEO title; keep it
+      // instead of replacing it with the short tool name after JS boots.
+      document.title = t.toolId === INITIAL_TOOL_ID && HOME_TITLE
+        ? HOME_TITLE
+        : `${LANG === 'zh' ? t.tool.zh : t.tool.en} — WebIDE`;
     }
     if (t?.toolId === initialToolPending) initialToolPending = '';
     if (tv) {

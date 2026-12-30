@@ -399,9 +399,9 @@ try {
   assert.equal(jsonSubRes.status, 200, 'serves json.localhost tool subdomain');
   assert.ok(jsonSubRes.body.includes('<meta name="webide-tool" content="json">'), 'injects webide-tool=json');
   assert.ok(jsonSubRes.body.includes('<meta name="webide-tool-base" content="localhost">'), 'injects webide-tool-base=localhost');
-  assert.ok(jsonSubRes.body.includes('<title>JSON &amp; Models'), 'sets tool-specific title on subdomain');
-  assert.ok(jsonSubRes.body.includes('<meta name="twitter:title" content="JSON &amp; Models'), 'sets tool-specific twitter:title on subdomain');
-  assert.ok(jsonSubRes.body.includes('<meta name="keywords" content="JSON &amp; Models'), 'sets tool-specific keywords on subdomain');
+  assert.ok(jsonSubRes.body.includes('<title>JSON Formatter &amp; Validator Online'), 'sets long-tail SEO title on subdomain');
+  assert.ok(jsonSubRes.body.includes('<meta name="twitter:title" content="JSON Formatter &amp; Validator Online'), 'sets tool-specific twitter:title on subdomain');
+  assert.ok(jsonSubRes.body.includes('<meta name="keywords" content="json formatter online'), 'sets tool-specific keywords on subdomain');
   assert.ok(jsonSubRes.body.includes('<noscript><main><h1>JSON &amp; Models'), 'injects tool-specific noscript summary');
   const jsonLdSub = jsonSubRes.body.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
   assert.ok(jsonLdSub, 'tool subdomain includes JSON-LD');
@@ -417,6 +417,17 @@ try {
   assert.equal(mainLocs.length, 53, 'main sitemap lists 3 pages + 50 tools');
   assert.equal(new Set(mainLocs).size, 53, 'main sitemap has no duplicate URLs');
   assert.ok(mainLocs.includes(`http://json.localhost:${PORT}/`), 'main sitemap lists tool subdomains');
+  assert.ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(mainSitemap.body), 'main sitemap includes lastmod');
+  assert.ok(jsonSubRes.body.includes('class="seo-static"') && jsonSubRes.body.includes('<h1>JSON Formatter'), 'tool subdomain serves visible SEO section with H1');
+  assert.ok(pageHtml.includes('class="seo-static"') && pageHtml.includes('json formatter online') === false && pageHtml.includes('JSON Formatter'), 'root serves visible SEO section with tool directory links');
+  const enSlash = await rawHttp(PORT, '/en/?x=1', 'GET', { host: `localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(enSlash.status, 301, '/en/ redirects instead of 401');
+  assert.equal(enSlash.headers.location, `http://localhost:${PORT}/en?x=1`, '/en/ redirect keeps query');
+  const zhSlash = await rawHttp(PORT, '/zh/', 'GET', { host: `localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(zhSlash.status, 301, '/zh/ redirects instead of 401');
+  const aliasRes = await rawHttp(PORT, '/?a=1', 'GET', { host: `androidtools.localhost:${PORT}`, 'user-agent': BROWSER_UA });
+  assert.equal(aliasRes.status, 301, 'androidtools alias subdomain redirects');
+  assert.equal(aliasRes.headers.location, `http://android.localhost:${PORT}/?a=1`, 'alias redirect targets canonical android subdomain');
   assert.equal((await rawHttp(PORT, '/', 'GET', { host: `translator.localhost:${PORT}`, 'user-agent': BROWSER_UA })).status, 403, 'rejects removed translator subdomain');
   const jsonRobots = await rawHttp(PORT, '/robots.txt', 'GET', { host: `json.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.ok(jsonRobots.body.includes(`Sitemap: http://localhost:${PORT}/sitemap.xml`), 'tool robots.txt references the main sitemap');
@@ -429,11 +440,11 @@ try {
   const remoteSubRes = await rawHttp(PORT, '/', 'GET', { host: `remote.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(remoteSubRes.status, 200, 'serves remote.localhost tool subdomain');
   assert.ok(remoteSubRes.body.includes('<meta name="webide-tool" content="remote">'), 'injects webide-tool=remote');
-  assert.ok(remoteSubRes.body.includes('<title>Remote Desktop'), 'sets tool-specific title on remote subdomain');
+  assert.ok(remoteSubRes.body.includes('<title>Remote Desktop in Browser'), 'sets tool-specific title on remote subdomain');
   const androidSubRes = await rawHttp(PORT, '/', 'GET', { host: `android.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(androidSubRes.status, 200, 'serves android.localhost tool subdomain');
   assert.ok(androidSubRes.body.includes('<meta name="webide-tool" content="android">'), 'injects webide-tool=android');
-  assert.ok(androidSubRes.body.includes('<title>Android Emulator'), 'sets tool-specific title on android subdomain');
+  assert.ok(androidSubRes.body.includes('<title>Android Emulator in Your Browser'), 'sets tool-specific title on android subdomain');
   const mpHtmlRes = await f('/mp-sandbox.html');
   assert.equal(mpHtmlRes.status, 200, 'serves /mp-sandbox.html');
   assert.equal(mpHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'mp-sandbox.html sets COEP credentialless');
@@ -458,7 +469,7 @@ try {
   const mpSubRes = await rawHttp(PORT, '/', 'GET', { host: `miniprogram.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(mpSubRes.status, 200, 'serves miniprogram.localhost tool subdomain');
   assert.ok(mpSubRes.body.includes('<meta name="webide-tool" content="miniprogram">'), 'injects webide-tool=miniprogram');
-  assert.ok(mpSubRes.body.includes('<title>WeChat Mini Program Simulator'), 'sets tool-specific title on miniprogram subdomain');
+  assert.ok(mpSubRes.body.includes('<title>WeChat Mini Program Simulator in Browser'), 'sets tool-specific title on miniprogram subdomain');
   const tgHtmlRes = await f('/tg-sandbox.html');
   assert.equal(tgHtmlRes.status, 200, 'serves /tg-sandbox.html');
   assert.equal(tgHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'tg-sandbox.html sets COEP credentialless');
@@ -480,7 +491,7 @@ try {
   const tgSubRes = await rawHttp(PORT, '/', 'GET', { host: `telegram.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(tgSubRes.status, 200, 'serves telegram.localhost tool subdomain');
   assert.ok(tgSubRes.body.includes('<meta name="webide-tool" content="telegram">'), 'injects webide-tool=telegram');
-  assert.ok(tgSubRes.body.includes('<title>Telegram Mini App Simulator'), 'sets tool-specific title on telegram subdomain');
+  assert.ok(tgSubRes.body.includes('<title>Telegram Mini App Simulator –'), 'sets tool-specific title on telegram subdomain');
   const dyHtmlRes = await f('/dy-sandbox.html');
   assert.equal(dyHtmlRes.status, 200, 'serves /dy-sandbox.html');
   assert.equal(dyHtmlRes.headers.get('cross-origin-embedder-policy'), 'credentialless', 'dy-sandbox.html sets COEP credentialless');
@@ -507,7 +518,7 @@ try {
   const dySubRes = await rawHttp(PORT, '/', 'GET', { host: `douyin.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(dySubRes.status, 200, 'serves douyin.localhost tool subdomain');
   assert.ok(dySubRes.body.includes('<meta name="webide-tool" content="douyin">'), 'injects webide-tool=douyin');
-  assert.ok(dySubRes.body.includes('<title>Douyin Xiaozhan Simulator'), 'sets tool-specific title on douyin subdomain');
+  assert.ok(dySubRes.body.includes('<title>Douyin Xiaozhan Mini-Game Simulator Online'), 'sets tool-specific title on douyin subdomain');
   const evilSubRes = await rawHttp(PORT, '/', 'GET', { host: `evil.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(evilSubRes.status, 403, 'rejects unknown tool subdomain on localhost');
 

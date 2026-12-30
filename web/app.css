@@ -343,6 +343,7 @@
   .home-hero h1 { margin: 0; font-size: clamp(32px, 5vw, 46px); line-height: 1.08; letter-spacing: -.035em; font-weight: 800; color: var(--strong); }
   .home-hero h1 .grad { background: linear-gradient(95deg, #c084fc, #60a5fa 50%, #22d3ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
   .home-slogan { margin: 0; font: 500 14px/1.4 var(--mono); letter-spacing: .24em; color: var(--dim); }
+  .home-seo-sub { margin: 0; font-size: 13px; line-height: 1.6; color: var(--dim); }
   .home-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; width: 100%; max-width: 560px; }
   .home-btn { min-width: 196px; height: 42px; padding: 0 22px; border-radius: 10px; border: 1px solid #ffffff1c; background: #0d0d12cc; backdrop-filter: blur(10px); color: var(--fg); display: inline-flex; align-items: center; justify-content: center; gap: 10px; font-size: 13.5px; font-weight: 500; transition: border-color .15s, background .15s, transform .15s, box-shadow .15s; }
   .home-btn:hover { border-color: #ffffff38; background: #14141d; transform: translateY(-1px); }

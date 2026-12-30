@@ -92,6 +92,313 @@ function isLocalPageRequest(req, hostName) {
 }
 const pageCache = new Map(); // `${file}|${origin}|${toolId}|${toolBase}` -> { stamp, raw, gz }
 
+// Per-tool SEO titles/keywords (keyword map, 2026-12-30): one primary keyword
+// group per tool page so the 50 subdomain pages do not compete with each other.
+const TOOL_SEO = {
+  "json": {
+    "enKw": "json formatter online, json validator",
+    "zhKw": "JSON格式化在线, JSON校验",
+    "enTitle": "JSON Formatter & Validator Online – Free, Private | WebIDE",
+    "zhTitle": "JSON格式化与校验在线工具 – 免费免注册 | WebIDE"
+  },
+  "encoder": {
+    "enKw": "base64 encode decode online, url encoder",
+    "zhKw": "Base64编码解码在线, URL编码",
+    "enTitle": "Base64, URL & Unicode Encoder/Decoder Online | WebIDE",
+    "zhTitle": "Base64 / URL / Unicode 编码解码在线工具 | WebIDE"
+  },
+  "jwt": {
+    "enKw": "jwt decoder online, jwt debugger",
+    "zhKw": "JWT解码在线, JWT解析",
+    "enTitle": "JWT Decoder & Debugger Online – Verify HS256 | WebIDE",
+    "zhTitle": "JWT解码与校验在线工具 – 解析Header/Payload | WebIDE"
+  },
+  "timestamp": {
+    "enKw": "unix timestamp converter",
+    "zhKw": "时间戳转换在线, Unix时间戳",
+    "enTitle": "Unix Timestamp Converter – Seconds, ms & ISO8601 | WebIDE",
+    "zhTitle": "Unix时间戳转换在线工具 – 秒/毫秒/ISO8601 | WebIDE"
+  },
+  "generator": {
+    "enKw": "uuid generator online, strong password generator",
+    "zhKw": "UUID生成器在线, 随机密码生成",
+    "enTitle": "UUID & Strong Password Generator Online | WebIDE",
+    "zhTitle": "UUID与强密码生成器在线工具 – 批量生成 | WebIDE"
+  },
+  "hash": {
+    "enKw": "md5 hash generator online, sha256 generator",
+    "zhKw": "MD5加密在线, SHA256生成",
+    "enTitle": "MD5, SHA-256 & HMAC Hash Generator Online | WebIDE",
+    "zhTitle": "MD5 / SHA-256 / HMAC 哈希生成在线工具 | WebIDE"
+  },
+  "regex": {
+    "enKw": "regex tester online",
+    "zhKw": "正则表达式测试在线",
+    "enTitle": "Regex Tester Online – Live Match & Replace Preview | WebIDE",
+    "zhTitle": "正则表达式在线测试 – 实时匹配高亮 | WebIDE"
+  },
+  "diff": {
+    "enKw": "text diff online, compare two texts",
+    "zhKw": "文本对比在线, 代码对比",
+    "enTitle": "Text Diff Online – Compare Two Texts Line by Line | WebIDE",
+    "zhTitle": "文本对比在线工具 – 逐行差异高亮 | WebIDE"
+  },
+  "cron": {
+    "enKw": "cron expression generator, crontab guru alternative",
+    "zhKw": "Cron表达式解析, 定时任务表达式",
+    "enTitle": "Cron Expression Parser – Explain & Next Runs | WebIDE",
+    "zhTitle": "Cron表达式解析在线工具 – 查看下次执行时间 | WebIDE"
+  },
+  "qrcode": {
+    "enKw": "qr code generator online free",
+    "zhKw": "二维码生成器在线, 二维码解码",
+    "enTitle": "QR Code Generator & Decoder Online – PNG/SVG | WebIDE",
+    "zhTitle": "二维码生成与解码在线工具 – 免费导出PNG/SVG | WebIDE"
+  },
+  "sql": {
+    "enKw": "sql formatter online",
+    "zhKw": "SQL格式化在线",
+    "enTitle": "SQL Formatter Online – Beautify & Minify SQL | WebIDE",
+    "zhTitle": "SQL格式化在线工具 – 美化与压缩 | WebIDE"
+  },
+  "imageopt": {
+    "enKw": "compress image online, convert png to webp",
+    "zhKw": "图片压缩在线, 图片格式转换",
+    "enTitle": "Image Compressor & Converter Online – PNG/JPEG/WebP | WebIDE",
+    "zhTitle": "图片压缩与格式转换在线工具 – 批量处理不上传 | WebIDE"
+  },
+  "pdftools": {
+    "enKw": "merge pdf online, images to pdf",
+    "zhKw": "PDF合并在线, 图片转PDF",
+    "enTitle": "PDF Tools Online – Merge, Split & Images to PDF | WebIDE",
+    "zhTitle": "PDF工具在线 – 合并拆分与图片转PDF | WebIDE"
+  },
+  "apiclient": {
+    "enKw": "online api client, curl to fetch converter",
+    "zhKw": "在线API调试工具, 接口测试在线",
+    "enTitle": "Online API Client – Import cURL, Test APIs in Browser | WebIDE",
+    "zhTitle": "在线API调试工具 – 导入cURL浏览器内测试接口 | WebIDE"
+  },
+  "miniprogram": {
+    "enKw": "wechat mini program simulator online",
+    "zhKw": "微信小程序模拟器在线, 小程序在线调试",
+    "enTitle": "WeChat Mini Program Simulator in Browser – WXML/WXSS/JS | WebIDE",
+    "zhTitle": "微信小程序在线模拟器 – 浏览器调试WXML/WXSS | WebIDE"
+  },
+  "telegram": {
+    "enKw": "telegram mini app simulator, telegram webapp tester",
+    "zhKw": "Telegram Mini App模拟器",
+    "enTitle": "Telegram Mini App Simulator – Test WebApp SDK Online | WebIDE",
+    "zhTitle": "Telegram Mini App 在线模拟器 – WebApp调试 | WebIDE"
+  },
+  "douyin": {
+    "enKw": "douyin mini game simulator",
+    "zhKw": "抖音小游戏模拟器, 抖音小站调试",
+    "enTitle": "Douyin Xiaozhan Mini-Game Simulator Online | WebIDE",
+    "zhTitle": "抖音小站小游戏在线模拟器 – 帧率与合规检测 | WebIDE"
+  },
+  "android": {
+    "enKw": "android emulator in browser",
+    "zhKw": "浏览器安卓模拟器, 在线安卓模拟器",
+    "enTitle": "Android Emulator in Your Browser – No Install | WebIDE",
+    "zhTitle": "浏览器安卓模拟器 – 免安装在线运行 | WebIDE"
+  },
+  "ssh": {
+    "enKw": "ssh client in browser, online ssh terminal",
+    "zhKw": "在线SSH终端, 浏览器SSH客户端",
+    "enTitle": "SSH Terminal in Browser – Multi-Tab, Zero Cloud | WebIDE",
+    "zhTitle": "在线SSH终端 – 多标签浏览器直连服务器 | WebIDE"
+  },
+  "wordview": {
+    "enKw": "docx viewer online no upload",
+    "zhKw": "Word在线预览, docx查看器",
+    "enTitle": "DOCX Viewer Online – Private, Files Stay Local | WebIDE",
+    "zhTitle": "Word文档在线预览 – 本地打开不上传 | WebIDE"
+  },
+  "excelview": {
+    "enKw": "xlsx viewer online, csv viewer online",
+    "zhKw": "Excel在线预览, xlsx查看器",
+    "enTitle": "XLSX & CSV Viewer Online – Private Browser Preview | WebIDE",
+    "zhTitle": "Excel在线预览 – xlsx/csv本地打开不上传 | WebIDE"
+  },
+  "pptview": {
+    "enKw": "pptx viewer online",
+    "zhKw": "PPT在线预览, pptx查看器",
+    "enTitle": "PPTX Viewer Online – Slides in Browser, No Upload | WebIDE",
+    "zhTitle": "PPT在线预览 – pptx浏览器打开不上传 | WebIDE"
+  },
+  "pdfview": {
+    "enKw": "pdf viewer online no upload",
+    "zhKw": "PDF在线预览",
+    "enTitle": "PDF Viewer Online – Fast, Private, No Upload | WebIDE",
+    "zhTitle": "PDF在线预览 – 本地打开搜索打印 | WebIDE"
+  },
+  "remote": {
+    "enKw": "remote desktop in browser, webrtc remote desktop",
+    "zhKw": "浏览器远程桌面, 网页远程控制",
+    "enTitle": "Remote Desktop in Browser – P2P WebRTC, QR Join | WebIDE",
+    "zhTitle": "浏览器远程桌面 – 扫码加入P2P直连 | WebIDE"
+  },
+  "recorder": {
+    "enKw": "screen recorder online free",
+    "zhKw": "在线录屏工具, 浏览器录屏",
+    "enTitle": "Screen Recorder Online – Tab, Window or Screen | WebIDE",
+    "zhTitle": "在线录屏工具 – 录制标签页/窗口/屏幕 | WebIDE"
+  },
+  "screenshot": {
+    "enKw": "screenshot online tool, capture screen in browser",
+    "zhKw": "在线截图工具, 网页截图",
+    "enTitle": "Screen Capture Online – Crop, Blur & Annotate | WebIDE",
+    "zhTitle": "在线截图工具 – 裁剪打码标注一键复制 | WebIDE"
+  },
+  "batchrename": {
+    "enKw": "batch rename files online",
+    "zhKw": "批量重命名文件在线",
+    "enTitle": "Batch Rename Files Online – Regex & Counter Rules | WebIDE",
+    "zhTitle": "文件批量重命名在线工具 – 正则与序号规则 | WebIDE"
+  },
+  "lanshare": {
+    "enKw": "lan file sharing qr code",
+    "zhKw": "局域网文件传输, 扫码传文件",
+    "enTitle": "LAN File Share – QR + PIN Transfer on Local Network | WebIDE",
+    "zhTitle": "局域网文件传输 – 扫码+PIN码互传 | WebIDE"
+  },
+  "numbase": {
+    "enKw": "number base converter, hex to decimal",
+    "zhKw": "进制转换在线, 十六进制转十进制",
+    "enTitle": "Number Base Converter – Binary, Hex, Decimal, Base36 | WebIDE",
+    "zhTitle": "进制转换在线工具 – 二/八/十/十六进制 | WebIDE"
+  },
+  "formatconv": {
+    "enKw": "json to yaml converter, yaml to json",
+    "zhKw": "JSON转YAML在线, YAML转JSON",
+    "enTitle": "JSON, YAML & Properties Converter Online | WebIDE",
+    "zhTitle": "JSON / YAML / Properties 格式互转在线工具 | WebIDE"
+  },
+  "colorlab": {
+    "enKw": "wcag contrast checker, color palette generator",
+    "zhKw": "WCAG对比度检测, 配色工具在线",
+    "enTitle": "Color Lab – WCAG Contrast Checker & Tailwind Shades | WebIDE",
+    "zhTitle": "颜色工具 – WCAG对比度检测与色阶生成 | WebIDE"
+  },
+  "textstat": {
+    "enKw": "word counter online, case converter",
+    "zhKw": "字数统计在线, 大小写转换",
+    "enTitle": "Text Tools – Word Count, Dedupe & Case Converter | WebIDE",
+    "zhTitle": "文本工具 – 字数统计去重与命名格式转换 | WebIDE"
+  },
+  "cidr": {
+    "enKw": "cidr subnet calculator",
+    "zhKw": "CIDR子网计算器, IP子网划分",
+    "enTitle": "CIDR Subnet Calculator – IPv4 Network & Host Range | WebIDE",
+    "zhTitle": "CIDR子网计算器 – 网络地址与主机范围 | WebIDE"
+  },
+  "chmod": {
+    "enKw": "chmod calculator, chmod 755 meaning",
+    "zhKw": "chmod权限计算器, 755权限含义",
+    "enTitle": "Chmod Calculator – Octal 755 & rwxr-xr-x Explained | WebIDE",
+    "zhTitle": "Chmod权限计算器 – 755与rwxr-xr-x对照 | WebIDE"
+  },
+  "mockdata": {
+    "enKw": "fake data generator, mock json generator",
+    "zhKw": "模拟数据生成, 测试数据生成器",
+    "enTitle": "Mock Data Generator – Names, Emails & Test IDs to JSON/CSV | WebIDE",
+    "zhTitle": "模拟数据生成器 – 姓名邮箱测试数据导出 | WebIDE"
+  },
+  "jsonpath": {
+    "enKw": "jsonpath tester online",
+    "zhKw": "JSONPath在线测试",
+    "enTitle": "JSONPath Tester Online – Query & Filter JSON | WebIDE",
+    "zhTitle": "JSONPath在线查询工具 – 提取与过滤JSON | WebIDE"
+  },
+  "cert": {
+    "enKw": "x509 certificate decoder, pem decoder online",
+    "zhKw": "SSL证书解析在线, PEM证书查看",
+    "enTitle": "X.509 Certificate Inspector – Decode PEM Online | WebIDE",
+    "zhTitle": "X.509证书解析在线工具 – 查看SAN与到期时间 | WebIDE"
+  },
+  "snippets": {
+    "enKw": "code snippets manager, git docker cheat sheet",
+    "zhKw": "代码片段管理, Git命令速查",
+    "enTitle": "Code Snippets – Git, Docker & Shell Templates | WebIDE",
+    "zhTitle": "代码片段库 – Git/Docker/Shell模板速查 | WebIDE"
+  },
+  "scratchpad": {
+    "enKw": "online scratchpad, markdown notes online",
+    "zhKw": "在线草稿纸, Markdown笔记在线",
+    "enTitle": "Online Scratchpad – Markdown Notes, Todos & Math | WebIDE",
+    "zhTitle": "在线草稿纸 – Markdown笔记与待办 | WebIDE"
+  },
+  "focus": {
+    "enKw": "pomodoro timer online",
+    "zhKw": "番茄钟在线, 专注计时器",
+    "enTitle": "Pomodoro Focus Timer Online – Deep Work & Stopwatch | WebIDE",
+    "zhTitle": "番茄钟在线工具 – 专注计时与秒表 | WebIDE"
+  },
+  "calendar": {
+    "enKw": "lunar calendar online, chinese calendar",
+    "zhKw": "万年历农历查询, 农历日历在线",
+    "enTitle": "Mini Calendar – Chinese Lunar Calendar & Meetings | WebIDE",
+    "zhTitle": "迷你日历 – 农历万年历与会议安排 | WebIDE"
+  },
+  "ai": {
+    "enKw": "local llm chat ui, ollama web ui",
+    "zhKw": "本地大模型聊天界面, Ollama网页版",
+    "enTitle": "AI Workbench – Chat with Local Ollama / LM Studio | WebIDE",
+    "zhTitle": "AI工作台 – 连接本地Ollama/LM Studio对话 | WebIDE"
+  },
+  "keepawake": {
+    "enKw": "keep screen awake online, prevent sleep browser",
+    "zhKw": "屏幕常亮在线, 防止电脑休眠网页",
+    "enTitle": "Keep Screen Awake Online – Wake Lock Timer | WebIDE",
+    "zhTitle": "屏幕常亮在线工具 – 定时防休眠 | WebIDE"
+  },
+  "sysmon": {
+    "enKw": "system monitor dashboard",
+    "zhKw": "系统监控面板",
+    "enTitle": "System Monitor – CPU, Memory, Disks & Processes | WebIDE",
+    "zhTitle": "系统监控 – CPU内存磁盘与进程一览 | WebIDE"
+  },
+  "ports": {
+    "enKw": "check listening ports, kill process on port",
+    "zhKw": "查看端口占用, 杀掉占用端口进程",
+    "enTitle": "Port Manager – Scan Listening Ports & Kill Processes | WebIDE",
+    "zhTitle": "端口管理 – 扫描监听端口与结束进程 | WebIDE"
+  },
+  "services": {
+    "enKw": "homebrew services gui, docker container manager",
+    "zhKw": "Homebrew服务管理, Docker容器管理面板",
+    "enTitle": "Local Services – Manage Homebrew & Docker Containers | WebIDE",
+    "zhTitle": "本地服务管理 – Homebrew与Docker容器启停 | WebIDE"
+  },
+  "disklens": {
+    "enKw": "disk space analyzer, folder size viewer",
+    "zhKw": "磁盘空间分析, 文件夹大小查看",
+    "enTitle": "Disk Lens – Directory Size Breakdown Analyzer | WebIDE",
+    "zhTitle": "磁盘透镜 – 目录占用空间分析 | WebIDE"
+  },
+  "cacheclean": {
+    "enKw": "clean dev cache, clear npm cache",
+    "zhKw": "清理开发缓存, 清除npm缓存",
+    "enTitle": "Cache Cleaner – Scan & Clean Developer Caches | WebIDE",
+    "zhTitle": "开发缓存清理 – 扫描清理常见缓存目录 | WebIDE"
+  },
+  "hosts": {
+    "enKw": "hosts file manager, edit etc hosts gui",
+    "zhKw": "hosts文件管理, 修改hosts工具",
+    "enTitle": "Hosts Manager – Edit /etc/hosts with Profiles | WebIDE",
+    "zhTitle": "Hosts管理工具 – 环境配置一键切换 | WebIDE"
+  },
+  "updater": {
+    "enKw": "update homebrew packages, npm outdated checker",
+    "zhKw": "Homebrew更新检查, npm包更新",
+    "enTitle": "Package Updater – Check Brew & Global npm Updates | WebIDE",
+    "zhTitle": "软件包更新检查 – Brew与全局npm过期提醒 | WebIDE"
+  }
+};
+// Legacy/alias subdomains that 301 to the canonical tool subdomain.
+const TOOL_ALIASES = { androidtools: 'android' };
+
 function loadToolRegistry() {
   const list = [];
   const bySub = new Map();
@@ -121,6 +428,7 @@ function loadToolRegistry() {
         descZh: pick(chunk, 'descZh'),
         descEn: pick(chunk, 'descEn'),
         kw: pick(chunk, 'kw'),
+        seo: TOOL_SEO[id] || null,
       };
       list.push(item);
       bySub.set(sub, item);
@@ -341,6 +649,80 @@ function buildToolNoscriptHtml(tool, origin, mainOrigin, toolBase) {
   return `<noscript><main><h1>${escHtml(tool.en)} · ${escHtml(tool.zh)} — WebIDE</h1><p>${escHtml(tool.descEn)}. ${escHtml(tool.descZh)}.</p><p>Category: ${escHtml(catMeta.en)} (${escHtml(catMeta.zh)}). ${escHtml(privacy)} JavaScript is required to run the interactive tool.</p><p><a href="${escHtml(mainOrigin)}/">Open WebIDE</a> · <a href="${escHtml(mainOrigin)}/en">All ${TOOL_LIST.length} Tools (EN)</a> · <a href="${escHtml(mainOrigin)}/zh">全部 ${TOOL_LIST.length} 款工具（中文）</a> · <a href="${escHtml(mainOrigin)}/llms.txt">llms.txt</a> · <a href="${escHtml(mainOrigin)}/llms-full.txt">llms-full.txt</a></p>${sibLinks ? `<p>Related tools: ${sibLinks}</p>` : ''}</main></noscript>`;
 }
 
+
+const SEO_SECTION_STYLE = `<style>
+html,body{overflow:auto!important;height:auto!important}
+#app{height:100dvh}
+.seo-static{max-width:880px;margin:0 auto;padding:48px 20px 64px;color:#c9c9d6;font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.seo-static h1{font-size:28px;line-height:1.25;color:#fff;margin:0 0 12px}
+.seo-static h2{font-size:20px;color:#fff;margin:32px 0 10px}
+.seo-static h3{font-size:16px;color:#fff;margin:24px 0 8px}
+.seo-static p{margin:0 0 12px}
+.seo-static ul{margin:0 0 12px;padding-left:20px}
+.seo-static a{color:#38bdf8}
+.seo-static .seo-tools{columns:2;column-gap:32px;padding-left:18px}
+@media(max-width:640px){.seo-static .seo-tools{columns:1}}
+</style>`;
+
+function toolSeoTitle(tool) {
+  return tool.seo?.enTitle || `${tool.en} · ${tool.zh} — WebIDE`;
+}
+function toolSeoDesc(tool) {
+  const privacyEn = tool.tier === 'B'
+    ? 'Works with the optional local Companion on your own machine; nothing is stored on the server.'
+    : 'Free, no sign-up, runs locally in your browser — files never leave your device.';
+  const privacyZh = tool.tier === 'B' ? '需配合本机 Companion 使用，服务端不存储任何数据。' : '免费免注册，浏览器本地运行，数据不上传。';
+  return `${tool.descEn}. ${privacyEn} ${tool.zh}：${tool.descZh}。${privacyZh}`;
+}
+
+function buildToolSeoSectionHtml(tool, origin, mainOrigin, toolBase) {
+  const catMeta = TOOL_CATS.find(c => c.id === tool.cat) || TOOL_CATS[0];
+  const siblings = TOOL_LIST.filter(t => t.cat === tool.cat && t.id !== tool.id).slice(0, 6);
+  const sibLinks = siblings.map(s => `<li><a href="${escHtml(buildToolHref(s, origin, toolBase))}">${escHtml(s.seo?.enTitle?.replace(/ \| WebIDE$/, '') || s.en)} · ${escHtml(s.zh)}</a></li>`).join('');
+  const companion = tool.tier === 'B';
+  const howEn = companion
+    ? `Run the optional local Companion on your own computer (${tool.id === 'ssh' ? '--enable-ssh or --enable-sys-tools' : '--enable-sys-tools'}), then open this page — the browser talks only to your loopback Companion, never to a cloud relay.`
+    : 'Open this page and start using the tool above — no installation, no account, and no upload. Your input is processed entirely in this browser tab.';
+  const howZh = companion
+    ? `先在本机运行可选的 Companion 组件（${tool.id === 'ssh' ? '--enable-ssh 或 --enable-sys-tools' : '--enable-sys-tools'}），再打开本页使用；浏览器只与本机 Companion 通信，不经过任何云端中转。`
+    : '打开本页即可直接使用上方工具，无需安装、无需注册、无需上传文件，全部处理都在当前浏览器标签页内完成。';
+  return `${SEO_SECTION_STYLE}<section class="seo-static" aria-label="About ${escHtml(tool.en)}">
+<h1>${escHtml(toolSeoTitle(tool).replace(/ \| WebIDE$/, ''))}</h1>
+<p><strong>${escHtml(tool.en)}</strong> (${escHtml(tool.zh)}) — ${escHtml(tool.descEn)}. ${escHtml(tool.descZh)}。${companion ? 'It connects only to the optional local Companion on your own machine; the WebIDE server stores and executes nothing.' : 'It is free, requires no sign-up, and runs 100% locally in your browser, so your files and input never leave your device.'}</p>
+<p lang="zh-Hans">${escHtml(tool.zh)}：${escHtml(tool.descZh)}。${companion ? '通过本机 Companion 在本地运行，服务端零存储、零执行。' : '免费免注册，纯浏览器本地运行，数据不上传、不保存。'}关键词：${escHtml(tool.seo?.zhKw || tool.zh)}。</p>
+<h2>How to use ${escHtml(tool.en)} · 如何使用</h2>
+<p>${escHtml(howEn)}</p>
+<p lang="zh-Hans">${escHtml(howZh)}</p>
+<h2>Frequently asked questions · 常见问题</h2>
+<h3>Is ${escHtml(tool.en)} free?</h3>
+<p>Yes. ${escHtml(tool.en)} is part of WebIDE, a free and open-source browser IDE with ${TOOL_LIST.length} developer mini-tools. There is no account, sign-up or paid tier. 完全免费，无需注册。</p>
+<h3>Is my data uploaded to a server?</h3>
+<p>${companion ? 'No cloud server is involved: this tool talks only to the local Companion process you run on your own machine.' : 'No. Everything runs locally in your browser; the WebIDE server stores zero user files.'} 数据不上传服务端。</p>
+<h3>What else can WebIDE do?</h3>
+<p>WebIDE is a VS Code-style online code editor: open local folders, browse GitHub/GitLab repositories, and use ${TOOL_LIST.length} built-in developer tools, each on its own subdomain. <a href="${escHtml(mainOrigin)}/en">All ${TOOL_LIST.length} tools (English)</a> · <a href="${escHtml(mainOrigin)}/zh" lang="zh-Hans">全部 ${TOOL_LIST.length} 款工具（中文）</a> · <a href="${escHtml(mainOrigin)}/">Open WebIDE</a></p>
+<h2>Related tools · 相关工具</h2>
+<ul>${sibLinks}</ul>
+<p>Category: ${escHtml(catMeta.en)} (${escHtml(catMeta.zh)}) · <a href="${escHtml(mainOrigin)}/llms.txt">llms.txt</a> · <a href="https://github.com/joinnymike-gif/webCoder" rel="noopener">GitHub</a></p>
+</section>`;
+}
+
+function buildRootSeoSectionHtml(origin, toolBase) {
+  const groups = TOOL_CATS.map(cat => {
+    const items = TOOL_LIST.filter(t => t.cat === cat.id);
+    if (!items.length) return '';
+    const links = items.map(t => `<li><a href="${escHtml(buildToolHref(t, origin, toolBase))}">${escHtml(t.seo?.enTitle?.replace(/ \| WebIDE$/, '') || t.en)} · ${escHtml(t.zh)}</a></li>`).join('');
+    return `<h3>${escHtml(cat.en)} · ${escHtml(cat.zh)} (${items.length})</h3><ul class="seo-tools">${links}</ul>`;
+  }).join('');
+  return `${SEO_SECTION_STYLE}<section class="seo-static" aria-label="About WebIDE">
+<h2>Free Online Code Editor &amp; ${TOOL_LIST.length} Developer Tools</h2>
+<p><strong>WebIDE</strong> is a free, private, VS Code-style online code editor that runs entirely in your browser — no install and no sign-up. Open a local folder, browse any public GitHub or self-hosted GitLab repository with the Monaco editor, and use ${TOOL_LIST.length} built-in developer mini-tools (JSON formatter, JWT decoder, regex tester, timestamp converter, Word/Excel/PPT/PDF viewers, Web SSH and more), each on its own subdomain. All files stay in your browser; the server stores nothing.</p>
+<p lang="zh-Hans"><strong>WebIDE</strong> 是免费、隐私优先的在线代码编辑器：浏览器里打开本地文件夹与 GitHub/GitLab 仓库，VS Code 风格界面与 Monaco 编辑器，内置 ${TOOL_LIST.length} 款开发者小工具，免安装、免注册、数据不上传。</p>
+<p><a href="${escHtml(origin)}/en">English guide &amp; all ${TOOL_LIST.length} tools</a> · <a href="${escHtml(origin)}/zh" lang="zh-Hans">中文介绍与全部工具</a> · <a href="https://github.com/joinnymike-gif/webCoder" rel="noopener">GitHub</a></p>
+<h2>Developer Toolbox · 开发者工具箱</h2>
+${groups}
+</section>`;
+}
+
 function toolsVersion() {
   try {
     const dir = path.join(ROOT, 'web', 'tools');
@@ -381,9 +763,9 @@ function getPagePayload(file, origin, toolHit = null, toolBase = '') {
         .replaceAll('%TOOL_ID%', toolId);
       if (toolHit) {
         const t = toolHit.tool;
-        const toolTitle = `${t.en} · ${t.zh} — WebIDE`;
-        const toolDesc = [t.descEn, t.descZh].filter(Boolean).join(' · ') || toolTitle;
-        const toolKw = [t.en, t.zh, ...(t.kw || '').split(/\s+/).filter(Boolean), 'WebIDE', 'online tool', 'browser tool'].join(', ');
+        const toolTitle = toolSeoTitle(t);
+        const toolDesc = toolSeoDesc(t);
+        const toolKw = [t.seo?.enKw, t.seo?.zhKw, t.en, t.zh, ...(t.kw || '').split(/\s+/).filter(Boolean), 'WebIDE', 'online tool', 'browser tool'].filter(Boolean).join(', ');
         const safeTitle = escHtml(toolTitle);
         const safeDesc = escHtml(toolDesc);
         const safeKw = escHtml(toolKw);
@@ -392,8 +774,9 @@ function getPagePayload(file, origin, toolHit = null, toolBase = '') {
           .replace(/<title>[\s\S]*?<\/title>/, `<title>${safeTitle}</title>`)
           .replace(/<meta name="description" content="[^"]*">/, `<meta name="description" content="${safeDesc}">`)
           .replace(/<meta name="keywords" content="[^"]*">/, `<meta name="keywords" content="${safeKw}">`)
-          .replace(/<link rel="alternate" hreflang="en" href="[^"]*">/, `<link rel="alternate" hreflang="en" href="${safeMain}/en">`)
-          .replace(/<link rel="alternate" hreflang="zh-Hans" href="[^"]*">/, `<link rel="alternate" hreflang="zh-Hans" href="${safeMain}/zh">`)
+          .replace(/<link rel="alternate" hreflang="en" href="[^"]*">/, `<link rel="alternate" hreflang="en" href="${escHtml(origin)}/">`)
+          .replace(/<link rel="alternate" hreflang="zh-Hans" href="[^"]*">/, `<link rel="alternate" hreflang="zh-Hans" href="${escHtml(origin)}/">`)
+          .replace(/<link rel="alternate" hreflang="x-default" href="[^"]*">/, `<link rel="alternate" hreflang="x-default" href="${escHtml(origin)}/">`)
           .replace(/<meta property="og:title" content="[^"]*">/, `<meta property="og:title" content="${safeTitle}">`)
           .replace(/<meta property="og:description" content="[^"]*">/, `<meta property="og:description" content="${safeDesc}">`)
           .replace(/<meta name="twitter:title" content="[^"]*">/, `<meta name="twitter:title" content="${safeTitle}">`)
@@ -407,6 +790,12 @@ function getPagePayload(file, origin, toolHit = null, toolBase = '') {
             buildToolNoscriptHtml(t, origin, mainOrigin, toolBase),
           );
       }
+    }
+    if (isIdx) {
+      const seoSection = toolHit
+        ? buildToolSeoSectionHtml(toolHit.tool, origin, mainOrigin, toolBase)
+        : buildRootSeoSectionHtml(origin, toolBase);
+      text = text.replace('</body>', `${seoSection}\n</body>`);
     }
     for (const [a, v] of assets) text = text.replaceAll(`"/${a}"`, `"/${a}?v=${v}"`);
     const raw = Buffer.from(text);
@@ -481,18 +870,26 @@ function isBlockedBot(req, publicPage = false) {
 }
 
 const SITEMAP_PATHS = ['/', '/en', '/zh'];
+function sitemapLastmod() {
+  try {
+    const files = ['web/index.html', 'site/en.html', 'site/zh.html', 'web/tools/manifest.js', 'bridge.mjs'];
+    const newest = Math.max(...files.map(f => fs.statSync(path.join(ROOT, f)).mtimeMs));
+    return new Date(newest).toISOString().slice(0, 10);
+  } catch { return new Date().toISOString().slice(0, 10); }
+}
 function sitemapXml(origin, toolHit = null, toolBase = '') {
+  const lastmod = `<lastmod>${sitemapLastmod()}</lastmod>`;
   if (toolHit) {
     return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-      + `<url><loc>${origin}/</loc></url>\n</urlset>\n`;
+      + `<url><loc>${origin}/</loc>${lastmod}</url>\n</urlset>\n`;
   }
   const alt = ['<xhtml:link rel="alternate" hreflang="en" href="' + origin + '/en"/>',
     '<xhtml:link rel="alternate" hreflang="zh-Hans" href="' + origin + '/zh"/>',
     '<xhtml:link rel="alternate" hreflang="x-default" href="' + origin + '/en"/>'].join('');
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
     + [
-      ...SITEMAP_PATHS.map(p => `<url><loc>${origin}${p}</loc>${p === '/' ? '' : alt}</url>`),
-      ...(toolBase ? TOOL_LIST.map(t => `<url><loc>${buildToolHref(t, origin, toolBase)}</loc></url>`) : []),
+      ...SITEMAP_PATHS.map(p => `<url><loc>${origin}${p}</loc>${lastmod}${p === '/' ? '' : alt}</url>`),
+      ...(toolBase ? TOOL_LIST.map(t => `<url><loc>${buildToolHref(t, origin, toolBase)}</loc>${lastmod}</url>`) : []),
     ].join('\n')
     + '\n</urlset>\n';
 }
@@ -603,9 +1000,12 @@ function resolveToolHost(hostName) {
   if (dot <= 0) return null;
   const sub = h.slice(0, dot);
   const base = h.slice(dot + 1);
-  const tool = TOOL_BY_SUB.get(sub);
+  const canonicalSub = TOOL_ALIASES[sub] || sub;
+  const tool = TOOL_BY_SUB.get(canonicalSub);
   if (!tool) return null;
-  if (TOOL_DOMAINS.has(base) || PUBLIC_HOSTS.has('*')) return { tool, baseDomain: base };
+  if (TOOL_DOMAINS.has(base) || PUBLIC_HOSTS.has('*')) {
+    return { tool, baseDomain: base, aliasFrom: canonicalSub !== sub ? sub : '' };
+  }
   return null;
 }
 
@@ -795,6 +1195,26 @@ const server = http.createServer(async (req, res) => {
         ? 'User-agent: *\nDisallow: /\n'
         : `User-agent: *\nAllow: /\nDisallow: /proxy/\nDisallow: /session\nDisallow: /health\nDisallow: /tls-ask\nDisallow: /android-vm/\nDisallow: /files/\nDisallow: /lineage/\nDisallow: /remote/\n\nSitemap: ${buildMainOrigin(origin0, toolHit)}/sitemap.xml\n`;
       return reply(res, 200, body, 'text/plain; charset=utf-8', { 'cache-control': 'public, max-age=3600' });
+    }
+
+    // Legacy alias subdomains (e.g. androidtools.*) 301 to the canonical tool subdomain.
+    if (toolHit?.aliasFrom && (req.method === 'GET' || req.method === 'HEAD')) {
+      const u0 = new URL(origin0);
+      const port = u0.port ? ':' + u0.port : '';
+      return reply(res, 301, '', 'text/plain; charset=utf-8', {
+        ...indexHdr,
+        location: `${u0.protocol}//${toolHit.tool.sub}.${toolHit.baseDomain}${port}${p}${u.search}`,
+        'cache-control': 'public, max-age=3600',
+      });
+    }
+    // Canonical landing URLs have no trailing slash: /en/ and /zh/ 301 to /en and /zh
+    // (previously fell through to the auth check and returned 401 unauthorized).
+    if ((p === '/en/' || p === '/zh/') && (req.method === 'GET' || req.method === 'HEAD')) {
+      return reply(res, 301, '', 'text/plain; charset=utf-8', {
+        ...indexHdr,
+        location: origin0 + p.slice(0, -1) + u.search,
+        'cache-control': 'public, max-age=3600',
+      });
     }
 
     const page = req.method === 'GET' || req.method === 'HEAD' ? PAGES[p] : null;
