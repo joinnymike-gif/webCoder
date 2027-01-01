@@ -1,12 +1,12 @@
 # WebIDE
 
-> WebIDE is a free, open-source, privacy-first code editor, VS Code-style browser IDE, and 98-tool Toolbox. Every tool has its own dedicated subdomain (`<id>.%TOOL_BASE%`). Workspaces, local directory handles, and snapshots stay strictly in browser storage (`IndexedDB`, `OPFS`, `File System Access API`) and are never stored on the server.
+> WebIDE is a free, open-source, privacy-first code editor, VS Code-style browser IDE, and 77-tool native Toolbox. Every tool has its own dedicated subdomain (`<id>.%TOOL_BASE%`). All data stays strictly in browser storage (`IndexedDB`, `OPFS`, `File System Access API`, `localStorage`) — zero cloud storage, zero third-party iframes.
 
 Key facts:
 - Price: free, open source, no sign-up or account required.
 - Runs in: any modern browser; Chrome/Edge can read and write local folders directly via File System Access API, Safari/Firefox import folders via drag and drop.
 - Repositories: public & private GitHub (`sessionStorage` PAT sent directly to `api.github.com`) and self-hosted GitLab (`read_api` token sent directly to your GitLab `/api/v4`).
-- Built-in Developer Toolbox: 98 tools across 8 categories (41 pure browser-local tools including JSON, JWT, Regex, QR, SQL, Web Android, WeChat Mini Program Simulator, Telegram Mini App Simulator, Douyin Xiaozhan Simulator, P2P WebRTC Remote Desktop, AI Workbench, Screen Capture, Word/Excel/PPT/PDF viewers + 48 open-source HeyPuter/everything online web apps on `*.puter.com` in isolated `credentialless` iframes across Office & Collaboration, Creative & Engineering, Finance & Business, and Browser Games + 9 local Companion-backed tools including Web SSH, System Monitor, Ports, Services, Disk Lens, LAN Quick Share, Cache Cleaner, Hosts, Package Updater).
+- Built-in Developer Toolbox: 77 native tools across 8 categories (68 pure browser-local tools including Dev, Productivity & AI, Files & Media, Emulators, Office [Spreadsheet, Documents, Presentation, Whiteboard, Records], Creative & Engineering [Photo Studio, Vector, Audio, Music Sequencer, CAD DXF, Circuits, 3D Studio], Business [Accounting, Invoicing, Cap Table, CRM, Inventory, Contacts], and Games [Chess, Backgammon, Checkers, Solitaire, Sudoku] + 9 local Companion-backed tools including Web SSH, System Monitor, Ports, Services, Disk Lens, LAN Quick Share, Cache Cleaner, Hosts, Package Updater).
 - Quick CLI start: `npx webcoder` (or `node bridge.mjs`); optional local Companion (`companion/companion.mjs` or Go native binary) runs on loopback `127.0.0.1` for real shell, git, and Web SSH.
 - Limits: the WebIDE server stores zero user files and executes zero commands; VS Code extensions and the translator tool are temporarily disabled for privacy hardening.
 - Mobile: touch-friendly code-browsing layout with bottom dock, file drawer, and read-only-first editor.
@@ -14,16 +14,15 @@ Key facts:
 ## Pages
 
 - [WebIDE app](%ORIGIN%/): the browser IDE and Developer Toolbox
-- [About WebIDE & 98 Tools (English)](%ORIGIN%/en): features, how-to guides, comparison with desktop IDEs, 98-tool directory, FAQ
-- [WebIDE 介绍与 98 款工具目录（中文）](%ORIGIN%/zh): 功能介绍、使用教程、对比、98 款工具目录、常见问题
-- [Full Technical & Toolbox Reference](%ORIGIN%/llms-full.txt): complete architecture facts, comparison matrix, FAQ, and detailed 98-tool specs
+- [About WebIDE & 77 Tools (English)](%ORIGIN%/en): features, how-to guides, comparison with desktop IDEs, 77-tool directory, FAQ
+- [WebIDE 介绍与 77 款工具目录（中文）](%ORIGIN%/zh): 功能介绍、使用教程、对比、77 款工具目录、常见问题
+- [Full Technical & Toolbox Reference](%ORIGIN%/llms-full.txt): complete architecture facts, comparison matrix, FAQ, and detailed 77-tool specs
 
-## Developer Toolbox (98 Subdomain Tools)
+## Developer Toolbox (77 Subdomain Tools)
 
 %TOOLS_LLMS%
 
 ## Optional
 
 - [Source code on GitHub](https://github.com/joinnymike-gif/webCoder)
-- [HeyPuter/everything upstream apps](https://github.com/HeyPuter/everything)
 - [Sitemap](%ORIGIN%/sitemap.xml)

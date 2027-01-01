@@ -23,11 +23,12 @@ const appJs = fs.readFileSync(path.join(rootDir, 'web', 'app.js'), 'utf8');
 const extHostJs = fs.readFileSync(path.join(rootDir, 'web', 'ext-host.js'), 'utf8');
 new Function(appJs);
 new Function(extHostJs);
-const toolJsFiles = ['manifest.js', 'shell.js', 'devices.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'telegram.js', 'douyin.js', 'remote.js', 'sys.js', 'ssh.js', 'everything.js'];
+const toolJsFiles = ['manifest.js', 'shell.js', 'devices.js', 'dev.js', 'extra.js', 'media.js', 'docs.js', 'android.js', 'miniprogram.js', 'telegram.js', 'douyin.js', 'remote.js', 'sys.js', 'ssh.js', 'office.js', 'creative.js', 'productivity.js', 'business.js', 'games.js'];
 for (const tf of toolJsFiles) {
   const src = fs.readFileSync(path.join(rootDir, 'web', 'tools', tf), 'utf8');
   new Function(src);
   assert.ok(!/cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(src), `no CDN hosts in web/tools/${tf}`);
+  assert.ok(!/puter\.com/i.test(src), `no third-party puter.com references in web/tools/${tf}`);
   assert.ok(!/\beval\s*\(|new\s+Function\s*\(/.test(src), `no eval/new Function in web/tools/${tf}`);
 }
 const mpSandboxJs = fs.readFileSync(path.join(rootDir, 'web', 'mp-sandbox.js'), 'utf8');
@@ -200,21 +201,11 @@ assert.ok(devicesSrc.includes('WebIDEDeviceCatalog') && devicesSrc.includes('pop
 const androidPresetsSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'android.js'), 'utf8');
 assert.ok(androidPresetsSrc.includes("brand: 'OPPO'") && androidPresetsSrc.includes("brand: 'vivo'") && androidPresetsSrc.includes("brand: 'OnePlus'"), 'android.js DEVICE_PRESETS covers OPPO, vivo & OnePlus');
 const manifestSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'manifest.js'), 'utf8');
-assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z0-9]+',\s*cat:\s*'/g) || []).length, 98, 'toolbox manifest registers all 98 Tier A + E + B tools');
-assert.equal((manifestSrc.match(/tier:\s*'A'/g) || []).length, 41, 'toolbox manifest registers 41 Tier A local tools');
-assert.equal((manifestSrc.match(/tier:\s*'E'/g) || []).length, 48, 'toolbox manifest registers 48 Tier E HeyPuter/everything tools');
+assert.equal((manifestSrc.match(/\{\s*id:\s*'[a-z0-9]+',\s*cat:\s*'/g) || []).length, 77, 'toolbox manifest registers all 77 native Tier A + B tools');
+assert.equal((manifestSrc.match(/tier:\s*'A'/g) || []).length, 68, 'toolbox manifest registers 68 Tier A local tools');
+assert.equal((manifestSrc.match(/tier:\s*'E'/g) || []).length, 0, 'toolbox manifest has zero Tier E third-party embeds');
 assert.equal((manifestSrc.match(/tier:\s*'B'/g) || []).length, 9, 'toolbox manifest registers 9 Tier B Companion tools');
-const everythingSrc = fs.readFileSync(path.join(rootDir, 'web', 'tools', 'everything.js'), 'utf8');
-const sandboxMatch = everythingSrc.match(/frame\.setAttribute\(\s*'sandbox',\s*'([^']+)'\s*\)/);
-assert.ok(everythingSrc.includes("credentialless") && everythingSrc.includes("referrerPolicy = 'no-referrer'") && sandboxMatch && !sandboxMatch[1].includes('allow-top-navigation'), 'everything.js embeds upstream apps in isolated credentialless iframe without allow-top-navigation');
-const tierEIds = [...manifestSrc.matchAll(/\{\s*id:\s*'([a-z0-9]+)',\s*cat:\s*'[^']+',\s*tier:\s*'E'/g)].map(m => m[1]);
-assert.equal(tierEIds.length, 48, '48 Tier E tool IDs parsed from manifest');
-for (const eid of tierEIds) {
-  assert.ok(new RegExp(`\\b${eid}:\\s*\\{\\s*url:\\s*'https://[a-z0-9-]+\\.puter\\.com/'`).test(everythingSrc), `everything.js maps ${eid} to an HTTPS *.puter.com URL`);
-}
-for (const um of everythingSrc.matchAll(/url:\s*'([^']+)'/g)) {
-  assert.match(um[1], /^https:\/\/[a-z0-9-]+\.puter\.com\/(?:\?lang=zh-Hans)?$/, `strict puter.com URL: ${um[1]}`);
-}
+assert.ok(!fs.existsSync(path.join(rootDir, 'web', 'tools', 'everything.js')), 'everything.js third-party embed loader is removed');
 assert.ok(!/id:\s*'translator'/.test(manifestSrc), 'toolbox manifest removes translator tool');
 assert.ok(!fs.readFileSync(path.join(rootDir, 'web', 'tools', 'extra.js'), 'utf8').includes('mymemory.translated.net'), 'extra.js removes MyMemory translator endpoint');
 assert.ok(/id:\s*'android',\s*cat:\s*'sys'/.test(manifestSrc), 'toolbox manifest registers android tool under sys');
@@ -248,12 +239,13 @@ assert.ok(/^\s*ask\s+http:\/\/webide:47321\/tls-ask\s*$/m.test(caddySrc), 'Caddy
 assert.ok(/^https:\/\/\s*\{/m.test(caddySrc) && /^\s*on_demand\s*$/m.test(caddySrc), 'Caddyfile enables https:// on_demand catch-all for tool subdomains');
 
 const bridgeSrc = fs.readFileSync(path.join(rootDir, 'bridge.mjs'), 'utf8');
+assert.ok(!/puter\.com/i.test(bridgeSrc), 'bridge.mjs contains no puter.com references');
 const toolSeoStart = bridgeSrc.indexOf('const TOOL_SEO = {');
 const toolSeoEnd = bridgeSrc.indexOf('\n// Legacy/alias subdomains', toolSeoStart);
 assert.ok(toolSeoStart > -1 && toolSeoEnd > toolSeoStart, 'bridge.mjs defines TOOL_SEO');
 const toolSeoKeys = new Set([...bridgeSrc.slice(toolSeoStart, toolSeoEnd).matchAll(/^  "([a-z0-9]+)": \{/gm)].map(m => m[1]));
 const allManifestIds = [...manifestSrc.matchAll(/\{\s*id:\s*'([a-z0-9]+)',\s*cat:\s*'/g)].map(m => m[1]);
-assert.equal(allManifestIds.length, 98, '98 manifest IDs parsed for TOOL_SEO check');
+assert.equal(allManifestIds.length, 77, '77 manifest IDs parsed for TOOL_SEO check');
 const missingSeo = allManifestIds.filter(id => !toolSeoKeys.has(id));
 assert.deepEqual(missingSeo, [], `every manifest tool has a TOOL_SEO entry (missing: ${missingSeo.join(', ')})`);
 const wasmdroidFile = path.join(rootDir, 'wasmdroid.mjs');
@@ -341,7 +333,7 @@ try {
   const scriptSrc = (csp.match(/script-src[^;]*/) || [''])[0];
   assert.ok(scriptSrc.includes("'self'") && !scriptSrc.includes("'unsafe-inline'") && (scriptSrc.match(/https?:[^\s;]+/g) || []).join() === 'https://static.cloudflareinsights.com', 'CSP script-src is same-origin plus the Cloudflare analytics beacon only, no unsafe-inline, no other CDN');
   const frameSrc = (csp.match(/frame-src[^;]*/) || [''])[0];
-  assert.ok(frameSrc.includes("'self'") && frameSrc.includes('https://*.puter.com') && !frameSrc.includes('https://* '), 'CSP frame-src allows same-origin and *.puter.com only');
+  assert.equal(frameSrc.trim(), "frame-src 'self' blob: data:", 'CSP frame-src allows strictly self/blob/data (zero third-party iframes)');
   // Plain http: (e.g. an intranet GitLab without HTTPS) only for a page opened locally, never behind a proxy
   const connectSrc = hdr => (hdr.match(/connect-src[^;]*/) || [''])[0].split(/\s+/);
   if (/\/\/(127\.0\.0\.1|localhost)[:/]/.test(B)) assert.ok(connectSrc(csp).includes('http:'), 'local page CSP allows plain http: (intranet GitLab)');
@@ -438,8 +430,8 @@ try {
   assert.ok(jsonSitemap.body.includes(`<loc>http://json.localhost:${PORT}/</loc>`), 'tool subdomain sitemap lists its own root');
   const mainSitemap = await rawHttp(PORT, '/sitemap.xml', 'GET', { host: `localhost:${PORT}`, 'user-agent': BROWSER_UA });
   const mainLocs = [...mainSitemap.body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
-  assert.equal(mainLocs.length, 101, 'main sitemap lists 3 pages + 98 tools');
-  assert.equal(new Set(mainLocs).size, 101, 'main sitemap has no duplicate URLs');
+  assert.equal(mainLocs.length, 80, 'main sitemap lists 3 pages + 77 tools');
+  assert.equal(new Set(mainLocs).size, 80, 'main sitemap has no duplicate URLs');
   assert.ok(mainLocs.includes(`http://json.localhost:${PORT}/`), 'main sitemap lists tool subdomains');
   assert.ok(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/.test(mainSitemap.body), 'main sitemap includes lastmod');
   assert.ok(jsonSubRes.body.includes('class="seo-static"') && jsonSubRes.body.includes('<h1>JSON Formatter'), 'tool subdomain serves visible SEO section with H1');
@@ -452,22 +444,25 @@ try {
   const aliasRes = await rawHttp(PORT, '/?a=1', 'GET', { host: `androidtools.localhost:${PORT}`, 'user-agent': BROWSER_UA });
   assert.equal(aliasRes.status, 301, 'androidtools alias subdomain redirects');
   assert.equal(aliasRes.headers.location, `http://android.localhost:${PORT}/?a=1`, 'alias redirect targets canonical android subdomain');
-  for (const esub of ['spreadsheet', 'photostudio', 'cad', 'studio3d', 'crm', 'chess', 'apic']) {
+  for (const esub of ['spreadsheet', 'photostudio', 'cad', 'studio3d', 'accounting', 'chess', 'sudoku', 'tasks']) {
     assert.ok(mainLocs.includes(`http://${esub}.localhost:${PORT}/`), `main sitemap lists ${esub} subdomain`);
   }
   for (const [esub, expTitle, expCat] of [
-    ['spreadsheet', 'Free Online Spreadsheet', 'BusinessApplication'],
-    ['photostudio', 'Free Online Photo Editor', 'DesignApplication'],
-    ['studio3d', 'Free Online 3D Modeling', 'DesignApplication'],
-    ['chess', 'Play Chess Online Free', 'GameApplication'],
-    ['apic', 'Online API Client', 'DeveloperApplication'],
+    ['spreadsheet', 'Local Spreadsheet Editor', 'BusinessApplication'],
+    ['photostudio', 'Local Photo Studio', 'DesignApplication'],
+    ['studio3d', 'Local 3D Studio', 'DesignApplication'],
+    ['accounting', 'Local Double-Entry Accounting', 'BusinessApplication'],
+    ['chess', 'Play Chess Locally', 'GameApplication'],
+    ['sudoku', 'Play Sudoku Locally', 'GameApplication'],
+    ['cad', 'Local 2D CAD Editor', 'DesignApplication'],
+    ['tasks', 'Local To-Do List', 'UtilitiesApplication'],
   ]) {
     const er = await rawHttp(PORT, '/', 'GET', { host: `${esub}.localhost:${PORT}`, 'user-agent': BROWSER_UA });
     assert.equal(er.status, 200, `serves ${esub}.localhost subdomain`);
     assert.ok(er.body.includes(`<meta name="webide-tool" content="${esub}">`), `injects webide-tool=${esub}`);
     assert.ok(er.body.includes(`<title>${expTitle}`), `sets long-tail SEO title for ${esub}`);
     assert.ok(er.body.includes('class="seo-static"') && er.body.includes(`<h1>${expTitle}`), `${esub} serves visible SEO section with H1`);
-    assert.ok(er.body.includes('https://github.com/HeyPuter/everything'), `attributes HeyPuter/everything on ${esub}`);
+    assert.ok(!/puter\.com/i.test(er.body), `${esub} contains zero puter.com references`);
     const eld = er.body.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
     const egraph = JSON.parse(eld[1])['@graph'];
     const eapp = egraph.find(n => n['@type'] === 'WebApplication');
@@ -577,7 +572,7 @@ try {
     ['/en', `href="${B}/en"`],
     ['/zh', 'lang="zh-Hans"'],
     ['/llms.txt', `${B}/en`],
-    ['/llms-full.txt', 'Complete Developer Toolbox (98 Subdomain Tools)'],
+    ['/llms-full.txt', 'Complete Developer Toolbox (77 Subdomain Tools)'],
     ['/sitemap.xml', `<loc>${B}/zh</loc>`],
     ['/favicon.svg', '<svg'],
   ]) {
@@ -589,7 +584,7 @@ try {
   const llmsTxtBody = await (await f('/llms.txt')).text();
   assert.ok(llmsTxtBody.includes(`http://json.localhost:${PORT}/`) && llmsTxtBody.includes(`${B}/llms-full.txt`), '/llms.txt lists tool subdomains and /llms-full.txt');
   const llmsFullBody = await (await f('/llms-full.txt')).text();
-  for (const sub of ['json', 'android', 'miniprogram', 'telegram', 'douyin', 'remote', 'wordview', 'ssh', 'updater', 'spreadsheet', 'photostudio', 'cad', 'crm', 'chess']) {
+  for (const sub of ['json', 'android', 'miniprogram', 'telegram', 'douyin', 'remote', 'wordview', 'ssh', 'updater', 'spreadsheet', 'photostudio', 'cad', 'crm', 'chess', 'sudoku', 'tasks']) {
     assert.ok(llmsFullBody.includes(`http://${sub}.localhost:${PORT}/`), `/llms-full.txt lists ${sub} subdomain`);
   }
   for (const pth of ['/en', '/zh']) {
@@ -601,9 +596,9 @@ try {
     const graph = JSON.parse(ld[1])['@graph'];
     assert.ok(graph.some(n => n['@type'] === 'WebApplication'), `${pth} has valid WebApplication JSON-LD`);
     assert.ok(graph.some(n => n['@type'] === 'HowTo'), `${pth} has valid HowTo JSON-LD`);
-    assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 11), `${pth} has valid 11-question FAQPage JSON-LD`);
+    assert.ok(graph.some(n => n['@type'] === 'FAQPage' && n.mainEntity?.length === 10), `${pth} has valid 10-question FAQPage JSON-LD`);
     const itemList = graph.find(n => n['@type'] === 'ItemList');
-    assert.equal(itemList?.numberOfItems, 98, `${pth} has 98-tool ItemList JSON-LD`);
+    assert.equal(itemList?.numberOfItems, 77, `${pth} has 77-tool ItemList JSON-LD`);
   }
 
   // Search / AI answer / generative engines may read public pages (including /llms-full.txt), never session or proxy

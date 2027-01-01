@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Free Online Code Editor &amp; 98 Browser Tools – No Sign-Up | WebIDE</title>
-<meta name="description" content="WebIDE is a free, private, browser-based VS Code-style IDE with 98 built-in tools on dedicated subdomains: 41 pure browser-local dev/media/emulator tools, 48 open-source HeyPuter/everything web apps (Excel, Word, PowerPoint, Photoshop, Video Editor, CAD, 3D Studio, Whiteboard, CRM, Chess, Sudoku), and 9 local Companion SSH/system tools.">
-<meta name="keywords" content="online code editor, browser IDE, VS Code online, Monaco editor, developer toolbox, JSON formatter, JWT inspector, regex tester, online Excel, online Word, online PowerPoint, online Photoshop, video editor, CAD online, 3D Studio, whiteboard, CRM, chess, sudoku, HeyPuter Everything, web SSH, GitLab browser IDE">
+<title>Free Online Code Editor &amp; 77 Local Browser Tools – No Sign-Up | WebIDE</title>
+<meta name="description" content="WebIDE is a free, private, browser-based VS Code-style IDE with 77 native tools on dedicated subdomains: 68 pure browser-local tools (Dev, Office, Creative/CAD, Productivity, Business, Games, Media & Emulators) and 9 local Companion SSH/system tools. Zero cloud, zero third-party iframes.">
+<meta name="keywords" content="online code editor, browser IDE, VS Code online, Monaco editor, local spreadsheet, local word editor, local whiteboard, photo studio, vector studio, audio editor, music sequencer, 2D CAD DXF, circuit simulator, 3D studio, double-entry accounting, CRM, inventory, chess, sudoku, solitaire, web SSH, GitLab browser IDE">
 <link rel="canonical" href="%ORIGIN%/en">
 <link rel="alternate" hreflang="en" href="%ORIGIN%/en">
 <link rel="alternate" hreflang="zh-Hans" href="%ORIGIN%/zh">
@@ -22,8 +22,8 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:locale:alternate" content="zh_CN">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="WebIDE — Free Online Code Editor &amp; 98 Browser Tools">
-<meta name="twitter:description" content="Browser-local VS Code-style IDE + 98 tools on dedicated subdomains (41 local + 48 HeyPuter/everything web apps + 9 local Companion). Zero server storage.">
+<meta name="twitter:title" content="WebIDE — Free Online Code Editor &amp; 77 Local Browser Tools">
+<meta name="twitter:description" content="Browser-local VS Code-style IDE + 77 native tools on dedicated subdomains (68 pure local + 9 Companion). Zero cloud, zero server storage.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -33,9 +33,9 @@
       "@id": "%ORIGIN%/#app",
       "name": "WebIDE",
       "url": "%ORIGIN%/",
-      "description": "Free, private, browser-based code editor, VS Code-style IDE, and 98-tool Toolbox (41 browser-local tools, 48 open-source HeyPuter/everything web apps for Office, Creative, Engineering, Business & Games, and 9 optional local Companion SSH/system tools). All IDE files stay in the browser.",
+      "description": "Free, private, browser-based code editor, VS Code-style IDE, and 77-tool native Toolbox (68 pure browser-local tools across Dev, Productivity, Media, Emulators, Office, Creative/CAD, Business & Games + 9 optional local Companion SSH/system tools). All data stays in your browser.",
       "applicationCategory": "DeveloperApplication",
-      "applicationSubCategory": "Online code editor / Developer & Productivity Toolbox",
+      "applicationSubCategory": "Online code editor / Local Browser Toolbox",
       "operatingSystem": "Any (modern web browser)",
       "browserRequirements": "Requires JavaScript, IndexedDB. Chrome or Edge recommended for direct local folder read/write.",
       "inLanguage": ["en", "zh-Hans"],
@@ -45,12 +45,12 @@
         "Monaco Editor 0.52.2 (same core as VS Code)",
         "Open local folders via File System Access API or drag and drop",
         "Open public or private GitHub & self-hosted GitLab repositories in the browser",
-        "98 built-in tools (41 pure browser-local + 48 HeyPuter/everything open-source web apps + 9 local Companion)",
+        "77 native tools (68 pure browser-local + 9 local Companion) with zero third-party iframes",
         "Dedicated subdomain per tool (e.g. json, spreadsheet, photostudio, cad, chess, ssh)",
         "Browser-local source control, diff, local file history and ZIP export",
         "Optional local Companion (Node.js or native Go) for real shell, git and Web SSH"
       ],
-      "sameAs": ["https://github.com/joinnymike-gif/webCoder", "https://github.com/HeyPuter/everything"]
+      "sameAs": ["https://github.com/joinnymike-gif/webCoder"]
     },
     %TOOL_ITEMLIST_EN%,
     {
@@ -69,8 +69,7 @@
       "mainEntity": [
         { "@type": "Question", "name": "Is WebIDE free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. WebIDE is free and open source. There is no account, sign-up or paid tier." } },
         { "@type": "Question", "name": "Are my files uploaded to a server?", "acceptedAnswer": { "@type": "Answer", "text": "No. Local folders are read and written directly by your browser, and GitHub or GitLab clones are stored in your browser's IndexedDB and OPFS. The server only hosts static assets and proxies public, read-only downloads; it stores nothing." } },
-        { "@type": "Question", "name": "How do the 98 built-in tools and dedicated subdomains work?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE includes 98 tools across Dev, Productivity & AI, Files & Media, System & Emulators, Office & Collaboration, Creative & Engineering, Finance & Business, and Browser Games. Each tool has its own subdomain (<id>.%TOOL_BASE%), so opening a tool subdomain launches that tool directly in your browser." } },
-        { "@type": "Question", "name": "How are the 48 embedded HeyPuter/everything online apps isolated?", "acceptedAnswer": { "@type": "Answer", "text": "The 48 open-source web apps from HeyPuter/everything (*.puter.com) run inside sandboxed, credentialless cross-origin iframes with referrerpolicy=\"no-referrer\" and no allow-top-navigation. They cannot read WebIDE's local workspace, cookies, or tokens, and each provides a one-click standalone launch button." } },
+        { "@type": "Question", "name": "How do the 77 built-in local tools and dedicated subdomains work?", "acceptedAnswer": { "@type": "Answer", "text": "WebIDE includes 77 native tools across Dev, Productivity & AI, Files & Media, System & Emulators, Office, Creative & Engineering, Finance & Business, and Browser Games. 68 run 100% locally in your browser with zero uploads or third-party iframes, and 9 connect only to your own loopback Companion. Each tool opens directly at <id>.%TOOL_BASE%." } },
         { "@type": "Question", "name": "Do the Word, Excel, PowerPoint, and PDF viewers upload my documents?", "acceptedAnswer": { "@type": "Answer", "text": "No. wordview, excelview, pptview, and pdfview parse and preview .docx, .xlsx, .csv, .pptx, and .pdf files 100% locally inside your browser." } },
         { "@type": "Question", "name": "How do I open private GitHub or self-hosted GitLab repositories?", "acceptedAnswer": { "@type": "Answer", "text": "Expand Private repository access in the clone dialog and enter a read-only GitHub token or GitLab read_api token. Tokens are kept only in tab sessionStorage and sent directly from your browser to GitHub or your GitLab server, never to the WebIDE server." } },
         { "@type": "Question", "name": "How do Web SSH and System Operations work?", "acceptedAnswer": { "@type": "Answer", "text": "The 9 System & SSH tools connect directly from your browser over loopback (127.0.0.1) to an optional local Companion process you run on your own machine with --enable-ssh or --enable-sys-tools. The WebIDE server itself executes nothing." } },
@@ -122,7 +121,7 @@
   <nav aria-label="Primary">
     <a class="brand" href="/"><img src="/favicon.svg" width="28" height="28" alt="">WebIDE</a>
     <a href="#features">Features</a>
-    <a href="#tools">98 Tools</a>
+    <a href="#tools">77 Tools</a>
     <a href="#faq">FAQ</a>
     <a href="/zh" hreflang="zh-Hans" lang="zh-Hans">中文</a>
   </nav>
@@ -172,15 +171,14 @@
     </tbody>
   </table>
 
-  <h2 id="tools">98 Built-in Browser Tools (Direct Subdomains)</h2>
-  <p>Every tool opens directly at its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>): 41 run 100% locally in your browser with zero uploads, 48 embed open-source <a href="https://github.com/HeyPuter/everything" rel="noopener">HeyPuter/everything</a> web apps (<code>*.puter.com</code>) inside isolated <code>credentialless</code> iframes, and 9 System &amp; SSH tools connect locally to your own Companion process.</p>
+  <h2 id="tools">77 Native Browser-Local Tools (Direct Subdomains)</h2>
+  <p>Every tool opens directly at its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>): 68 run 100% locally in your browser with zero uploads and zero third-party iframes (storing data only in your own browser storage), and 9 System &amp; SSH tools connect locally to your own Companion process.</p>
   %TOOL_DIRECTORY_EN%
 
   <h2 id="faq">Frequently asked questions</h2>
   <details open><summary>Is WebIDE free?</summary><p>Yes. WebIDE is free and open source. There is no account, sign-up or paid tier.</p></details>
   <details><summary>Are my files uploaded to a server?</summary><p>No. Local folders are read and written directly by your browser, and GitHub or GitLab clones are stored in your browser's IndexedDB and OPFS. The server only hosts static assets and proxies public, read-only downloads; it stores nothing.</p></details>
-  <details><summary>How do the 98 built-in tools and dedicated subdomains work?</summary><p>WebIDE includes 98 tools across Dev, Productivity &amp; AI, Files &amp; Media, System &amp; Emulators, Office &amp; Collaboration, Creative &amp; Engineering, Finance &amp; Business, and Browser Games. Each tool has its own subdomain (<code>&lt;id&gt;.%TOOL_BASE%</code>), so opening a tool subdomain launches that tool directly in your browser.</p></details>
-  <details><summary>How are the 48 embedded HeyPuter/everything online apps isolated?</summary><p>The 48 open-source web apps from <a href="https://github.com/HeyPuter/everything" rel="noopener">HeyPuter/everything</a> (<code>*.puter.com</code>) run inside sandboxed, <code>credentialless</code> cross-origin iframes with <code>referrerpolicy="no-referrer"</code> and no <code>allow-top-navigation</code>. They cannot read WebIDE's local workspace, cookies, or tokens, and each provides a one-click standalone launch button.</p></details>
+  <details><summary>How do the 77 built-in local tools and dedicated subdomains work?</summary><p>WebIDE includes 77 native tools across Dev, Productivity &amp; AI, Files &amp; Media, System &amp; Emulators, Office, Creative &amp; Engineering, Finance &amp; Business, and Browser Games. 68 run 100% locally in your browser with zero uploads or third-party iframes, and 9 connect only to your own loopback Companion. Each tool opens directly at <code>&lt;id&gt;.%TOOL_BASE%</code>.</p></details>
   <details><summary>Do the Word, Excel, PowerPoint, and PDF viewers upload my documents?</summary><p>No. <code>wordview</code>, <code>excelview</code>, <code>pptview</code>, and <code>pdfview</code> parse and preview <code>.docx</code>, <code>.xlsx</code>, <code>.csv</code>, <code>.pptx</code>, and <code>.pdf</code> files 100% locally inside your browser.</p></details>
   <details><summary>How do I open private GitHub or self-hosted GitLab repositories?</summary><p>Expand <strong>Private repository access</strong> in the clone dialog and enter a read-only GitHub token or GitLab <code>read_api</code> token. Tokens are kept only in tab <code>sessionStorage</code> and sent directly from your browser to GitHub or your GitLab server, never to the WebIDE server.</p></details>
   <details><summary>How do Web SSH and System Operations work?</summary><p>The 9 System &amp; SSH tools connect directly from your browser over loopback (<code>127.0.0.1</code>) to an optional local Companion process you run on your own machine with <code>--enable-ssh</code> or <code>--enable-sys-tools</code>. The WebIDE server itself executes nothing.</p></details>

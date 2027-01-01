@@ -14,10 +14,10 @@
     extra: '/tools/extra.js',
     media: '/tools/media.js',
     sys: '/tools/sys.js',
-    office: '/tools/everything.js',
-    creative: '/tools/everything.js',
-    business: '/tools/everything.js',
-    games: '/tools/everything.js',
+    office: '/tools/office.js',
+    creative: '/tools/creative.js',
+    business: '/tools/business.js',
+    games: '/tools/games.js',
   };
   const TOOL_MODULE_PATHS = {
     android: '/tools/android.js',
@@ -30,9 +30,19 @@
     excelview: '/tools/docs.js',
     pptview: '/tools/docs.js',
     pdfview: '/tools/docs.js',
+    tasks: '/tools/productivity.js',
+    projects: '/tools/productivity.js',
+    wiki: '/tools/productivity.js',
+    timetracking: '/tools/productivity.js',
   };
-  const FULL_HEIGHT_TOOLS = new Set(['android', 'miniprogram', 'telegram', 'douyin', 'remote', 'ssh', 'wordview', 'excelview', 'pptview', 'pdfview']);
-  const isFullHeight = (tool) => FULL_HEIGHT_TOOLS.has(tool.id) || tool.tier === 'E';
+  const FULL_HEIGHT_TOOLS = new Set([
+    'android', 'miniprogram', 'telegram', 'douyin', 'remote', 'ssh',
+    'wordview', 'excelview', 'pptview', 'pdfview',
+    'spreadsheet', 'documents', 'presentation', 'whiteboard', 'records',
+    'photostudio', 'vectorstudio', 'audiostudio', 'musicstudio', 'cad', 'circuits', 'studio3d',
+    'projects', 'wiki',
+  ]);
+  const isFullHeight = (tool) => FULL_HEIGHT_TOOLS.has(tool.id);
   const DEVICE_CATALOG_TOOLS = new Set(['douyin', 'miniprogram', 'telegram', 'android']);
 
   function isZh() {
@@ -280,8 +290,7 @@
 
   async function loadCategoryModule(cat, toolId) {
     window.WebIDEToolModules = window.WebIDEToolModules || {};
-    const toolMeta = TB.TOOL_MAP.get(toolId);
-    const baseSrc = TOOL_MODULE_PATHS[toolId] || (toolMeta?.tier === 'E' ? '/tools/everything.js' : MODULE_PATHS[cat]);
+    const baseSrc = TOOL_MODULE_PATHS[toolId] || MODULE_PATHS[cat];
     if (!baseSrc) return Promise.reject(new Error('Unknown tool module: ' + cat));
     const tv = document.querySelector('meta[name="webide-tools-v"]')?.content || '';
     const loadOne = (url) => {
@@ -333,7 +342,6 @@
     b.append(el('span', 'tb-nav-ic', t.icon), el('span', 'tb-nav-lbl', zh ? t.zh : t.en));
     if (openSet.has(t.id)) b.append(el('span', 'tb-nav-dot'));
     if (t.tier === 'B') b.append(el('span', 'tb-nav-tag', zh ? '本机' : 'Sys'));
-    else if (t.tier === 'E') b.append(el('span', 'tb-nav-tag web', zh ? '在线' : 'Web'));
     b.addEventListener('click', () => open(t.id));
     return b;
   }
@@ -553,7 +561,7 @@
     host?.refreshTabs?.();
     for (const state of paneStates.values()) {
       renderPaneHeader(state);
-      if (state.tool.id !== 'ssh' && state.tool.tier !== 'E') mountToolInPane(state);
+      if (state.tool.id !== 'ssh') mountToolInPane(state);
     }
   });
 
