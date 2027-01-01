@@ -12,9 +12,9 @@
 
 ## 中文文档
 
-一个轻量的隐私优先本地浏览器 IDE 与 50 款开发者小工具合集：**所有用户数据、工作区文件、目录句柄与 Git 快照均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`（以及 Cloudflare 无 Cookie 页面统计脚本），不再放行任何其他 CDN 域或 `'unsafe-inline'`。
+一个轻量的隐私优先本地浏览器 IDE 与 98 款浏览器工具合集：**所有用户数据、工作区文件、目录句柄与 Git 快照均仅存储在当前浏览器本地（IndexedDB + File System Access API）**，绝不上传至服务端或在不同 Web 客户端之间共享。服务端（[bridge.mjs](bridge.mjs)）仅作为无状态静态页面托管与公共只读 CORS 转发代理，前端单页应用（[web/index.html](web/index.html) 薄壳 + [web/app.js](web/app.js) / [web/app.css](web/app.css)，第三方依赖全部自托管于 [web/vendor/](web/vendor/)、版本锁定）基于 Monaco Editor 与 xterm.js 构建，应用 CSP 的 `script-src` 仅允许同源与 `blob:`（以及 Cloudflare 无 Cookie 页面统计脚本），`frame-src` 额外仅放行 `https://*.puter.com` 用于隔离嵌入 HeyPuter/everything 开源在线应用，不再放行任何其他 CDN 域或 `'unsafe-inline'`。
 
-> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 50 款支持独立二级子域名直达的开发者小工具（41 款纯前端本地运行 + 9 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；VS Code 插件功能与翻译小工具已暂时下线以收紧隐私边界；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
+> **核心特性一览**：免费开源、零注册、服务端零存储；支持本地目录直连（Chrome/Edge）、公开/私有 GitHub 与自建 GitLab；内置 98 款支持独立二级子域名直达的工具（41 款纯前端本地运行 + 48 款 [HeyPuter/everything](https://github.com/HeyPuter/everything) 开源在线应用 + 9 款可选本机 Companion 驱动的 Web SSH 与系统运维工具）；VS Code 插件功能与翻译小工具已暂时下线以收紧隐私边界；支持 `npx webcoder` 一键启动与 Docker + Caddy 自动 HTTPS。
 
 ### 目录结构
 
@@ -24,7 +24,7 @@
 | [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | WebIDE 前端单页应用（已从单文件拆分：HTML 只作薄壳，逻辑与样式为独立文件，由 bridge 以 ETag/静态缓存方式托管），内置 IndexedDB 虚拟文件系统（`webide-browser-v1`）、File System Access API 本地目录接入、纯前端 ZIP 解包/导出、极简首页、资源管理器、全文搜索、浏览器侧 Source Control、多工程任务栏、Monaco 编辑器、Diff 视图与浏览器沙箱终端（VS Code 插件市场 UI 已暂时隐藏禁用） |
 | [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | 原 VS Code 插件沙盒宿主（**当前已暂时下线**，服务端返回 `404`，客户端不再加载或执行任何第三方扩展代码） |
 | [web/vendor/](web/vendor/) | 自托管的第三方依赖（Monaco 0.52.2、xterm 5.5.0、markdown-it 14.1.0、Prettier 3.3.3，版本见 `vendor/VERSIONS.txt`），bridge 以一年不可变缓存托管，IDE 可完全离线加载，不再运行时请求 cdnjs/jsDelivr |
-| [web/tools/](web/tools/) | 内置开发者工具箱（50 款小工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`） |
+| [web/tools/](web/tools/) | 内置开发者工具箱（98 款工具）：工具清单与首页常用 Top 5 入口（`manifest.js`）、多标签面板与侧栏壳层（`shell.js` / `tools.css`）及按需懒加载的功能模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`、`everything.js`） |
 | [site/launch.html](site/launch.html) | 独立入口页，点击 **Open WebIDE** 直接跳转到本地 IDE 服务地址 `http://127.0.0.1:47321/` |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | 容器化单机部署配置（Node 22 Alpine + Caddy 自动 HTTPS 反向代理，内存限制 512MB） |
 | [.env.example](.env.example) | 公网部署与反爬虫/IP 限流环境变量模板 |
@@ -69,7 +69,7 @@ docker compose up -d --build
 ```
 
 内置零鉴权防护（无需密码即可直接打开，同时防止代理带宽被刷）：
-- **SEO / AEO / GEO 与反爬虫**：公开页面 `/`、`/en`、`/zh`（中英文落地页，含 `WebApplication`、`ItemList`（全部 50 款工具）、`HowTo` 与 10 问 `FAQPage` 结构化数据）、`/llms.txt`、`/llms-full.txt` 与 `/sitemap.xml` 允许主流搜索引擎与 AI 答案/生成式检索爬虫（Googlebot、Google-Extended、Bingbot、Baiduspider、Sogou、GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、DeepSeekBot、Applebot-Extended 等）抓取，并可读取渲染页面所需的静态脚本与样式；每个工具子域名（`<id>.mywebide.com`）自动注入独立的标题、关键词、`WebApplication + BreadcrumbList + FAQPage` JSON-LD、语义化 `<noscript>` 摘要与专属 `/sitemap.xml`；主站 `/sitemap.xml` 同时列出全部工具子域名；`www.<域名>` 的公开页面在裸域名也受服务时 301 跳转到裸域名；`/robots.txt` 屏蔽 `/proxy/`、`/session` 与 `/tls-ask`，canonical / hreflang 按请求域名自动生成绝对地址。其他爬虫/脚本 UA（`Scrapy`、`python-requests`、`curl`、SEO 抓取器等）及所有爬虫访问 `/session`、`/proxy/*` 时一律拦截；`/session` Token 绑定客户端 IP 与 UA 哈希（2 小时滑动失效）。预发布/私有部署可设 `WEBIDE_NOINDEX=1` 恢复全站 `Disallow: /` + `noindex`。
+- **SEO / AEO / GEO 与反爬虫**：公开页面 `/`、`/en`、`/zh`（中英文落地页，含 `WebApplication`、`ItemList`（全部 98 款工具，按类别映射 `DeveloperApplication` / `BusinessApplication` / `DesignApplication` / `UtilitiesApplication` / `GameApplication`）、`HowTo` 与 11 问 `FAQPage` 结构化数据）、`/llms.txt`、`/llms-full.txt` 与 `/sitemap.xml` 允许主流搜索引擎与 AI 答案/生成式检索爬虫（Googlebot、Google-Extended、Bingbot、Baiduspider、Sogou、GPTBot、OAI-SearchBot、ClaudeBot、PerplexityBot、DeepSeekBot、Applebot-Extended 等）抓取，并可读取渲染页面所需的静态脚本与样式；每个工具子域名（`<id>.mywebide.com`）自动注入独立的标题、关键词、`WebApplication + BreadcrumbList + FAQPage` JSON-LD、语义化 `<noscript>` 摘要与专属 `/sitemap.xml`；主站 `/sitemap.xml` 同时列出全部 98 个工具子域名；`www.<域名>` 的公开页面在裸域名也受服务时 301 跳转到裸域名；`/robots.txt` 屏蔽 `/proxy/`、`/session` 与 `/tls-ask`，canonical / hreflang 按请求域名自动生成绝对地址。其他爬虫/脚本 UA（`Scrapy`、`python-requests`、`curl`、SEO 抓取器等）及所有爬虫访问 `/session`、`/proxy/*` 时一律拦截；`/session` Token 绑定客户端 IP 与 UA 哈希（2 小时滑动失效）。预发布/私有部署可设 `WEBIDE_NOINDEX=1` 恢复全站 `Disallow: /` + `noindex`。
 - **单 IP 频率与流量限制**：触发上限返回 `429` 与 `Retry-After`（页面 `WEBIDE_RL_PAGE=120`/分钟、会话 `WEBIDE_RL_SESSION=20`/分钟、搜索/元信息 `WEBIDE_RL_PROXY=60`/分钟、ZIP/VSIX 下载 `WEBIDE_RL_DL=15`/分钟且单 IP 每 10 分钟下载总量上限 `WEBIDE_RL_DL_MB=500` MB）。
 
 #### 环境变量与浏览器存储分布
@@ -134,14 +134,16 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 - **页面接入**：命令面板 `Companion: Connect…` 输入地址与令牌完成配对；`Terminal: New Companion Terminal` 打开真实 Shell 终端（装有可选依赖 `node-pty` 时为真 PTY，否则管道模式）；另有 `/exec`、`/git`、`/fs/*` HTTP 接口供页面调用真实命令与文件操作。启动时附加 `--enable-ssh` 可启用内置 **Web SSH 终端**，附加 `--enable-sys-tools` 可同时启用 SSH 与全部 8 款本机系统运维工具；`companion/native/` 下的独立 Go 原生二进制同样完整支持 `--enable-sys-tools`，无 Node.js 环境下可通过 `/companion/install-sys.sh`（或 `.ps1` / `/companion/install-sys/<toolId>.sh`）自动检测并免 Node 一键启动或手动下载对应平台二进制。
 - **自检覆盖**：`test/test.mjs` 会真实启动 companion 并验证令牌鉴权、根目录 confinement、exec/git 与 WebSocket 终端回显。
 
-### 内置开发者工具箱（50 款小工具）
+### 内置开发者工具箱（98 款工具）
 
-- **快捷入口**：首页底部 **《开发者工具箱》** 默认展示最常使用的 Top 5 工具（初始为 `json`、`encoder`、`regex`、`timestamp`、`jwt`，按本地使用频次自动排序，点击 **全部** 可展开搜索与分类筛选）；也可通过左侧活动栏工具图标或命令面板 `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` 打开。
-- **独立二级子域名直达**：全部 50 款小工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应小工具；自托管时只需配置泛域名 DNS（`*.example.com`），[Caddyfile](Caddyfile) 已默认启用 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）为全部子域名提供 HTTPS。
-- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`）；支持编辑器双向读写的 15 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
-- **隐私分层**：包含 **41 款纯前端本地工具**（含浏览器原生 P2P WebRTC 远程桌面控制，所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）与 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具与远程桌面可选键鼠注入需 `--enable-sys-tools`）。
+- **快捷入口**：首页底部 **《开发者工具箱》** 默认展示最常使用的 Top 5 工具（初始为 `json`、`encoder`、`regex`、`timestamp`、`jwt`，按本地使用频次自动排序，点击 **全部** 可展开搜索与 8 大分类筛选）；也可通过左侧活动栏工具图标或命令面板 `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` 打开。
+- **独立二级子域名直达**：全部 98 款工具均分配了独立的二级子域名（线上 `https://<id>.mywebide.com/`，本机 `http://<id>.localhost:47321/` 零配置即开即用）。点击下表任意子域名链接、首页工具卡片底部链接或工具标签页顶部链接即可直达对应工具；自托管时只需配置泛域名 DNS（`*.example.com`），[Caddyfile](Caddyfile) 已默认启用 `on_demand_tls`（通过 `/tls-ask` 自动鉴权放行已知工具子域名、拒绝未知子域名）为全部子域名提供 HTTPS。
+- **架构与编辑器联动**：每个工具都在编辑器区以独立标签页打开，按分类懒加载脚本模块（`dev.js`、`extra.js`、`media.js`、`docs.js`、`android.js`、`miniprogram.js`、`telegram.js`、`douyin.js`、`remote.js`、`ssh.js`、`sys.js`、`everything.js`）；支持编辑器双向读写的 15 款文本工具顶部均提供 **`↙ 从编辑器读取`** 与 **`↗ 写入编辑器`** 一键互通按钮。
+- **隐私分层**：包含 **41 款纯前端本地工具**（含浏览器原生 P2P WebRTC 远程桌面控制，所有编解码、文档/PDF/图片/录屏截图/APK 架构检查等处理均完全在浏览器本地完成，不上传任何数据）、**48 款 [HeyPuter/everything](https://github.com/HeyPuter/everything) 开源在线应用**（`*.puter.com`，通过开启 `credentialless`、`referrerpolicy="no-referrer"` 且禁止 `allow-top-navigation` 的独立跨源 iframe 沙箱嵌入，无法读取 WebIDE 本地工作区、Cookie 或令牌，并支持一键独立窗口打开）以及 **9 款本机 Companion 驱动工具**（WebIDE 服务端自身仍零执行；其中 SSH 终端需 `--enable-ssh` 或 `--enable-sys-tools`，其余 8 款系统运维工具与远程桌面可选键鼠注入需 `--enable-sys-tools`）。
 
-#### 开发工具（20 款 · 纯前端本地运行）
+> 注：上游 [HeyPuter/everything](https://github.com/HeyPuter/everything) 列出的 `Expenses`、`Assets`、`Field Service` 与 `Property Management` 4 个应用当前尚未提供可用在线地址（返回 `404`），待上游上线后再按需接入。
+
+#### 开发工具（21 款 · 20 款纯前端本地 + 1 款 HeyPuter 在线应用）
 
 | 名称 | ID | 二级子域名（点击直达） | 说明 | 编辑器互通 |
 | --- | --- | --- | --- | --- |
@@ -165,8 +167,9 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 测试假数据生成 | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | 姓名/邮箱/手机号/合规身份证与 Luhn 卡号（JSON/CSV） | — |
 | JSONPath 查询 | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | 交互式 `$.store..price` 路径提取与过滤 | 双向读写 |
 | SSL / PEM 证书解析 | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | 本地解析 PEM 公钥、SAN 域名、有效期与 SHA-256 指纹 | 双向读写 |
+| 在线 API 客户端 | `apic` | [apic.mywebide.com](https://apic.mywebide.com/) | HeyPuter/everything 开源 API 客户端（`apic.puter.com`，替代 Postman / Insomnia / Hoppscotch） | 隔离在线 |
 
-#### 效率与 AI（6 款 · 纯前端本地运行）
+#### 效率与 AI（11 款 · 6 款纯前端本地 + 5 款 HeyPuter 在线应用）
 
 | 名称 | ID | 二级子域名（点击直达） | 说明 | 编辑器互通 |
 | --- | --- | --- | --- | --- |
@@ -176,6 +179,11 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | 极简农历日历 | `calendar` | [calendar.mywebide.com](https://calendar.mywebide.com/) | 6×7 周数月历、农历节日与本地日程会议直连 | — |
 | AI 智能助手 | `ai` | [ai.mywebide.com](https://ai.mywebide.com/) | 本机 Ollama / LM Studio 或 BYOK SSE 流式对话 | 双向读写 |
 | 防休眠开关 | `keepawake` | [keepawake.mywebide.com](https://keepawake.mywebide.com/) | 基于 Screen Wake Lock 防止当前屏幕休眠（支持倒计时） | — |
+| 待办任务清单 | `tasks` | [tasks.mywebide.com](https://tasks.mywebide.com/) | HeyPuter 开源待办清单（`tasks.puter.com`，替代 Todoist / Microsoft To Do / TickTick） | 隔离在线 |
+| 项目管理看板 | `projects` | [projects.mywebide.com](https://projects.mywebide.com/) | HeyPuter 开源看板协作（`projects.puter.com`，替代 Trello / Asana / monday.com） | 隔离在线 |
+| 团队知识库 Wiki | `wiki` | [wiki.mywebide.com](https://wiki.mywebide.com/) | HeyPuter 开源文档与知识库（`wiki.puter.com`，替代 Notion / Confluence / Coda） | 隔离在线 |
+| 工时追踪 | `timetracking` | [timetracking.mywebide.com](https://timetracking.mywebide.com/) | HeyPuter 开源工时记录（`tt.puter.com`，替代 Toggl Track / Harvest / Clockify） | 隔离在线 |
+| 在线问卷调查 | `surveys` | [surveys.mywebide.com](https://surveys.mywebide.com/) | HeyPuter 开源表单与问卷（`survey.puter.com`，替代 SurveyMonkey / Google Forms / Typeform） | 隔离在线 |
 
 #### 文件与媒体（10 款 · 纯前端本地运行）
 
@@ -211,6 +219,68 @@ node companion/companion.mjs --root ~/my-project   # 可选 --port 47399 / --age
 | Hosts 分组切换 | `hosts` | [hosts.mywebide.com](https://hosts.mywebide.com/) | 读取系统 `/etc/hosts`、本地环境分组管理与合成应用 | `--enable-sys-tools` |
 | Brew / npm 更新检查 | `updater` | [updater.mywebide.com](https://updater.mywebide.com/) | 扫描 Homebrew 与全局 npm 过时包并一键升级 | `--enable-sys-tools` |
 
+#### 在线办公与协作（14 款 · HeyPuter/everything 开源在线应用）
+
+| 名称 | ID | 二级子域名（点击直达） | 上游应用 | 替代产品 |
+| --- | --- | --- | --- | --- |
+| 在线电子表格 | `spreadsheet` | [spreadsheet.mywebide.com](https://spreadsheet.mywebide.com/) | [spreadsheet.puter.com](https://spreadsheet.puter.com/?lang=zh-Hans) | Microsoft Excel, Google Sheets, Apple Numbers |
+| 在线文档编辑 | `documents` | [documents.mywebide.com](https://documents.mywebide.com/) | [documents.puter.com](https://documents.puter.com/) | Microsoft Word, Google Docs, Apple Pages |
+| 在线幻灯片 PPT | `presentation` | [presentation.mywebide.com](https://presentation.mywebide.com/) | [presentation.puter.com](https://presentation.puter.com/) | Microsoft PowerPoint, Google Slides, Apple Keynote |
+| 在线协作白板 | `whiteboard` | [whiteboard.mywebide.com](https://whiteboard.mywebide.com/) | [whiteboard.puter.com](https://whiteboard.puter.com/) | Miro, Microsoft Whiteboard, FigJam |
+| 在线 PDF 编辑器 | `pdfeditor` | [pdfeditor.mywebide.com](https://pdfeditor.mywebide.com/) | [pdf.puter.com](https://pdf.puter.com/) | Adobe Acrobat, PDF Expert |
+| 在线笔记本 | `notes` | [notes.mywebide.com](https://notes.mywebide.com/) | [notes.puter.com](https://notes.puter.com/) | Microsoft OneNote, Evernote, Apple Notes |
+| 多维数据表 Records | `records` | [records.mywebide.com](https://records.mywebide.com/) | [records.puter.com](https://records.puter.com/) | Airtable, Microsoft Access, Baserow |
+| AI 建站生成器 | `sitebuilder` | [sitebuilder.mywebide.com](https://sitebuilder.mywebide.com/) | [builder.puter.com](https://builder.puter.com/) | Lovable, Replit, v0 |
+| 在线视频会议 | `meetings` | [meetings.mywebide.com](https://meetings.mywebide.com/) | [meetings.puter.com](https://meetings.puter.com/) | Zoom, Google Meet, Microsoft Teams |
+| 团队即时聊天 | `teamchat` | [teamchat.mywebide.com](https://teamchat.mywebide.com/) | [teamchat.puter.com](https://teamchat.puter.com/) | Slack, Microsoft Teams, Google Chat |
+| 在线邮箱 | `email` | [email.mywebide.com](https://email.mywebide.com/) | [email.puter.com](https://email.puter.com/) | Gmail, Microsoft Outlook, Apple Mail |
+| 云端通讯录 | `contacts` | [contacts.mywebide.com](https://contacts.mywebide.com/) | [contacts.puter.com](https://contacts.puter.com/) | Google Contacts, Apple Contacts |
+| 在线云日历 | `webcal` | [webcal.mywebide.com](https://webcal.mywebide.com/) | [calendar.puter.com](https://calendar.puter.com/) | Google Calendar, Apple Calendar, Outlook Calendar |
+| 电子签名 | `signatures` | [signatures.mywebide.com](https://signatures.mywebide.com/) | [sign.puter.com](https://sign.puter.com/) | DocuSign, Adobe Acrobat Sign, Dropbox Sign |
+
+#### 创意设计与工程（10 款 · HeyPuter/everything 开源在线应用）
+
+| 名称 | ID | 二级子域名（点击直达） | 上游应用 | 替代产品 |
+| --- | --- | --- | --- | --- |
+| Photo Studio 修图 | `photostudio` | [photostudio.mywebide.com](https://photostudio.mywebide.com/) | [ps.puter.com](https://ps.puter.com/) | Adobe Photoshop, Pixelmator |
+| Video Studio 视频剪辑 | `videostudio` | [videostudio.mywebide.com](https://videostudio.mywebide.com/) | [vs.puter.com](https://vs.puter.com/) | CapCut, Adobe Premiere Pro, Final Cut Pro, DaVinci Resolve |
+| Vector Studio 矢量设计 | `vectorstudio` | [vectorstudio.mywebide.com](https://vectorstudio.mywebide.com/) | [ves.puter.com](https://ves.puter.com/) | Adobe Illustrator, CorelDRAW, Affinity Designer |
+| Audio Studio 音频编辑 | `audiostudio` | [audiostudio.mywebide.com](https://audiostudio.mywebide.com/) | [as.puter.com](https://as.puter.com/) | Adobe Audition, Sound Forge |
+| Music Studio 音乐制作 | `musicstudio` | [musicstudio.mywebide.com](https://musicstudio.mywebide.com/) | [ms.puter.com](https://ms.puter.com/) | FL Studio, Ableton Live, Logic Pro |
+| 3D Studio 三维建模 | `studio3d` | [studio3d.mywebide.com](https://studio3d.mywebide.com/) | [3d.puter.com](https://3d.puter.com/) | Autodesk Maya, SketchUp |
+| CAD 二维制图 | `cad` | [cad.mywebide.com](https://cad.mywebide.com/) | [cad.puter.com](https://cad.puter.com/) | AutoCAD, DraftSight, BricsCAD |
+| Parametric 参数化 3D | `parametric` | [parametric.mywebide.com](https://parametric.mywebide.com/) | [parametric.puter.com](https://parametric.puter.com/) | SolidWorks, Autodesk Fusion, Autodesk Inventor |
+| Circuits 电路设计 | `circuits` | [circuits.mywebide.com](https://circuits.mywebide.com/) | [circuits.puter.com](https://circuits.puter.com/) | Altium Designer, Autodesk Eagle, OrCAD |
+| Building Design 建筑 | `buildingdesign` | [buildingdesign.mywebide.com](https://buildingdesign.mywebide.com/) | [bd.puter.com](https://bd.puter.com/) | Autodesk Revit, ArchiCAD, Vectorworks |
+
+#### 财务与商业（13 款 · HeyPuter/everything 开源在线应用）
+
+| 名称 | ID | 二级子域名（点击直达） | 上游应用 | 替代产品 |
+| --- | --- | --- | --- | --- |
+| 在线财务记账 | `accounting` | [accounting.mywebide.com](https://accounting.mywebide.com/) | [accounting.puter.com](https://accounting.puter.com/) | QuickBooks Online, Xero, Wave Accounting |
+| 发票与报价单 | `invoicing` | [invoicing.mywebide.com](https://invoicing.mywebide.com/) | [invoicing.puter.com](https://invoicing.puter.com/) | FreshBooks, Zoho Invoice, Wave Invoicing |
+| 股权表 Cap Table | `captable` | [captable.mywebide.com](https://captable.mywebide.com/) | [captable.puter.com](https://captable.puter.com/) | Carta, Pulley |
+| 销售 CRM | `crm` | [crm.mywebide.com](https://crm.mywebide.com/) | [crm.puter.com](https://crm.puter.com/) | Salesforce, HubSpot CRM, Pipedrive |
+| 客服工单 Help Desk | `helpdesk` | [helpdesk.mywebide.com](https://helpdesk.mywebide.com/) | [help.puter.com](https://help.puter.com/) | Zendesk, Freshdesk, Intercom, Help Scout |
+| 合同管理 | `contracts` | [contracts.mywebide.com](https://contracts.mywebide.com/) | [contracts.puter.com](https://contracts.puter.com/) | ContractSafe, Juro |
+| 门店收银 POS | `pos` | [pos.mywebide.com](https://pos.mywebide.com/) | [pos.puter.com](https://pos.puter.com/) | Square POS, Shopify POS, Lightspeed |
+| 库存管理 | `inventory` | [inventory.mywebide.com](https://inventory.mywebide.com/) | [inventory.puter.com](https://inventory.puter.com/) | Zoho Inventory, Sortly, inFlow Inventory |
+| 招聘管理 ATS | `hiring` | [hiring.mywebide.com](https://hiring.mywebide.com/) | [hiring.puter.com](https://hiring.puter.com/) | Greenhouse, Lever, Workable |
+| 排班管理 | `shifts` | [shifts.mywebide.com](https://shifts.mywebide.com/) | [shifts.puter.com](https://shifts.puter.com/) | Deputy, When I Work, Homebase |
+| 托育园务管理 | `childcare` | [childcare.mywebide.com](https://childcare.mywebide.com/) | [childcare.puter.com](https://childcare.puter.com/) | brightwheel, Procare, HiMama |
+| 律所案件管理 | `legal` | [legal.mywebide.com](https://legal.mywebide.com/) | [legal.puter.com](https://legal.puter.com/) | Clio, MyCase, PracticePanther |
+| 车队维保管理 | `fleet` | [fleet.mywebide.com](https://fleet.mywebide.com/) | [fleet.puter.com](https://fleet.puter.com/) | Fleetio, Samsara Fleet Maintenance, Whip Around |
+
+#### 在线游戏（5 款 · HeyPuter/everything 开源在线应用）
+
+| 名称 | ID | 二级子域名（点击直达） | 上游应用 | 说明 |
+| --- | --- | --- | --- | --- |
+| 国际象棋 | `chess` | [chess.mywebide.com](https://chess.mywebide.com/) | [chess.puter.com](https://chess.puter.com/) | 与电脑或好友对弈，支持棋钟和在线对战 |
+| 西洋双陆棋 | `backgammon` | [backgammon.mywebide.com](https://backgammon.mywebide.com/) | [backgammon.puter.com](https://backgammon.puter.com/) | 与电脑或好友对战，支持本地和在线游戏 |
+| 美式跳棋 | `checkers` | [checkers.mywebide.com](https://checkers.mywebide.com/) | [checkers.puter.com](https://checkers.puter.com/) | 美式西洋跳棋，可与电脑或好友对战 |
+| 纸牌接龙 | `solitaire` | [solitaire.mywebide.com](https://solitaire.mywebide.com/) | [solitaire.puter.com](https://solitaire.puter.com/) | Klondike 与蜘蛛纸牌，支持撤销与可选云存档 |
+| 在线数独 | `sudoku` | [sudoku.mywebide.com](https://sudoku.mywebide.com/) | [sudoku.puter.com](https://sudoku.puter.com/) | 四种难度、每日谜题与解题思路提示 |
+
 ### 常用快捷键
 
 | 功能 | macOS | Windows / Linux |
@@ -240,9 +310,9 @@ node test/test.mjs
 
 ## English Documentation
 
-A lightweight, privacy-first browser IDE and 50-tool Developer Toolbox where **all user data—workspaces, local directory handles, cloned repositories, and snapshot history—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` (and Cloudflare's cookieless analytics beacon) — no other CDN hosts, no `'unsafe-inline'`.
+A lightweight, privacy-first browser IDE and 98-tool Toolbox where **all IDE user data—workspaces, local directory handles, cloned repositories, and snapshot history—stays strictly in local browser storage (`IndexedDB` + `File System Access API`) and is never uploaded to or stored on the server**. The backend ([bridge.mjs](bridge.mjs)) serves purely as a stateless static host and allowlisted public read-only CORS pass-through proxy, while the frontend ([web/index.html](web/index.html) shell + [web/app.js](web/app.js) / [web/app.css](web/app.css), with all third-party dependencies self-hosted and pinned under [web/vendor/](web/vendor/)) builds on Monaco Editor and xterm.js. The app CSP allows scripts only from the same origin plus `blob:` (and Cloudflare's cookieless analytics beacon), and extends `frame-src` solely with `https://*.puter.com` for isolated HeyPuter/everything web apps — no other CDN hosts, no `'unsafe-inline'`.
 
-> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 50 built-in mini-tools on dedicated subdomains (41 pure browser-local + 9 optional local Companion tools for Web SSH and system ops); VS Code extensions and the translator tool are temporarily disabled for privacy hardening; one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
+> **Key Facts**: Free & open source, zero sign-up, zero server storage; supports local folders (Chrome/Edge), public & private GitHub, and self-hosted GitLab; includes 98 built-in tools on dedicated subdomains (41 pure browser-local + 48 open-source [HeyPuter/everything](https://github.com/HeyPuter/everything) web apps + 9 optional local Companion tools for Web SSH and system ops); VS Code extensions and the translator tool are temporarily disabled for privacy hardening; one-command `npx webcoder` launch and Docker + Caddy automatic HTTPS. Live at **[https://mywebide.com](https://mywebide.com/)** ([EN](https://mywebide.com/en) · [ZH](https://mywebide.com/zh) · [`llms.txt`](https://mywebide.com/llms.txt) · [`llms-full.txt`](https://mywebide.com/llms-full.txt)).
 
 ### Repository Layout
 
@@ -252,7 +322,7 @@ A lightweight, privacy-first browser IDE and 50-tool Developer Toolbox where **a
 | [web/index.html](web/index.html) + [web/app.js](web/app.js) / [web/app.css](web/app.css) | Single-page WebIDE (split from the former single file: the HTML is a thin shell, logic and styles ship as separate assets served with ETag/static caching) featuring IndexedDB persistence (`webide-browser-v1`), File System Access API integration, pure-JS ZIP unpack/export, minimalist home screen, Explorer, Search, browser-local Source Control, multi-project taskbar, Monaco Editor & Diff view, and an isolated browser shell (VS Code Extensions UI is temporarily hidden/disabled) |
 | [web/ext-host.html](web/ext-host.html) / [web/ext-host.js](web/ext-host.js) | Former sandboxed host for VS Code extension code (**temporarily disabled**: returns `404` on the server and is never loaded by the client) |
 | [web/vendor/](web/vendor/) | Self-hosted third-party dependencies (Monaco 0.52.2, xterm 5.5.0, markdown-it 14.1.0, Prettier 3.3.3; see `vendor/VERSIONS.txt`), served with one-year immutable caching — the IDE loads fully offline and no longer fetches cdnjs/jsDelivr at runtime |
-| [web/tools/](web/tools/) | Built-in Developer Toolbox (50 mini-tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`) |
+| [web/tools/](web/tools/) | Built-in Developer Toolbox (98 tools): tool manifest and Home Top-5 launcher (`manifest.js`), multi-tab pane & sidebar shell (`shell.js` / `tools.css`), and lazy-loaded modules (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`, `everything.js`) |
 | [site/launch.html](site/launch.html) | Standalone launch landing page that opens `http://127.0.0.1:47321/` via **Open WebIDE** |
 | [Dockerfile](Dockerfile) / [docker-compose.yml](docker-compose.yml) / [Caddyfile](Caddyfile) | Single-host container deployment stack (Node 22 Alpine + Caddy automatic HTTPS reverse proxy, 512MB limit) |
 | [.env.example](.env.example) | Environment variable template for public domains and anti-crawler / rate-limit tuning |
@@ -297,7 +367,7 @@ docker compose up -d --build
 ```
 
 Built-in zero-password abuse protection:
-- **SEO / AEO / GEO & Anti-Crawler**: Public pages `/`, `/en`, `/zh` (bilingual landing pages with `WebApplication`, 50-tool `ItemList`, `HowTo`, and 10-question `FAQPage` JSON-LD), `/llms.txt`, `/llms-full.txt`, and `/sitemap.xml` are open to search, answer, and generative AI engines (Googlebot, Google-Extended, Bingbot, Baiduspider, Sogou, GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, DeepSeekBot, Applebot-Extended, …), which may also fetch the static scripts and styles needed to render them; each tool subdomain (`<id>.mywebide.com`) serves tailored `<title>`, keywords, `WebApplication + BreadcrumbList + FAQPage` JSON-LD, rich `<noscript>` content, and its own `/sitemap.xml`; the main `/sitemap.xml` also lists every tool subdomain; public pages on `www.<host>` 301-redirect to the bare host when it is served too; `/robots.txt` disallows `/proxy/`, `/session`, and `/tls-ask`, and canonical / hreflang URLs are built from the request host. Other scraper UAs (`Scrapy`, `python-requests`, `curl`, SEO crawlers, …) and every crawler on `/session` / `/proxy/*` are blocked; `/session` tokens are bound to client IP + UA hash (2h sliding TTL). Set `WEBIDE_NOINDEX=1` on staging/private deployments to restore site-wide `Disallow: /` + `noindex`.
+- **SEO / AEO / GEO & Anti-Crawler**: Public pages `/`, `/en`, `/zh` (bilingual landing pages with `WebApplication`, 98-tool `ItemList` mapped to `DeveloperApplication` / `BusinessApplication` / `DesignApplication` / `UtilitiesApplication` / `GameApplication`, `HowTo`, and 11-question `FAQPage` JSON-LD), `/llms.txt`, `/llms-full.txt`, and `/sitemap.xml` are open to search, answer, and generative AI engines (Googlebot, Google-Extended, Bingbot, Baiduspider, Sogou, GPTBot, OAI-SearchBot, ClaudeBot, PerplexityBot, DeepSeekBot, Applebot-Extended, …), which may also fetch the static scripts and styles needed to render them; each tool subdomain (`<id>.mywebide.com`) serves tailored `<title>`, keywords, `WebApplication + BreadcrumbList + FAQPage` JSON-LD, rich `<noscript>` content, and its own `/sitemap.xml`; the main `/sitemap.xml` also lists all 98 tool subdomains; public pages on `www.<host>` 301-redirect to the bare host when it is served too; `/robots.txt` disallows `/proxy/`, `/session`, and `/tls-ask`, and canonical / hreflang URLs are built from the request host. Other scraper UAs (`Scrapy`, `python-requests`, `curl`, SEO crawlers, …) and every crawler on `/session` / `/proxy/*` are blocked; `/session` tokens are bound to client IP + UA hash (2h sliding TTL). Set `WEBIDE_NOINDEX=1` on staging/private deployments to restore site-wide `Disallow: /` + `noindex`.
 - **Per-IP Rate & Bandwidth Limits**: Returns `429 Too Many Requests` with `Retry-After` (defaults: `WEBIDE_RL_PAGE=120`/min, `WEBIDE_RL_SESSION=20`/min, `WEBIDE_RL_PROXY=60`/min, `WEBIDE_RL_DL=15`/min, and `WEBIDE_RL_DL_MB=500` MB / 10 min per IP).
 
 #### Environment Variables & Browser Storage Layout
@@ -362,14 +432,16 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 - **In the IDE**: `Companion: Connect…` pairs the page, `Terminal: New Companion Terminal` opens a real shell (a true PTY when the optional `node-pty` package is installed, pipe mode otherwise), and `/exec`, `/git`, `/fs/*` endpoints expose real commands and files. Passing `--enable-ssh` enables the built-in **Web SSH Terminal**, and `--enable-sys-tools` enables SSH plus all 8 local system tools. The standalone Go native binary in `companion/native/` also supports `--enable-sys-tools` for all 9 System Operations tools without Node.js, via the auto-detect `/companion/install-sys.sh` / `.ps1` (or `/companion/install-sys/<toolId>.sh`) bootstrapper or manual platform binary downloads.
 - **Coverage**: `test/test.mjs` boots a real companion and verifies token auth, root confinement, exec/git, and WebSocket terminal echo.
 
-### Built-in Developer Toolbox (50 Mini-Tools)
+### Built-in Developer Toolbox (98 Tools)
 
-- **Entry Points**: The **Developer Toolbox** row on the Home screen surfaces your Top 5 most-used tools by default (initially `json`, `encoder`, `regex`, `timestamp`, `jwt`, re-sorted by local usage; click **All** to expand search and category filters). You can also open it from the Activity Bar icon or via `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` in the Command Palette.
-- **Dedicated Subdomain per Tool**: Every one of the 50 mini-tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters only need wildcard DNS (`*.example.com`); [Caddyfile](Caddyfile) enables `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default for automatic HTTPS across all tool subdomains.
-- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`). The 15 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
-- **Privacy Tiers**: **41 pure browser-local tools** (including the browser-native P2P WebRTC Remote Desktop; all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads) and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools plus optional Remote Desktop OS input injection require `--enable-sys-tools`).
+- **Entry Points**: The **Developer Toolbox** row on the Home screen surfaces your Top 5 most-used tools by default (initially `json`, `encoder`, `regex`, `timestamp`, `jwt`, re-sorted by local usage; click **All** to expand search and 8 category filters). You can also open it from the Activity Bar icon or via `Developer Toolbox: Open` / `Developer Toolbox: Show All Tools on Home` in the Command Palette.
+- **Dedicated Subdomain per Tool**: Every one of the 98 tools has its own subdomain (`https://<id>.mywebide.com/` in production, and `http://<id>.localhost:47321/` locally with zero configuration). Click any subdomain link in the tables below, on a Home card footer, or in a tool tab header to launch that tool directly. Self-hosters only need wildcard DNS (`*.example.com`); [Caddyfile](Caddyfile) enables `on_demand_tls` (`ask http://webide:47321/tls-ask`) by default for automatic HTTPS across all tool subdomains.
+- **Architecture & Editor Integration**: Tools open as regular tabs in the editor area and lazy-load per-category bundles (`dev.js`, `extra.js`, `media.js`, `docs.js`, `android.js`, `miniprogram.js`, `telegram.js`, `douyin.js`, `remote.js`, `ssh.js`, `sys.js`, `everything.js`). The 15 text-I/O tools include one-click **`↙ From Editor`** and **`↗ To Editor`** header actions to exchange content directly with the active Monaco editor.
+- **Privacy Tiers**: **41 pure browser-local tools** (including the browser-native P2P WebRTC Remote Desktop; all encoding, formatting, Office/PDF viewing, image optimization, screen capture/recording, and APK inspection run strictly inside the browser with zero uploads), **48 open-source [HeyPuter/everything](https://github.com/HeyPuter/everything) online web apps** (`*.puter.com`, embedded inside sandboxed `credentialless` cross-origin iframes with `referrerpolicy="no-referrer"` and no `allow-top-navigation`, with zero access to WebIDE workspaces, cookies, or tokens, plus one-click standalone launch), and **9 Companion-backed tools** (the WebIDE server still executes nothing; SSH requires `--enable-ssh` or `--enable-sys-tools`, and the other 8 system tools plus optional Remote Desktop OS input injection require `--enable-sys-tools`).
 
-#### Dev Tools (20 · Browser-Local)
+> Note: 4 upstream [HeyPuter/everything](https://github.com/HeyPuter/everything) apps (`Expenses`, `Assets`, `Field Service`, `Property Management`) currently have no live URL (`404`) and are excluded until published.
+
+#### Dev Tools (21 · 20 Browser-Local + 1 HeyPuter Web App)
 
 | Name | ID | Subdomain (Click to Open) | Description | Editor I/O |
 | --- | --- | --- | --- | --- |
@@ -393,8 +465,9 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Mock Data | `mockdata` | [mockdata.mywebide.com](https://mockdata.mywebide.com/) | Names, emails, phones, valid CN IDs & Luhn cards (JSON/CSV) | — |
 | JSONPath Query | `jsonpath` | [jsonpath.mywebide.com](https://jsonpath.mywebide.com/) | Interactive `$.store..price` path extraction & filtering | Read / Write |
 | X.509 Cert Inspector | `cert` | [cert.mywebide.com](https://cert.mywebide.com/) | Local PEM inspection for subject, SAN, expiry & SHA-256 fingerprint | Read / Write |
+| Puter API Client | `apic` | [apic.mywebide.com](https://apic.mywebide.com/) | HeyPuter/everything open-source API client (`apic.puter.com`, alt to Postman, Insomnia, Hoppscotch) | Isolated Web |
 
-#### Productivity & AI (6 · Browser-Local)
+#### Productivity & AI (11 · 6 Browser-Local + 5 HeyPuter Web Apps)
 
 | Name | ID | Subdomain (Click to Open) | Description | Editor I/O |
 | --- | --- | --- | --- | --- |
@@ -404,6 +477,11 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Mini Calendar | `calendar` | [calendar.mywebide.com](https://calendar.mywebide.com/) | 6×7 week-number calendar, Chinese lunar dates & meeting links | — |
 | AI Workbench | `ai` | [ai.mywebide.com](https://ai.mywebide.com/) | Local Ollama / LM Studio or BYOK SSE streaming chat | Read / Write |
 | Keep Awake | `keepawake` | [keepawake.mywebide.com](https://keepawake.mywebide.com/) | Screen Wake Lock toggle with optional countdown timer | — |
+| Tasks | `tasks` | [tasks.mywebide.com](https://tasks.mywebide.com/) | HeyPuter open-source to-do lists (`tasks.puter.com`, alt to Todoist, Microsoft To Do, TickTick) | Isolated Web |
+| Projects | `projects` | [projects.mywebide.com](https://projects.mywebide.com/) | HeyPuter open-source kanban & project manager (`projects.puter.com`, alt to Trello, Asana, monday.com) | Isolated Web |
+| Wiki | `wiki` | [wiki.mywebide.com](https://wiki.mywebide.com/) | HeyPuter open-source wiki, docs & databases (`wiki.puter.com`, alt to Notion, Confluence, Coda) | Isolated Web |
+| Time Tracking | `timetracking` | [timetracking.mywebide.com](https://timetracking.mywebide.com/) | HeyPuter open-source hourly time tracker (`tt.puter.com`, alt to Toggl Track, Harvest, Clockify) | Isolated Web |
+| Surveys | `surveys` | [surveys.mywebide.com](https://surveys.mywebide.com/) | HeyPuter open-source forms & surveys (`survey.puter.com`, alt to SurveyMonkey, Google Forms, Typeform) | Isolated Web |
 
 #### Files & Media (10 · Browser-Local)
 
@@ -438,6 +516,68 @@ node companion/companion.mjs --root ~/my-project   # optional --port 47399 / --a
 | Cache Cleaner | `cacheclean` | [cacheclean.mywebide.com](https://cacheclean.mywebide.com/) | Scan & clean allowlisted dev caches (npm, pnpm, brew, Xcode, etc.) | `--enable-sys-tools` |
 | Hosts Manager | `hosts` | [hosts.mywebide.com](https://hosts.mywebide.com/) | Read `/etc/hosts` & manage/apply local environment profiles | `--enable-sys-tools` |
 | Package Updater | `updater` | [updater.mywebide.com](https://updater.mywebide.com/) | Check & upgrade outdated Homebrew & global npm packages | `--enable-sys-tools` |
+
+#### Office & Collaboration (14 · HeyPuter/everything Web Apps)
+
+| Name | ID | Subdomain (Click to Open) | Upstream App | Alternative to |
+| --- | --- | --- | --- | --- |
+| Spreadsheet | `spreadsheet` | [spreadsheet.mywebide.com](https://spreadsheet.mywebide.com/) | [spreadsheet.puter.com](https://spreadsheet.puter.com/) | Microsoft Excel, Google Sheets, Apple Numbers |
+| Documents | `documents` | [documents.mywebide.com](https://documents.mywebide.com/) | [documents.puter.com](https://documents.puter.com/) | Microsoft Word, Google Docs, Apple Pages |
+| Presentation | `presentation` | [presentation.mywebide.com](https://presentation.mywebide.com/) | [presentation.puter.com](https://presentation.puter.com/) | Microsoft PowerPoint, Google Slides, Apple Keynote |
+| Whiteboard | `whiteboard` | [whiteboard.mywebide.com](https://whiteboard.mywebide.com/) | [whiteboard.puter.com](https://whiteboard.puter.com/) | Miro, Microsoft Whiteboard, FigJam |
+| PDF Editor | `pdfeditor` | [pdfeditor.mywebide.com](https://pdfeditor.mywebide.com/) | [pdf.puter.com](https://pdf.puter.com/) | Adobe Acrobat, PDF Expert |
+| Notes | `notes` | [notes.mywebide.com](https://notes.mywebide.com/) | [notes.puter.com](https://notes.puter.com/) | Microsoft OneNote, Evernote, Apple Notes |
+| Records | `records` | [records.mywebide.com](https://records.mywebide.com/) | [records.puter.com](https://records.puter.com/) | Airtable, Microsoft Access, Baserow |
+| AI Site Builder | `sitebuilder` | [sitebuilder.mywebide.com](https://sitebuilder.mywebide.com/) | [builder.puter.com](https://builder.puter.com/) | Lovable, Replit, v0 |
+| Meetings | `meetings` | [meetings.mywebide.com](https://meetings.mywebide.com/) | [meetings.puter.com](https://meetings.puter.com/) | Zoom, Google Meet, Microsoft Teams |
+| Teamchat | `teamchat` | [teamchat.mywebide.com](https://teamchat.mywebide.com/) | [teamchat.puter.com](https://teamchat.puter.com/) | Slack, Microsoft Teams, Google Chat |
+| Email | `email` | [email.mywebide.com](https://email.mywebide.com/) | [email.puter.com](https://email.puter.com/) | Gmail, Microsoft Outlook, Apple Mail |
+| Contacts | `contacts` | [contacts.mywebide.com](https://contacts.mywebide.com/) | [contacts.puter.com](https://contacts.puter.com/) | Google Contacts, Apple Contacts |
+| Web Calendar | `webcal` | [webcal.mywebide.com](https://webcal.mywebide.com/) | [calendar.puter.com](https://calendar.puter.com/) | Google Calendar, Apple Calendar, Outlook Calendar |
+| Signatures | `signatures` | [signatures.mywebide.com](https://signatures.mywebide.com/) | [sign.puter.com](https://sign.puter.com/) | DocuSign, Adobe Acrobat Sign, Dropbox Sign |
+
+#### Creative & Engineering (10 · HeyPuter/everything Web Apps)
+
+| Name | ID | Subdomain (Click to Open) | Upstream App | Alternative to |
+| --- | --- | --- | --- | --- |
+| Photo Studio | `photostudio` | [photostudio.mywebide.com](https://photostudio.mywebide.com/) | [ps.puter.com](https://ps.puter.com/) | Adobe Photoshop, Pixelmator |
+| Video Studio | `videostudio` | [videostudio.mywebide.com](https://videostudio.mywebide.com/) | [vs.puter.com](https://vs.puter.com/) | CapCut, Adobe Premiere Pro, Final Cut Pro, DaVinci Resolve |
+| Vector Studio | `vectorstudio` | [vectorstudio.mywebide.com](https://vectorstudio.mywebide.com/) | [ves.puter.com](https://ves.puter.com/) | Adobe Illustrator, CorelDRAW, Affinity Designer |
+| Audio Studio | `audiostudio` | [audiostudio.mywebide.com](https://audiostudio.mywebide.com/) | [as.puter.com](https://as.puter.com/) | Adobe Audition, Sound Forge |
+| Music Studio | `musicstudio` | [musicstudio.mywebide.com](https://musicstudio.mywebide.com/) | [ms.puter.com](https://ms.puter.com/) | FL Studio, Ableton Live, Logic Pro |
+| 3D Studio | `studio3d` | [studio3d.mywebide.com](https://studio3d.mywebide.com/) | [3d.puter.com](https://3d.puter.com/) | Autodesk Maya, SketchUp |
+| CAD | `cad` | [cad.mywebide.com](https://cad.mywebide.com/) | [cad.puter.com](https://cad.puter.com/) | AutoCAD, DraftSight, BricsCAD |
+| Parametric | `parametric` | [parametric.mywebide.com](https://parametric.mywebide.com/) | [parametric.puter.com](https://parametric.puter.com/) | SolidWorks, Autodesk Fusion, Autodesk Inventor |
+| Circuits | `circuits` | [circuits.mywebide.com](https://circuits.mywebide.com/) | [circuits.puter.com](https://circuits.puter.com/) | Altium Designer, Autodesk Eagle, OrCAD |
+| Building Design | `buildingdesign` | [buildingdesign.mywebide.com](https://buildingdesign.mywebide.com/) | [bd.puter.com](https://bd.puter.com/) | Autodesk Revit, ArchiCAD, Vectorworks |
+
+#### Finance & Business (13 · HeyPuter/everything Web Apps)
+
+| Name | ID | Subdomain (Click to Open) | Upstream App | Alternative to |
+| --- | --- | --- | --- | --- |
+| Accounting | `accounting` | [accounting.mywebide.com](https://accounting.mywebide.com/) | [accounting.puter.com](https://accounting.puter.com/) | QuickBooks Online, Xero, Wave Accounting |
+| Invoicing | `invoicing` | [invoicing.mywebide.com](https://invoicing.mywebide.com/) | [invoicing.puter.com](https://invoicing.puter.com/) | FreshBooks, Zoho Invoice, Wave Invoicing |
+| Cap Table | `captable` | [captable.mywebide.com](https://captable.mywebide.com/) | [captable.puter.com](https://captable.puter.com/) | Carta, Pulley |
+| CRM | `crm` | [crm.mywebide.com](https://crm.mywebide.com/) | [crm.puter.com](https://crm.puter.com/) | Salesforce, HubSpot CRM, Pipedrive |
+| Help Desk | `helpdesk` | [helpdesk.mywebide.com](https://helpdesk.mywebide.com/) | [help.puter.com](https://help.puter.com/) | Zendesk, Freshdesk, Intercom, Help Scout |
+| Contracts | `contracts` | [contracts.mywebide.com](https://contracts.mywebide.com/) | [contracts.puter.com](https://contracts.puter.com/) | ContractSafe, Juro |
+| Point of Sale | `pos` | [pos.mywebide.com](https://pos.mywebide.com/) | [pos.puter.com](https://pos.puter.com/) | Square POS, Shopify POS, Lightspeed |
+| Inventory | `inventory` | [inventory.mywebide.com](https://inventory.mywebide.com/) | [inventory.puter.com](https://inventory.puter.com/) | Zoho Inventory, Sortly, inFlow Inventory |
+| Hiring | `hiring` | [hiring.mywebide.com](https://hiring.mywebide.com/) | [hiring.puter.com](https://hiring.puter.com/) | Greenhouse, Lever, Workable |
+| Shifts | `shifts` | [shifts.mywebide.com](https://shifts.mywebide.com/) | [shifts.puter.com](https://shifts.puter.com/) | Deputy, When I Work, Homebase |
+| Childcare | `childcare` | [childcare.mywebide.com](https://childcare.mywebide.com/) | [childcare.puter.com](https://childcare.puter.com/) | brightwheel, Procare, HiMama |
+| Legal | `legal` | [legal.mywebide.com](https://legal.mywebide.com/) | [legal.puter.com](https://legal.puter.com/) | Clio, MyCase, PracticePanther |
+| Fleet | `fleet` | [fleet.mywebide.com](https://fleet.mywebide.com/) | [fleet.puter.com](https://fleet.puter.com/) | Fleetio, Samsara Fleet Maintenance, Whip Around |
+
+#### Browser Games (5 · HeyPuter/everything Web Apps)
+
+| Name | ID | Subdomain (Click to Open) | Upstream App | Description |
+| --- | --- | --- | --- | --- |
+| Chess | `chess` | [chess.mywebide.com](https://chess.mywebide.com/) | [chess.puter.com](https://chess.puter.com/) | Play against the computer or a friend, with clocks and online play |
+| Backgammon | `backgammon` | [backgammon.mywebide.com](https://backgammon.mywebide.com/) | [backgammon.puter.com](https://backgammon.puter.com/) | Play against the computer or a friend, locally or online |
+| Checkers | `checkers` | [checkers.mywebide.com](https://checkers.mywebide.com/) | [checkers.puter.com](https://checkers.puter.com/) | American checkers against the computer or a friend |
+| Solitaire | `solitaire` | [solitaire.mywebide.com](https://solitaire.mywebide.com/) | [solitaire.puter.com](https://solitaire.puter.com/) | Klondike and Spider solitaire with undo and optional cloud saves |
+| Sudoku | `sudoku` | [sudoku.mywebide.com](https://sudoku.mywebide.com/) | [sudoku.puter.com](https://sudoku.puter.com/) | Four difficulty levels, daily puzzles & logic hints |
 
 ### Keyboard Shortcuts
 

@@ -15,6 +15,7 @@
 .tb-nav-lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-nav-dot { width: 6px; height: 6px; border-radius: 50%; background: #34d399; flex: none; }
 .tb-nav-tag { font-size: 9.5px; padding: 1px 4px; border-radius: 4px; background: #f59e0b1a; color: #fbbf24; }
+.tb-nav-tag.web { background: #38bdf81a; color: #7dd3fc; }
 
 .tb-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: #0d0d14; flex: none; flex-wrap: wrap; }
 .tb-head-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; font-size: 14px; flex: none; background: color-mix(in srgb, var(--tb-c, #6366f1) 18%, transparent); color: var(--tb-c, #a5b4fc); border: 1px solid color-mix(in srgb, var(--tb-c, #6366f1) 35%, transparent); }
@@ -208,6 +209,17 @@
 
 /* PDF Native Viewer */
 .doc-pdf-frame { width: 100%; height: 100%; border: 0; flex: 1; min-height: 0; background: #1a1a24; }
+
+/* HeyPuter/everything Isolated Embedded Web Apps */
+.ev-shell { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
+.ev-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); background: #0d0d15; flex: none; }
+.ev-bar .sp { flex: 1; }
+.ev-alt { font-size: 11.5px; color: var(--dim); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-stage { position: relative; flex: 1; min-height: 360px; border-radius: 10px; border: 1px solid var(--border); background: #09090f; overflow: hidden; display: flex; }
+.ev-frame { width: 100%; height: 100%; border: 0; flex: 1; min-height: 0; background: #fff; display: block; }
+.ev-loading { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; background: #09090fe6; backdrop-filter: blur(4px); z-index: 2; }
+.ev-loading[hidden] { display: none; }
+.ev-loading-card { max-width: 460px; padding: 18px 20px; border-radius: 12px; border: 1px solid var(--border); background: #101018; text-align: center; display: grid; gap: 10px; justify-items: center; color: var(--strong); }
 
 /* Browser-Native P2P Remote Desktop */
 .rm-root { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px; }
